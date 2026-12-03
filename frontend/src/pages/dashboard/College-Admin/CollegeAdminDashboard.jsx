@@ -305,7 +305,21 @@ export default function CollegeAdminDashboard() {
       }
 
       if (data.college && data.college.setupCompleted === false) {
-        setSetupRedirect(true);
+        let wizardSkipped = false;
+        try {
+          wizardSkipped = sessionStorage.getItem("setupWizardSkipped") === "true";
+        } catch {
+          wizardSkipped = false;
+        }
+        if (!wizardSkipped) {
+          setSetupRedirect(true);
+        }
+      } else if (data.college?.setupCompleted === true) {
+        try {
+          sessionStorage.removeItem("setupWizardSkipped");
+        } catch {
+          // ignore storage errors
+        }
       }
 
       setStats({
@@ -685,6 +699,32 @@ export default function CollegeAdminDashboard() {
           </div>
         </header>
 
+        {college?.setupCompleted === false && (
+          <section
+            className="cad-setup-banner"
+            role="alert"
+            aria-label="College setup incomplete"
+          >
+            <div className="cad-setup-banner-content">
+              <div className="cad-setup-banner-icon" aria-hidden="true">
+                <FaExclamationTriangle />
+              </div>
+              <div>
+                <h2 className="cad-setup-banner-title">
+                  College Setup Not Finalized — Student Admissions Closed
+                </h2>
+                <p className="cad-setup-banner-text">
+                  Complete Email (SMTP), Department, Course, and Fee Structure configuration and complete College Setup to open public student registrations.
+                </p>
+              </div>
+            </div>
+            <Link to="/college/setup-wizard" className="cad-setup-banner-btn">
+              <span>Complete Setup</span>
+              <FaArrowRight aria-hidden="true" />
+            </Link>
+          </section>
+        )}
+
         {/* ================= STAT CARDS GRID (6 CARDS) ================= */}
         <section aria-label="Key Institution Statistics">
           <div className="cad-stats-grid">
@@ -795,9 +835,11 @@ export default function CollegeAdminDashboard() {
                 <div className="cad-reg-meta">
                   <div className="cad-reg-title">Student Registration Link</div>
                   <div className="cad-stat-helper">
-                    {college?.registrationUrl
-                      ? "Shareable link for student self-enrollment"
-                      : "Not configured yet"}
+                    {college?.setupCompleted === false
+                      ? "Admissions closed until setup is finalized"
+                      : college?.registrationUrl
+                        ? "Shareable link for student self-enrollment"
+                        : "Not configured yet"}
                   </div>
                 </div>
               </div>

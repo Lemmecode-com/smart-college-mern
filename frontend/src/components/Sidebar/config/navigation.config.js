@@ -178,6 +178,12 @@ export const navigationConfig = {
             label: "Profile",
             exact: true,
           },
+          {
+            path: "/college/setup-wizard",
+            icon: FaClipboardCheck,
+            label: "College Setup",
+            exact: true,
+          },
         ],
       },
       {

@@ -11,6 +11,13 @@ export default function ChangePassword() {
   const { user } = useContext(AuthContext);
 
   const [userId, setUserId] = useState(null);
+  const [isFirstLogin, setIsFirstLogin] = useState(() => {
+    try {
+      return !!sessionStorage.getItem("userId");
+    } catch {
+      return false;
+    }
+  });
   const [formData, setFormData] = useState({
     currentPassword: "",
     newPassword: "",
@@ -42,9 +49,15 @@ export default function ChangePassword() {
 
 // Get userId: from sessionStorage (first-login) OR from auth context (logged-in users)
    useEffect(() => {
-     const storedUserId = sessionStorage.getItem("userId");
+     let storedUserId = null;
+     try {
+       storedUserId = sessionStorage.getItem("userId");
+     } catch {
+       storedUserId = null;
+     }
      if (storedUserId) {
        setUserId(storedUserId);
+       setIsFirstLogin(true);
      } else if (user?.realId) {
        setUserId(user.realId);
      }
@@ -53,7 +66,6 @@ export default function ChangePassword() {
   // Redirect logic after successful password change
   useEffect(() => {
     if (success) {
-      const isFirstLogin = !!sessionStorage.getItem("userId");
       const timer = setTimeout(() => {
         if (user?.role === "COLLEGE_ADMIN" && isFirstLogin) {
           navigate("/college/setup-wizard");
@@ -65,7 +77,7 @@ export default function ChangePassword() {
       }, 3000);
       return () => clearTimeout(timer);
     }
-  }, [success, navigate, user?.role]);
+  }, [success, navigate, user?.role, isFirstLogin]);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -172,7 +184,7 @@ export default function ChangePassword() {
                   <FaKey className="text-primary" style={{ fontSize: "3rem" }} />
                   <h3 className="mt-3">Change Your Password</h3>
                   <p className="text-muted">
-                    {userId ? "Enter your current and new password to update" : "You must change your temporary password before continuing."}
+                    {isFirstLogin ? "You must change your temporary password before continuing." : "Enter your current and new password to update"}
                   </p>
                 </div>
 
@@ -204,19 +216,19 @@ export default function ChangePassword() {
                     <FaCheckCircle className="me-2" />
                     {success}
                     <div className="mt-2">
-                      <small>{userId ? "Redirecting back..." : "Redirecting to login..."}</small>
+                      <small>{isFirstLogin ? "Redirecting to login..." : "Redirecting back..."}</small>
                     </div>
                   </Alert>
                 )}
 
                 <Form onSubmit={handleSubmit}>
                   <Form.Group className="mb-3">
-                    <Form.Label>Current Password{!userId ? " (Temporary)" : ""}</Form.Label>
+                    <Form.Label>Current Password{isFirstLogin ? " (Temporary)" : ""}</Form.Label>
                     <div className="password-field-wrap">
                       <Form.Control
                         type={showPassword.currentPassword ? "text" : "password"}
                         name="currentPassword"
-                        placeholder={userId ? "Enter current password" : "Enter temporary password"}
+                        placeholder={isFirstLogin ? "Enter temporary password" : "Enter current password"}
                         value={formData.currentPassword}
                         onChange={handleChange}
                         required

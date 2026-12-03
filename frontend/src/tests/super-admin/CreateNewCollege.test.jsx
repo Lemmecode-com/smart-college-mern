@@ -206,6 +206,7 @@ describe("CreateNewCollege Component", () => {
     const qrImg = container.querySelector(".qr-preview-row img");
     expect(qrImg).toBeTruthy();
     expect(qrImg.src).toContain("mockqr");
+    expect(container.textContent).toContain("Public student registration remains closed until the College Admin logs in and completes College Setup");
 
     const copyLinkBtn = container.querySelector(".btn-copy-link");
     expect(copyLinkBtn).toBeTruthy();

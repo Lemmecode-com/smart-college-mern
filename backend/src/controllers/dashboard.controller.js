@@ -473,7 +473,7 @@ exports.collegeAdminDashboard = async (req, res, next) => {
     const collegeId = req.college_id;
 
     const college = await College.findById(collegeId).select(
-      "name code email establishedYear logo registrationUrl logoDocumentId",
+      "name code email establishedYear logo registrationUrl logoDocumentId setupCompleted",
     );
 
     if (!college) {
@@ -585,6 +585,7 @@ exports.collegeAdminDashboard = async (req, res, next) => {
           logoDocumentId: college.logoDocumentId,
           logoUrl: college.logoDocumentId ? `/api/documents/${college.logoDocumentId}` : null,
           registrationUrl: college.registrationUrl,
+          setupCompleted: Boolean(college.setupCompleted),
         },
 
         stats: {

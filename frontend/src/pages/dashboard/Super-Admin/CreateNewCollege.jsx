@@ -659,66 +659,82 @@ export default function CreateNewCollege() {
 
               {/* QR Code preview if available */}
               {success.college?.registrationQr && (
-                <div className="qr-preview-row mt-3 p-3 rounded d-flex align-items-center justify-content-between flex-wrap gap-3">
-                  <div className="d-flex align-items-center gap-3">
-                    <img
-                      src={success.college.registrationQr}
-                      alt="Student Admission QR Code"
-                      style={{
-                        width: "68px",
-                        height: "68px",
-                        borderRadius: "8px",
-                        border: "1px solid #cbd5e1",
-                        background: "#ffffff",
-                        padding: "3px",
-                      }}
-                    />
-                    <div>
-                      <div className="fw-semibold text-dark" style={{ fontSize: "0.9rem" }}>
-                        Student Admission QR Code
-                      </div>
-                      <div className="text-muted small">
-                        Direct link:{" "}
-                        <span className="font-monospace text-primary">
-                          {success.college.registrationUrl || `/register/${success.college.code}`}
-                        </span>
+                <>
+                  <div className="qr-preview-row mt-3 p-3 rounded d-flex align-items-center justify-content-between flex-wrap gap-3">
+                    <div className="d-flex align-items-center gap-3">
+                      <img
+                        src={success.college.registrationQr}
+                        alt="Student Admission QR Code"
+                        style={{
+                          width: "68px",
+                          height: "68px",
+                          borderRadius: "8px",
+                          border: "1px solid #cbd5e1",
+                          background: "#ffffff",
+                          padding: "3px",
+                        }}
+                      />
+                      <div>
+                        <div className="fw-semibold text-dark" style={{ fontSize: "0.9rem" }}>
+                          Student Admission QR Code
+                        </div>
+                        <div className="text-muted small">
+                          Direct link:{" "}
+                          <span className="font-monospace text-primary">
+                            {success.college.registrationUrl || `/register/${success.college.code}`}
+                          </span>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div className="d-flex align-items-center gap-2">
-                    {success.college.registrationUrl && (
-                      <button
-                        type="button"
-                        className="btn-copy-link"
-                        onClick={() =>
-                          handleCopyToClipboard(success.college.registrationUrl, "reg-url")
-                        }
-                        title="Copy student registration link"
+                    <div className="d-flex align-items-center gap-2">
+                      {success.college.registrationUrl && (
+                        <button
+                          type="button"
+                          className="btn-copy-link"
+                          onClick={() =>
+                            handleCopyToClipboard(success.college.registrationUrl, "reg-url")
+                          }
+                          title="Copy student registration link"
+                        >
+                          {copiedField === "reg-url" ? (
+                            <>
+                              <FaCheck className="me-1 text-success" />
+                              <span>Copied Link!</span>
+                            </>
+                          ) : (
+                            <>
+                              <FaCopy className="me-1" />
+                              <span>Copy Link</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                      <a
+                        href={success.college.registrationQr}
+                        download={`${success.college?.code || "college"}-admission-qr.png`}
+                        className="qr-download-link"
+                        title="Download printable QR Code"
                       >
-                        {copiedField === "reg-url" ? (
-                          <>
-                            <FaCheck className="me-1 text-success" />
-                            <span>Copied Link!</span>
-                          </>
-                        ) : (
-                          <>
-                            <FaCopy className="me-1" />
-                            <span>Copy Link</span>
-                          </>
-                        )}
-                      </button>
-                    )}
-                    <a
-                      href={success.college.registrationQr}
-                      download={`${success.college?.code || "college"}-admission-qr.png`}
-                      className="qr-download-link"
-                      title="Download printable QR Code"
-                    >
-                      <FaDownload className="me-1" />
-                      <span>Download QR</span>
-                    </a>
+                        <FaDownload className="me-1" />
+                        <span>Download QR</span>
+                      </a>
+                    </div>
                   </div>
-                </div>
+                  <div
+                    className="mt-2 px-3 py-2 rounded d-flex align-items-start gap-2"
+                    style={{
+                      background: "rgba(245, 158, 11, 0.1)",
+                      border: "1px solid rgba(245, 158, 11, 0.3)",
+                      color: "#92400e",
+                      fontSize: "0.84rem",
+                    }}
+                  >
+                    <FaInfoCircle className="mt-1 flex-shrink-0" />
+                    <span>
+                      <strong>Note:</strong> Public student registration remains closed until the College Admin logs in and completes College Setup (Email, Department, Course, and Fee Structure).
+                    </span>
+                  </div>
+                </>
               )}
 
               <div className="success-actions">

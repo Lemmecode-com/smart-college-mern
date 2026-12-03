@@ -902,4 +902,80 @@ describe("ADMISSION WORKFLOW — Manager Verification Test Suite", () => {
     expect(created).toBeDefined();
     expect(created.category).toBe("EWS");
   });
+
+  // ── 13. College Admin dashboard returns setupCompleted status accurately ──
+  it("13. College Admin dashboard returns setupCompleted false until setup-complete succeeds", async () => {
+    const college = await createCollege({
+      code: "dashcol",
+      email: "dashcol@test.com",
+      name: "Dashboard Setup College",
+      setupCompleted: false,
+    });
+    const admin = await createUser({
+      email: "admin@dashsetup.test.com",
+      password: "Test@123",
+      role: "COLLEGE_ADMIN",
+      college_id: college._id,
+      isActive: true,
+    });
+
+    const agent = request.agent(app);
+    await agent
+      .post("/api/auth/login")
+      .send({ email: admin.email, password: "Test@123" })
+      .expect(200);
+
+    const beforeRes = await agent.get("/api/dashboard/college-admin").expect(200);
+    expect(beforeRes.body.data.college.setupCompleted).toBe(false);
+
+    const dept = await Department.create({
+      college_id: college._id,
+      name: "Computer Science",
+      code: "CSDASH",
+      type: "ACADEMIC",
+      status: "ACTIVE",
+      programsOffered: ["UG"],
+      startYear: 2024,
+      sanctionedFacultyCount: 5,
+      sanctionedStudentIntake: 60,
+      createdBy: admin._id,
+    });
+    const course = await Course.create({
+      college_id: college._id,
+      department_id: dept._id,
+      name: "B.Tech CS",
+      code: "BTCSD",
+      type: "THEORY",
+      status: "ACTIVE",
+      programLevel: "UG",
+      durationSemesters: 8,
+      durationYears: 4,
+      credits: 160,
+      maxStudents: 60,
+      yearLabels: ["Year 1"],
+      createdBy: admin._id,
+    });
+    await FeeStructure.create({
+      college_id: college._id,
+      course_id: course._id,
+      category: "GEN",
+      academicYear: "2026-2027",
+      totalFee: 50000,
+      installments: [{ name: "Sem 1", amount: 50000, dueDate: new Date("2026-08-01"), order: 1 }],
+    });
+    await CollegeEmailConfig.create({
+      collegeId: college._id,
+      smtp: { host: "smtp.test.com", port: 587, secure: false },
+      credentials: { user: "noreply@dashcol.test.com", pass: "encrypted_pass" },
+      fromEmail: "noreply@dashcol.test.com",
+      fromName: "Dashboard Setup College",
+      isActive: true,
+      verifiedBy: admin._id,
+    });
+
+    await agent.post("/api/college/setup-complete").send({}).expect(200);
+
+    const afterRes = await agent.get("/api/dashboard/college-admin").expect(200);
+    expect(afterRes.body.data.college.setupCompleted).toBe(true);
+  });
 });

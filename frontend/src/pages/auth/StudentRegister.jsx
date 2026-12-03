@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
 import ConfirmModal from "../../components/ConfirmModal";
@@ -73,6 +73,7 @@ export default function StudentRegister() {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [errors, setErrors] = useState({});
   const [setupIncomplete, setSetupIncomplete] = useState(false);
+  const [statusLoading, setStatusLoading] = useState(true);
 
   const [form, setForm] = useState({
     fullName: "",
@@ -115,17 +116,32 @@ export default function StudentRegister() {
   });
 
   /* ── Data Fetching ── */
-  useEffect(() => {
+  const fetchCollegePublicData = useCallback(async () => {
     if (!collegeCode) return;
-    cachedGet(`/public/departments/${collegeCode}`, `college-${collegeCode}`)
-      .then((res) => {
-        if (res?.collegeName) setCollegeName(res.collegeName);
-        if (res && res.setupCompleted === false) {
-          setSetupIncomplete(true);
-        }
-      })
-      .catch(() => {});
+    setStatusLoading(true);
+    try {
+      const response = await publicApi.get(`/public/departments/${collegeCode}`);
+      const res = response.data;
+      if (res?.collegeName) setCollegeName(res.collegeName);
+      setSetupIncomplete(res?.setupCompleted === false);
+      setDepartments(
+        Array.isArray(res?.departments)
+          ? res.departments
+          : Array.isArray(res)
+            ? res
+            : [],
+      );
+      setError("");
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to load departments");
+    } finally {
+      setStatusLoading(false);
+    }
   }, [collegeCode]);
+
+  useEffect(() => {
+    fetchCollegePublicData();
+  }, [fetchCollegePublicData]);
 
   useEffect(() => {
     if (!collegeCode) return;
@@ -136,16 +152,6 @@ export default function StudentRegister() {
       })
       .catch(() => {})
       .finally(() => setConfigLoading(false));
-  }, [collegeCode]);
-
-  useEffect(() => {
-    if (!collegeCode) return;
-    cachedGet(
-      `/public/departments/${collegeCode}`,
-      `departments-${collegeCode}`,
-    )
-      .then((res) => setDepartments(res.departments || res || []))
-      .catch(() => setError("Failed to load departments"));
   }, [collegeCode]);
 
   useEffect(() => {
@@ -1675,198 +1681,220 @@ export default function StudentRegister() {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.6, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
         >
-          {/* Stepper */}
-          <div className="sr-stepper">
-            <div className="sr-stepper__track">
-              {stepItems.map((item, idx) => (
-                <div
-                  key={item.num}
-                  className={`sr-step-item ${currentStep === item.num ? "sr-step-item--active" : ""} ${currentStep > item.num ? "sr-step-item--done" : ""}`}
-                >
-                  <div className="sr-step-bubble">
-                    {currentStep > item.num ? (
-                      <FaCheckCircle size={14} />
-                    ) : (
-                      <span className="sr-step-num">{item.num}</span>
-                    )}
-                  </div>
-                  <span className="sr-step-label">{item.title}</span>
-                  {idx < stepItems.length - 1 && (
-                    <div
-                      className={`sr-step-connector ${currentStep > item.num ? "sr-step-connector--done" : ""}`}
-                    />
-                  )}
-                </div>
-              ))}
+          {statusLoading ? (
+            <div className="sr-step-body sr-step-body--center">
+              <div className="sr-loader-wrap">
+                <div className="sr-loader" />
+                <p>Checking admission availability…</p>
+              </div>
             </div>
-            {/* Progress bar */}
-            <div className="sr-progress-bar">
-              <div
-                className="sr-progress-fill"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-            <div className="sr-progress-label">
-              <span>
-                Step {currentStep} of {steps.total}
-              </span>
-              <span>{progressPct}% complete</span>
-            </div>
-          </div>
-
-          {/* Divider */}
-          <div className="sr-divider">
-            <div className="sr-divider__track">
-              <div className="sr-divider__fill" />
-            </div>
-            <div className="sr-divider__badge">
-              <FaShieldAlt size={9} />
-              <span>SECURE REGISTRATION</span>
-            </div>
-            <div className="sr-divider__track">
-              <div className="sr-divider__fill sr-divider__fill--rev" />
-            </div>
-          </div>
-
-          {/* Alerts */}
-          {setupIncomplete && (
-            <div
-              className="sr-alert sr-alert--error"
-              style={{
-                background: "rgba(245, 158, 11, 0.12)",
-                border: "1px solid rgba(245, 158, 11, 0.35)",
-                color: "#b45309",
-                marginBottom: "1rem",
-              }}
-            >
-              <FaExclamationCircle className="sr-alert__icon" />
-              <span>
-                <strong>Admissions Not Open Yet:</strong> This college has not finalized its setup. Student registrations are currently closed.
-              </span>
-            </div>
-          )}
-          <AnimatePresence mode="wait">
-            {error && (
-              <motion.div
-                key="err"
-                className="sr-alert sr-alert--error"
-                initial={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                  maxHeight: 100,
-                  marginBottom: "1rem",
-                }}
-                exit={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
-                transition={{ duration: 0.3 }}
-                style={{ overflow: "hidden" }}
-              >
-                <FaExclamationCircle className="sr-alert__icon" />
-                <span>{error}</span>
-                <button
-                  className="sr-alert__close"
-                  onClick={() => setError("")}
-                >
-                  <FaTimes />
-                </button>
-              </motion.div>
-            )}
-            {success && (
-              <motion.div
-                key="ok"
-                className="sr-alert sr-alert--success"
-                initial={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                  maxHeight: 100,
-                  marginBottom: "1rem",
-                }}
-                exit={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
-                transition={{ duration: 0.3 }}
-                style={{ overflow: "hidden" }}
-              >
-                <FaCheckCircle className="sr-alert__icon" />
-                <span>{success}</span>
-                <button
-                  className="sr-alert__close"
-                  onClick={() => setSuccess("")}
-                >
-                  <FaTimes />
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Form content */}
-          <form onSubmit={(e) => e.preventDefault()}>
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={currentStep}
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.3, ease: "easeInOut" }}
-              >
-                {renderCurrentStep()}
-              </motion.div>
-            </AnimatePresence>
-
-            {/* Navigation */}
-            <div className="sr-nav">
-              <button
-                type="button"
-                className="sr-btn-prev"
-                onClick={handlePrevious}
-                disabled={currentStep === 1}
-              >
-                <FaChevronLeft />
-                <span>Previous</span>
-              </button>
-
-              {currentStep < steps.total ? (
+          ) : setupIncomplete ? (
+            <div className="sr-closed-state" role="status">
+              <div className="sr-closed-icon" aria-hidden="true">
+                <FaExclamationTriangle />
+              </div>
+              <h2 className="sr-closed-title">Admissions Not Open Yet</h2>
+              <p className="sr-closed-desc">
+                <strong>{collegeName || collegeCode}</strong> has not finalized its setup yet. Student registrations are currently closed until the college administrator completes institutional setup (Email, Departments, Courses, and Fee Structures).
+              </p>
+              <div className="sr-closed-actions">
                 <button
                   type="button"
                   className="sr-btn-next"
-                  onClick={handleNext}
+                  onClick={fetchCollegePublicData}
                 >
-                  <span>Next</span>
-                  <FaChevronRight />
+                  <span>Check Again</span>
                 </button>
-              ) : (
                 <button
                   type="button"
-                  className="sr-btn-submit"
-                  onClick={handleRegisterClick}
-                  disabled={loading}
+                  className="sr-btn-prev"
+                  onClick={() => navigate("/")}
                 >
-                  {loading ? (
-                    <>
-                      <span className="sr-spinner" />
-                      <span>Submitting…</span>
-                    </>
-                  ) : (
-                    <>
-                      <FaCheckCircle />
-                      <span>Submit Registration</span>
-                    </>
-                  )}
+                  <FaHome />
+                  <span>Go to Home</span>
                 </button>
-              )}
+              </div>
             </div>
-          </form>
+          ) : (
+            <>
+              {/* Stepper */}
+              <div className="sr-stepper">
+                <div className="sr-stepper__track">
+                  {stepItems.map((item, idx) => (
+                    <div
+                      key={item.num}
+                      className={`sr-step-item ${currentStep === item.num ? "sr-step-item--active" : ""} ${currentStep > item.num ? "sr-step-item--done" : ""}`}
+                    >
+                      <div className="sr-step-bubble">
+                        {currentStep > item.num ? (
+                          <FaCheckCircle size={14} />
+                        ) : (
+                          <span className="sr-step-num">{item.num}</span>
+                        )}
+                      </div>
+                      <span className="sr-step-label">{item.title}</span>
+                      {idx < stepItems.length - 1 && (
+                        <div
+                          className={`sr-step-connector ${currentStep > item.num ? "sr-step-connector--done" : ""}`}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {/* Progress bar */}
+                <div className="sr-progress-bar">
+                  <div
+                    className="sr-progress-fill"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                <div className="sr-progress-label">
+                  <span>
+                    Step {currentStep} of {steps.total}
+                  </span>
+                  <span>{progressPct}% complete</span>
+                </div>
+              </div>
 
-          {/* Footer note */}
-          <div className="sr-footer-note">
-            <span className="sr-security-badge">
-              <span className="sr-security-dot" />
-              Secured by NOVAA
-            </span>
-            <span className="sr-footer-text">
-              After registration, your application will be reviewed by the
-              college admin.
-            </span>
-          </div>
+              {/* Divider */}
+              <div className="sr-divider">
+                <div className="sr-divider__track">
+                  <div className="sr-divider__fill" />
+                </div>
+                <div className="sr-divider__badge">
+                  <FaShieldAlt size={9} />
+                  <span>SECURE REGISTRATION</span>
+                </div>
+                <div className="sr-divider__track">
+                  <div className="sr-divider__fill sr-divider__fill--rev" />
+                </div>
+              </div>
+
+              {/* Alerts */}
+              <AnimatePresence mode="wait">
+                {error && (
+                  <motion.div
+                    key="err"
+                    className="sr-alert sr-alert--error"
+                    initial={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
+                    animate={{
+                      opacity: 1,
+                      y: 0,
+                      maxHeight: 100,
+                      marginBottom: "1rem",
+                    }}
+                    exit={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
+                    transition={{ duration: 0.3 }}
+                    style={{ overflow: "hidden" }}
+                  >
+                    <FaExclamationCircle className="sr-alert__icon" />
+                    <span>{error}</span>
+                    <button
+                      className="sr-alert__close"
+                      onClick={() => setError("")}
+                    >
+                      <FaTimes />
+                    </button>
+                  </motion.div>
+                )}
+                {success && (
+                  <motion.div
+                    key="ok"
+                    className="sr-alert sr-alert--success"
+                    initial={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
+                    animate={{
+                      opacity: 1,
+                      y: 0,
+                      maxHeight: 100,
+                      marginBottom: "1rem",
+                    }}
+                    exit={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
+                    transition={{ duration: 0.3 }}
+                    style={{ overflow: "hidden" }}
+                  >
+                    <FaCheckCircle className="sr-alert__icon" />
+                    <span>{success}</span>
+                    <button
+                      className="sr-alert__close"
+                      onClick={() => setSuccess("")}
+                    >
+                      <FaTimes />
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Form content */}
+              <form onSubmit={(e) => e.preventDefault()}>
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={currentStep}
+                    initial={{ opacity: 0, x: 20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -20 }}
+                    transition={{ duration: 0.3, ease: "easeInOut" }}
+                  >
+                    {renderCurrentStep()}
+                  </motion.div>
+                </AnimatePresence>
+
+                {/* Navigation */}
+                <div className="sr-nav">
+                  <button
+                    type="button"
+                    className="sr-btn-prev"
+                    onClick={handlePrevious}
+                    disabled={currentStep === 1}
+                  >
+                    <FaChevronLeft />
+                    <span>Previous</span>
+                  </button>
+
+                  {currentStep < steps.total ? (
+                    <button
+                      type="button"
+                      className="sr-btn-next"
+                      onClick={handleNext}
+                    >
+                      <span>Next</span>
+                      <FaChevronRight />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="sr-btn-submit"
+                      onClick={handleRegisterClick}
+                      disabled={loading}
+                    >
+                      {loading ? (
+                        <>
+                          <span className="sr-spinner" />
+                          <span>Submitting…</span>
+                        </>
+                      ) : (
+                        <>
+                          <FaCheckCircle />
+                          <span>Submit Registration</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              {/* Footer note */}
+              <div className="sr-footer-note">
+                <span className="sr-security-badge">
+                  <span className="sr-security-dot" />
+                  Secured by NOVAA
+                </span>
+                <span className="sr-footer-text">
+                  After registration, your application will be reviewed by the
+                  college admin.
+                </span>
+              </div>
+            </>
+          )}
         </motion.div>
       </div>
 
@@ -2126,6 +2154,13 @@ export default function StudentRegister() {
         .sr-input--password { padding-right: 2.6rem; }
         .sr-password-toggle { position:absolute; right:.55rem; top:50%; transform:translateY(-50%); background:transparent; border:none; cursor:pointer; color:var(--rp-muted); padding:.25rem; display:inline-flex; align-items:center; justify-content:center; line-height:0; }
         .sr-password-toggle:hover { color:var(--cyan-600); }
+
+        /* Closed Admissions State */
+        .sr-closed-state { text-align:center; padding:2rem 1rem; display:flex; flex-direction:column; align-items:center; gap:.9rem; }
+        .sr-closed-icon { width:60px; height:60px; border-radius:16px; background:rgba(245,158,11,.14); border:1px solid rgba(245,158,11,.35); color:#d97706; display:flex; align-items:center; justify-content:center; font-size:1.6rem; }
+        .sr-closed-title { font-size:1.2rem; font-weight:700; color:var(--rp-text); }
+        .sr-closed-desc { max-width:560px; font-size:.88rem; line-height:1.6; color:var(--rp-sub); }
+        .sr-closed-actions { display:flex; align-items:center; justify-content:center; gap:.75rem; flex-wrap:wrap; margin-top:.5rem; }
       `}</style>
     </div>
   );
