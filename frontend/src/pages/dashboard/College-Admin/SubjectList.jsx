@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { Navigate, useNavigate } from "react-router-dom";
 
@@ -63,6 +63,17 @@ const AUTH_ERROR_CODES = new Set([
 
 ]);
 
+const isActiveOption = (option) =>
+  option?.status === "ACTIVE" && option.isActive !== false;
+
+const getSemesterOptions = (course) => {
+  const duration = Number(course?.durationSemesters);
+  const semesterCount =
+    Number.isInteger(duration) && duration > 0 ? duration : 8;
+
+  return Array.from({ length: semesterCount }, (_, index) => index + 1);
+};
+
 
 
 export default function SubjectList() {
@@ -95,8 +106,10 @@ export default function SubjectList() {
   );
 
   const [loading, setLoading] = useState(true);
+  const [loadingCourses, setLoadingCourses] = useState(false);
   const [loadingSubjects, setLoadingSubjects] = useState(false);
   const [error, setError] = useState(null);
+  const filtersRestoreStarted = useRef(false);
   const [lifecycleModal, setLifecycleModal] = useState({
     isOpen: false,
     item: null,
@@ -201,7 +214,8 @@ export default function SubjectList() {
 
   /* ================= FETCH COURSES BY DEPARTMENT ================= */
 
-  const fetchCourses = async (deptId, preserveSelection = false) => {
+  const fetchCourses = useCallback(async (deptId, preserveSelection = false) => {
+    setLoadingCourses(true);
 
     try {
 
@@ -278,19 +292,36 @@ export default function SubjectList() {
       }
 
       setCourses([]);
-
       setSelectedSemester("");
-
+    } finally {
+      setLoadingCourses(false);
     }
+  }, []);
 
-  };
+  useEffect(() => {
+    if (loading || selectedDepartment) return;
 
+    const availableDepartments = departments.filter(isActiveOption);
+    if (availableDepartments.length !== 1) return;
 
+    const departmentId = String(availableDepartments[0]._id);
+    setSelectedDepartment(departmentId);
+    setSelectedCourse("");
+    setSelectedSemester("");
+    setSubjects([]);
+    sessionStorage.setItem(
+      "subjectListFilters",
+      JSON.stringify({
+        department: departmentId,
+        course: "",
+        semester: "",
+      }),
+    );
+    fetchCourses(departmentId);
+  }, [departments, fetchCourses, loading, selectedDepartment]);
 
   /* ================= FETCH SUBJECTS BY COURSE ================= */
-
-  const fetchSubjects = async (courseId, semester = "") => {
-
+  const fetchSubjects = useCallback(async (courseId, semester = "") => {
     setLoadingSubjects(true);
 
     setError(null);
@@ -357,12 +388,9 @@ export default function SubjectList() {
       setSubjects([]);
 
     } finally {
-
       setLoadingSubjects(false);
-
     }
-
-  };
+  }, []);
 
 
 
@@ -373,7 +401,8 @@ export default function SubjectList() {
       sessionStorage.getItem("subjectListFilters") || "null"
     );
 
-    if (!savedFilters?.department || !savedFilters?.course) return;
+    if (filtersRestoreStarted.current || !savedFilters?.department) return;
+    filtersRestoreStarted.current = true;
 
     const restoreFilters = async () => {
       try {
@@ -383,6 +412,8 @@ export default function SubjectList() {
           savedFilters.department,
           true
         );
+
+        if (!savedFilters.course) return;
 
         const savedCourseExists = coursesData?.some(
           (course) => course._id === savedFilters.course
@@ -397,12 +428,33 @@ export default function SubjectList() {
           return;
         }
 
+        const restoredCourse = coursesData.find(
+          (course) => course._id === savedFilters.course
+        );
+        const semesterOptions = getSemesterOptions(restoredCourse);
+        const requestedSemester = String(savedFilters.semester || "");
+        const restoredSemester = semesterOptions.includes(
+          Number(requestedSemester),
+        )
+          ? requestedSemester
+          : isActiveOption(restoredCourse) && semesterOptions.length === 1
+            ? String(semesterOptions[0])
+            : "";
+
         setSelectedCourse(savedFilters.course);
-        setSelectedSemester(savedFilters.semester || "");
+        setSelectedSemester(restoredSemester);
+        sessionStorage.setItem(
+          "subjectListFilters",
+          JSON.stringify({
+            department: savedFilters.department,
+            course: savedFilters.course,
+            semester: restoredSemester,
+          }),
+        );
 
         await fetchSubjects(
           savedFilters.course,
-          savedFilters.semester || ""
+          restoredSemester
         );
       } catch (err) {
         console.error("Error restoring subject list filters:", err);
@@ -410,7 +462,38 @@ export default function SubjectList() {
     };
 
     restoreFilters();
-  }, [user]);
+  }, [fetchCourses, fetchSubjects, user]);
+
+  useEffect(() => {
+    if (loadingCourses || !selectedDepartment || selectedCourse) return;
+
+    const availableCourses = courses.filter(isActiveOption);
+    if (availableCourses.length !== 1) return;
+
+    const course = availableCourses[0];
+    const courseId = String(course._id);
+    const semesterOptions = getSemesterOptions(course);
+    const semester =
+      semesterOptions.length === 1 ? String(semesterOptions[0]) : "";
+
+    setSelectedCourse(courseId);
+    setSelectedSemester(semester);
+    sessionStorage.setItem(
+      "subjectListFilters",
+      JSON.stringify({
+        department: selectedDepartment,
+        course: courseId,
+        semester,
+      }),
+    );
+    fetchSubjects(courseId, semester);
+  }, [
+    courses,
+    fetchSubjects,
+    loadingCourses,
+    selectedCourse,
+    selectedDepartment,
+  ]);
 
   useEffect(() => {
   setPage(1);
@@ -779,13 +862,7 @@ if (loading) {
 
   const selectedCourseName = selectedCourseData?.name || "Select Course";
 
-  const semesterOptions = Array.from(
-
-    { length: selectedCourseData?.durationSemesters || 8 },
-
-    (_, index) => index + 1
-
-  );
+  const semesterOptions = getSemesterOptions(selectedCourseData);
 
 
 
@@ -968,13 +1045,21 @@ if (loading) {
 
                   value={selectedCourse}
 
-                  disabled={!selectedDepartment}
+                  disabled={!selectedDepartment || loadingCourses}
 
                   onChange={(e) => {
                     const courseId = e.target.value;
+                    const course = courses.find(
+                      (item) => String(item._id) === courseId,
+                    );
+                    const courseSemesters = getSemesterOptions(course);
+                    const semester =
+                      isActiveOption(course) && courseSemesters.length === 1
+                        ? String(courseSemesters[0])
+                        : "";
 
                     setSelectedCourse(courseId);
-                    setSelectedSemester("");
+                    setSelectedSemester(semester);
 
                     if (courseId) {
                       sessionStorage.setItem(
@@ -982,21 +1067,43 @@ if (loading) {
                         JSON.stringify({
                           department: selectedDepartment,
                           course: courseId,
-                          semester: "",
+                          semester,
                         })
                       );
 
-                      fetchSubjects(courseId);
+                      fetchSubjects(courseId, semester);
+                    } else {
+                      sessionStorage.setItem(
+                        "subjectListFilters",
+                        JSON.stringify({
+                          department: selectedDepartment,
+                          course: "",
+                          semester: "",
+                        })
+                      );
+                      setSubjects([]);
                     }
                   }}
 
                 >
 
-                  <option value="">-- Select Course --</option>
+                  <option value="">
+                    {loadingCourses ? "Loading courses..." : "-- Select Course --"}
+                  </option>
+
+                  {loadingCourses &&
+                    selectedCourse &&
+                    !courses.some(
+                      (course) => String(course._id) === selectedCourse,
+                    ) && (
+                      <option value={selectedCourse} disabled>
+                        Loading selected course...
+                      </option>
+                    )}
 
                   {courses.map((course) => (
 
-                    <option key={course._id} value={course._id}>
+                    <option key={course._id} value={String(course._id)}>
 
                       {course.name} ({course.code})
 

@@ -220,6 +220,7 @@ export const navigationConfig = {
           },
           {
             path: "/subjects/course/:courseId",
+            activePaths: [{ path: "/subjects", exact: true }],
             icon: FaBook,
             label: "Subject List",
             exact: false,

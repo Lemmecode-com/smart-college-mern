@@ -117,12 +117,19 @@ export function SidebarSubItem({
   ariaLabel,
   onClick,
   exact = false,
+  activePaths = [],
   className = "",
 }) {
   const location = useLocation();
 
   // Check if current route matches or is a child of the target path
-  const isActive = checkRouteActive(to, location.pathname, exact);
+  const isActive =
+    checkRouteActive(to, location.pathname, exact) ||
+    activePaths.some(({ path, exact: activePathExact }) =>
+      activePathExact
+        ? location.pathname === path
+        : checkRouteActive(path, location.pathname, false),
+    );
 
   return (
     <NavLink
