@@ -208,6 +208,35 @@ function StatCard({ icon, label, value, subValue, color = 'primary' }) {
   );
 }
 
+// Summary Card Component (for the four student profile summary cards)
+function SummaryCard({ icon, label, value, subValue, color = 'primary', className = '' }) {
+  const colorMap = {
+    primary: { iconBg: 'rgba(59, 130, 246, 0.12)', iconColor: '#3B82F6', valueColor: '#0E3746' },
+    success: { iconBg: 'rgba(16, 185, 129, 0.12)', iconColor: '#10B981', valueColor: '#0E3746' },
+    warning: { iconBg: 'rgba(245, 158, 11, 0.12)', iconColor: '#F59E0B', valueColor: '#0E3746' },
+    danger: { iconBg: 'rgba(239, 68, 68, 0.12)', iconColor: '#EF4444', valueColor: '#0E3746' },
+    info: { iconBg: 'rgba(59, 130, 246, 0.12)', iconColor: '#3B82F6', valueColor: '#0E3746' },
+    teal: { iconBg: 'rgba(13, 148, 136, 0.12)', iconColor: '#0D9488', valueColor: '#0E3746' }
+  };
+
+  const theme = colorMap[color] || colorMap.primary;
+
+  return (
+    <div className={`summary-card-enterprise ${className}`}>
+      <div className="summary-card-top">
+        <div className="summary-card-icon" style={{ backgroundColor: theme.iconBg, color: theme.iconColor }}>
+          {icon}
+        </div>
+        <div className="summary-card-label">{label}</div>
+      </div>
+      <div className="summary-card-value" style={{ color: theme.valueColor }}>
+        {value || '-'}
+        {subValue && <div className="summary-card-sub">{subValue}</div>}
+      </div>
+    </div>
+  );
+}
+
 // Status Badge Component
 function StatusBadge({ status }) {
   const config = STATUS_CONFIG[status] || STATUS_CONFIG[STUDENT_STATUS.PENDING];
@@ -365,11 +394,11 @@ function DocumentCard({
             <button
               className="btn-reject-document"
               onClick={() => onReject(documentId)}
-              disabled={isRejecting === documentId}
+              disabled={isRejecting}
               aria-label={`Reject ${label}`}
             >
               <FaTimesCircle className="me-1" />
-              {isRejecting === documentId ? "Rejecting..." : "Reject"}
+              {isRejecting ? "Rejecting..." : "Reject"}
             </button>
           </div>
         )}
@@ -472,6 +501,9 @@ export default function ViewStudent() {
   // 📋 Document verification (admissions workflow)
   const [verifyingDocId, setVerifyingDocId] = useState(null);
   const [rejectingDocId, setRejectingDocId] = useState(null);
+  const [isSubmittingDocRejection, setIsSubmittingDocRejection] =
+    useState(false);
+  const docRejectionInFlightRef = useRef(false);
   const [showDocRejectModal, setShowDocRejectModal] = useState(false);
   const [docRejectReason, setDocRejectReason] = useState("");
   const [previewDoc, setPreviewDoc] = useState(null);
@@ -515,7 +547,7 @@ export default function ViewStudent() {
   }, [studentId]);
 
   /* ================= FETCH STUDENT ================= */
-  const fetchStudent = useCallback(async () => {
+  const fetchStudent = useCallback(async ({ showLoading = true } = {}) => {
     if (!isIdValid) {
       setError({ message: ERROR_MESSAGES.INVALID_ID, statusCode: 400 });
       setLoading(false);
@@ -523,7 +555,7 @@ export default function ViewStudent() {
     }
 
     try {
-      setLoading(true);
+      if (showLoading) setLoading(true);
       setError(null);
       const res = await api.get(`/students/registered/${studentId}`);
       const studentData = res.data?.student || res.data;
@@ -542,7 +574,7 @@ export default function ViewStudent() {
         errorCode,
       });
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   }, [studentId, isIdValid]);
 
@@ -825,12 +857,12 @@ export default function ViewStudent() {
         `All ${pendingRequiredDocs.length} required documents verified successfully!`,
         { position: "top-right", autoClose: 3000 }
       );
-      await fetchStudent();
+      await fetchStudent({ showLoading: false });
     } catch (err) {
       toast.error(
         err.response?.data?.message || "Failed to verify some documents"
       );
-      fetchStudent();
+      fetchStudent({ showLoading: false });
     } finally {
       setVerifyingAll(false);
     }
@@ -978,7 +1010,7 @@ export default function ViewStudent() {
             ? { ...prev, verificationStatus: "VERIFIED" }
             : prev
         );
-        fetchStudent();
+        fetchStudent({ showLoading: false });
       } catch (err) {
         toast.error(
           err.response?.data?.message || "Failed to verify document"
@@ -991,18 +1023,22 @@ export default function ViewStudent() {
   );
 
   const openDocReject = useCallback((documentId) => {
+    if (docRejectionInFlightRef.current) return;
     setRejectingDocId(documentId);
     setDocRejectReason("");
     setShowDocRejectModal(true);
   }, []);
 
   const handleRejectDocument = useCallback(async () => {
+    if (docRejectionInFlightRef.current || !rejectingDocId) return;
     if (!docRejectReason.trim()) {
       toast.warning("Please enter a rejection reason");
       return;
     }
+
+    docRejectionInFlightRef.current = true;
+    setIsSubmittingDocRejection(true);
     try {
-      setShowDocRejectModal(false);
       const res = await api.put(
         `/students/${studentId}/documents/${rejectingDocId}/reject`,
         { reason: docRejectReason.trim() }
@@ -1011,12 +1047,15 @@ export default function ViewStudent() {
         position: "top-right",
         autoClose: 4000,
       });
-      fetchStudent();
+      setShowDocRejectModal(false);
+      setRejectingDocId(null);
+      setDocRejectReason("");
+      fetchStudent({ showLoading: false });
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to reject document");
     } finally {
-      setRejectingDocId(null);
-      setDocRejectReason("");
+      docRejectionInFlightRef.current = false;
+      setIsSubmittingDocRejection(false);
     }
   }, [studentId, docRejectReason, rejectingDocId, fetchStudent]);
 
@@ -1220,29 +1259,29 @@ if (loading) {
 
       {/* ================= STATS GRID ================= */}
       <div className="stats-grid-enterprise">
-        <StatCard
+        <SummaryCard
           icon={<FaUser />}
           label="Student Name"
           value={student.fullName || 'N/A'}
           color="primary"
         />
-        <StatCard
+        <SummaryCard
           icon={<FaEnvelope />}
           label="Email Address"
           value={student.email || 'N/A'}
           color="teal"
         />
-        <StatCard
+        <SummaryCard
           icon={<FaPhone />}
           label="Mobile Number"
           value={student.mobileNumber || 'N/A'}
           color="success"
         />
-        <StatCard
+        <SummaryCard
           icon={<FaCalendarAlt />}
           label="Admission Year"
           value={student.admissionYear || 'N/A'}
-          subValue={`Semester ${student.currentSemester || 'N/A'}`}
+          subValue={student.currentSemester ? `Semester ${student.currentSemester}` : null}
           color="info"
         />
       </div>
@@ -1550,62 +1589,72 @@ if (loading) {
              </div>
            )}
 
-           {/* Uploaded Documents */}
-           {uploadedDocuments.length > 0 && (
-            <div className="content-card-enterprise">
-              <div className="card-header-enterprise">
-                <div className="card-title-wrapper">
-                  <FaFileAlt className="card-title-icon" />
-                  <h3 className="card-title">Uploaded Documents</h3>
-                </div>
-                <span className="card-badge">{uploadedDocuments.length} Files</span>
-              </div>
-              
-              <div className="card-body-enterprise">
-                <div className="documents-grid">
-                   {uploadedDocuments.map((doc) => (
-                     <DocumentCard
-                       key={doc.type}
-                       label={doc.label}
-                       path={doc.path}
-                       icon={doc.icon}
-                       documentId={doc.documentId}
-                       onView={handleViewDocument}
-                       mandatory={doc.mandatory}
-                       isUploaded={doc.isUploaded}
-                       originalFileName={doc.originalFileName}
-                       size={doc.size}
-                       mimeType={doc.mimeType}
-                       verificationStatus={doc.verificationStatus}
-                       rejectionReason={doc.rejectionReason}
-                       canAct={canVerifyDocs}
-                       onVerify={handleVerifyDocument}
-                       onReject={openDocReject}
-                       isVerifying={verifyingDocId === doc.documentId}
-                       isRejecting={rejectingDocId === doc.documentId}
-                       type={doc.type}
-                       onAdminUpload={handleAdminUpload}
-                       isUploading={uploadingDocType === doc.type}
-                     />
-                   ))}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+{/* Uploaded Documents */}
+            {uploadedDocuments.length > 0 && (
+             <div className="content-card-enterprise">
+               <div className="card-header-enterprise">
+                 <div className="card-title-wrapper">
+                   <FaFileAlt className="card-title-icon" />
+                   <h3 className="card-title">Uploaded Documents</h3>
+                 </div>
+                 <span className="card-badge">{uploadedDocuments.length} Files</span>
+               </div>
+               
+               <div className="card-body-enterprise">
+                 <div className="documents-grid">
+                    {uploadedDocuments.map((doc) => (
+                      <DocumentCard
+                        key={doc.type}
+                        label={doc.label}
+                        path={doc.path}
+                        icon={doc.icon}
+                        documentId={doc.documentId}
+                        onView={handleViewDocument}
+                        mandatory={doc.mandatory}
+                        isUploaded={doc.isUploaded}
+                        originalFileName={doc.originalFileName}
+                        size={doc.size}
+                        mimeType={doc.mimeType}
+                        verificationStatus={doc.verificationStatus}
+                        rejectionReason={doc.rejectionReason}
+                        canAct={canVerifyDocs}
+                        onVerify={handleVerifyDocument}
+                        onReject={openDocReject}
+                        isVerifying={verifyingDocId === doc.documentId}
+                        isRejecting={
+                          isSubmittingDocRejection &&
+                          rejectingDocId === doc.documentId
+                        }
+                        type={doc.type}
+                        onAdminUpload={handleAdminUpload}
+                        isUploading={uploadingDocType === doc.type}
+                      />
+                    ))}
+                 </div>
+               </div>
 
-      {/* ================= META INFORMATION ================= */}
-      <div className="meta-info-enterprise">
-        <div className="meta-item">
-          <FaClock className="meta-icon" />
-          <span>Registered on {formatDateTime(student.createdAt)}</span>
-        </div>
-        <div className="meta-item">
-          <FaShieldAlt className="meta-icon" />
-          <span>Via {student.registeredVia || 'Direct'}</span>
-        </div>
-      </div>
+               {/* Registration Metadata Footer */}
+               <div className="registration-meta-footer">
+                 <div className="registration-meta-item">
+                   <FaClock className="registration-meta-icon" />
+                   <div className="registration-meta-content">
+                     <span className="registration-meta-label">Registration date</span>
+                     <span className="registration-meta-value">{formatDateTime(student.createdAt)}</span>
+                   </div>
+                 </div>
+                 <div className="registration-meta-divider" />
+                 <div className="registration-meta-item">
+                   <FaShieldAlt className="registration-meta-icon" />
+                   <div className="registration-meta-content">
+                     <span className="registration-meta-label">Registration source</span>
+                     <span className="registration-meta-value">{student.registeredVia || 'Direct'}</span>
+                   </div>
+                 </div>
+               </div>
+             </div>
+           )}
+         </div>
+       </div>
 
       {/* ================= MODALS ================= */}
       <ConfirmModal
@@ -1645,7 +1694,9 @@ if (loading) {
       <ConfirmModal
         isOpen={showDocRejectModal}
         onClose={() => {
+          if (docRejectionInFlightRef.current) return;
           setShowDocRejectModal(false);
+          setRejectingDocId(null);
           setDocRejectReason("");
         }}
         onConfirm={handleRejectDocument}
@@ -1654,7 +1705,7 @@ if (loading) {
         type="danger"
         confirmText="Reject Document"
         cancelText="Cancel"
-        isLoading={!!rejectingDocId}
+        isLoading={isSubmittingDocRejection}
         inputValue={docRejectReason}
         onInputChange={setDocRejectReason}
         inputPlaceholder="Enter rejection reason (required)..."
@@ -2236,10 +2287,70 @@ if (loading) {
         /* Stats Grid */
         .stats-grid-enterprise {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-          gap: 1.25rem;
+          grid-template-columns: 1fr 1.3fr 1fr 1fr;
+          gap: 14px;
           margin-bottom: 1.5rem;
           animation: enterFade 0.35s ease both;
+        }
+        
+        /* Summary Card (Student Profile Summary) */
+        .summary-card-enterprise {
+          background: #ffffff;
+          border-radius: 13px;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+          border: 1px solid #E5EAF0;
+          padding: 16px 18px;
+          min-height: 115px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          transition: all 0.2s ease;
+        }
+        
+        .summary-card-enterprise:hover {
+          box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+          border-color: #D1D9E0;
+        }
+        
+        .summary-card-top {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+        
+        .summary-card-icon {
+          width: 38px;
+          height: 38px;
+          border-radius: 10px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 1.1rem;
+          flex-shrink: 0;
+        }
+        
+        .summary-card-label {
+          font-size: 0.72rem;
+          color: #6B7280;
+          font-weight: 600;
+          text-transform: uppercase;
+          letter-spacing: 0.04em;
+        }
+        
+        .summary-card-value {
+          font-size: 1rem;
+          font-weight: 600;
+          line-height: 1.4;
+          word-break: break-word;
+          overflow-wrap: anywhere;
+        }
+        
+        .summary-card-sub {
+          font-size: 0.75rem;
+          color: #9CA3AF;
+          font-weight: 500;
+          margin-top: 4px;
+          line-height: 1.3;
         }
         
         .stat-card-enterprise {
@@ -2767,21 +2878,68 @@ if (loading) {
           transform: none;
         }
         
-        /* Meta Info */
-        .meta-info-enterprise {
+        /* Registration Metadata Footer */
+        .registration-meta-footer {
           display: flex;
-          justify-content: center;
-          gap: 2rem;
-          padding: 1.1rem 1.5rem;
-          background: #ffffff;
-          border-radius: 13px;
-          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-          margin-bottom: 1.5rem;
+          align-items: center;
+          justify-content: space-between;
+          gap: 1.5rem;
+          padding: 0.75rem 1.4rem;
+          background: linear-gradient(135deg, rgba(15, 58, 74, 0.02) 0%, rgba(19, 73, 82, 0.02) 100%);
+          border-top: 1px solid rgba(0, 0, 0, 0.04);
+          margin-top: 0.5rem;
           flex-wrap: wrap;
         }
         
-        .meta-item { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: #6b7280; }
-        .meta-icon { color: #0f3a4a; }
+        .registration-meta-item {
+          display: flex;
+          align-items: center;
+          gap: 0.6rem;
+          flex: 1;
+          min-width: 0;
+        }
+        
+        .registration-meta-icon {
+          font-size: 1rem;
+          color: #0f3a4a;
+          flex-shrink: 0;
+          width: 32px;
+          height: 32px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: rgba(79, 195, 247, 0.1);
+          border-radius: 8px;
+        }
+        
+        .registration-meta-content {
+          display: flex;
+          flex-direction: column;
+          gap: 0.1rem;
+          min-width: 0;
+        }
+        
+        .registration-meta-label {
+          font-size: 0.7rem;
+          color: #6b7280;
+          font-weight: 600;
+          text-transform: uppercase;
+          letter-spacing: 0.03em;
+        }
+        
+        .registration-meta-value {
+          font-size: 0.82rem;
+          color: #111827;
+          font-weight: 500;
+          word-break: break-word;
+        }
+        
+        .registration-meta-divider {
+          width: 1px;
+          height: 1.5rem;
+          background: rgba(0, 0, 0, 0.08);
+          flex-shrink: 0;
+        }
         
         /* Legacy modal shell kept for compatibility (unused visually now) */
         .modal-message { font-size: 0.9375rem; color: #374151; margin: 0 0 1rem 0; }
@@ -2887,6 +3045,7 @@ if (loading) {
         /* Responsive */
         @media (max-width: 1024px) {
           .content-grid-enterprise { grid-template-columns: 1fr; }
+          .stats-grid-enterprise { grid-template-columns: 1fr 1fr; }
         }
         
         @media (max-width: 768px) {
@@ -2896,12 +3055,14 @@ if (loading) {
           .header-branding { width: 100%; }
           .header-actions { width: 100%; justify-content: space-between; }
           .page-title { font-size: 1.35rem; }
-          .stats-grid-enterprise { grid-template-columns: 1fr; }
+          .stats-grid-enterprise { grid-template-columns: 1fr 1fr; }
           .action-card-buttons { flex-direction: column; }
           .btn-approve-enterprise, .btn-reject-enterprise { width: 100%; justify-content: center; }
           .info-grid, .info-grid-2 { grid-template-columns: 1fr; }
           .documents-grid { grid-template-columns: 1fr; }
-          .meta-info-enterprise { flex-direction: column; gap: 0.75rem; }
+          .registration-meta-footer { flex-direction: column; gap: 0.75rem; align-items: stretch; }
+          .registration-meta-divider { width: 100%; height: 1px; margin: 0.5rem 0; }
+          .registration-meta-item { width: 100%; }
         }
         
         /* Print Styles */

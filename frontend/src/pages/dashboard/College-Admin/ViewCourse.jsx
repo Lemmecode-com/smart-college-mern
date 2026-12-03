@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from "react";
-import { useParams, useNavigate, Navigate } from "react-router-dom";
+import { useLocation, useParams, useNavigate, Navigate } from "react-router-dom";
 import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
 import Loading from "../../../components/Loading";
@@ -32,7 +32,14 @@ export default function ViewCourse() {
   const { id } = useParams();
   const { user } = useContext(AuthContext);
   const navigate = useNavigate();
+  const location = useLocation();
   const { canEdit } = useRole();
+  const requestedReturnTo = location.state?.returnTo;
+  const returnToCourses =
+    typeof requestedReturnTo === "string" &&
+    /^\/courses(?:\?.*)?$/.test(requestedReturnTo)
+      ? requestedReturnTo
+      : `/courses${location.search}`;
 
   const [course, setCourse] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -109,7 +116,7 @@ if (loading) {
         statusCode={error.statusCode}
         errorCode={error.errorCode}
         onRetry={() => window.location.reload()}
-        onGoBack={() => navigate('/courses')}
+        onGoBack={() => navigate(returnToCourses)}
       />
     );
   }
@@ -120,7 +127,7 @@ if (loading) {
         title="Course Loading Error"
         message="Course not found"
         statusCode={404}
-        onGoBack={() => navigate('/courses')}
+        onGoBack={() => navigate(returnToCourses)}
       />
     );
   }
@@ -171,7 +178,7 @@ if (loading) {
         <Breadcrumb
           items={[
             { label: "Dashboard", path: "/dashboard/college-admin" },
-            { label: "Courses", path: "/courses" },
+            { label: "Courses", path: returnToCourses },
             { label: course.name },
           ]}
         />
@@ -224,7 +231,7 @@ if (loading) {
             {/* Back Button */}
             <button
               type="button"
-              onClick={() => navigate("/courses")}
+              onClick={() => navigate(returnToCourses)}
               aria-label="Back to courses"
               title="Back to courses"
               style={{
@@ -265,7 +272,11 @@ if (loading) {
             {canEdit("courses") && (
               <button
                 type="button"
-                onClick={() => navigate(`/courses/edit/${course._id}`)}
+                onClick={() =>
+                  navigate(`/courses/edit/${course._id}${location.search}`, {
+                    state: { returnTo: returnToCourses },
+                  })
+                }
                 style={{
                     minHeight: "48px",
                     padding: "0 20px",

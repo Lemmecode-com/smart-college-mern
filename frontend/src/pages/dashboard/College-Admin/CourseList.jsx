@@ -2,7 +2,6 @@ import { useContext, useEffect, useState, useMemo, useCallback } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
-import Loading from "../../../components/Loading";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
 import Pagination from "../../../components/Pagination";
@@ -83,16 +82,29 @@ export default function CourseList() {
     return <Navigate to="/dashboard" replace />;
 
   /* ================= STATE ================= */
+  const initialSearchParams = new URLSearchParams(window.location.search);
   const [departments, setDepartments] = useState([]);
   const [courses, setCourses] = useState([]);
-  const [selectedDepartment, setSelectedDepartment] = useState("");
+  const [selectedDepartment, setSelectedDepartment] = useState(
+    initialSearchParams.get("department") || "",
+  );
   const [loading, setLoading] = useState(true);
-  const [loadingCourses, setLoadingCourses] = useState(false);
+  const [loadingCourses, setLoadingCourses] = useState(
+    Boolean(initialSearchParams.get("department")),
+  );
   const [coursesError, setCoursesError] = useState(null);
   const [departmentsError, setDepartmentsError] = useState(null);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
-  const [page, setPage] = useState(1);
+  const [searchTerm, setSearchTerm] = useState(
+    initialSearchParams.get("search") || "",
+  );
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState(
+    initialSearchParams.get("search") || "",
+  );
+  const initialPage = Number.parseInt(initialSearchParams.get("page") || "1", 10);
+  const [page, setPage] = useState(
+    Number.isInteger(initialPage) && initialPage > 0 ? initialPage : 1,
+  );
+  const [courseFetchKey, setCourseFetchKey] = useState(0);
   const ITEMS_PER_PAGE = 10;
   const [lifecycleModal, setLifecycleModal] = useState({
     isOpen: false,
@@ -119,17 +131,41 @@ export default function CourseList() {
   /* ================= LOAD DEPARTMENTS ================= */
   useEffect(() => {
     const abortController = new AbortController();
+    const urlDepartment = new URLSearchParams(window.location.search).get(
+      "department",
+    );
+    const departmentsEndpoint = urlDepartment
+      ? "/departments?includeInactive=true"
+      : "/departments";
 
     const fetchDepartments = async () => {
       try {
-        const res = await api.get("/departments", {
+        const res = await api.get(departmentsEndpoint, {
           signal: abortController.signal,
         });
-        setDepartments(res.data);
+        if (abortController.signal.aborted) return;
+        const responseData = res.data;
+        const departmentsData = Array.isArray(responseData)
+          ? responseData
+          : Array.isArray(responseData?.departments)
+            ? responseData.departments
+            : Array.isArray(responseData?.data?.departments)
+              ? responseData.data.departments
+              : Array.isArray(responseData?.data)
+                ? responseData.data
+                : null;
+
+        if (!departmentsData) {
+          throw new Error("Unexpected departments response format.");
+        }
+
+        setDepartments(departmentsData);
         setDepartmentsError(null);
       } catch (err) {
         const isCancelled =
-          err?.name === "AbortError" || err?.code === "ERR_CANCELED";
+          abortController.signal.aborted ||
+          err?.name === "AbortError" ||
+          err?.code === "ERR_CANCELED";
         if (!isCancelled) {
           const statusCode = err.response?.status;
           const errorCode = err.response?.data?.code;
@@ -140,7 +176,7 @@ export default function CourseList() {
             status: statusCode,
             code: errorCode,
             message: backendMessage,
-            url: "/departments",
+            url: departmentsEndpoint,
           });
 
           setDepartmentsError({
@@ -158,7 +194,9 @@ export default function CourseList() {
           }
         }
       } finally {
-        setLoading(false);
+        if (!abortController.signal.aborted) {
+          setLoading(false);
+        }
       }
     };
     fetchDepartments();
@@ -166,11 +204,40 @@ export default function CourseList() {
     return () => abortController.abort();
   }, []);
 
+  useEffect(() => {
+    if (loading) return;
+
+    const urlDepartment = new URLSearchParams(window.location.search).get(
+      "department",
+    );
+    if (!urlDepartment) return;
+
+    const department = departments.find(
+      (item) => String(item._id) === urlDepartment,
+    );
+    if (department) {
+      setSelectedDepartment(String(department._id));
+    }
+  }, [departments, loading]);
+
+  useEffect(() => {
+    if (loading || selectedDepartment) return;
+
+    const availableDepartments = departments.filter(
+      (department) =>
+        department.status === "ACTIVE" && department.isActive !== false,
+    );
+    if (availableDepartments.length === 1) {
+      setSelectedDepartment(String(availableDepartments[0]._id));
+    }
+  }, [departments, loading, selectedDepartment]);
+
   /* ================= LOAD COURSES ================= */
   useEffect(() => {
     if (!selectedDepartment) {
       setCourses([]);
       setCoursesError(null);
+      setLoadingCourses(false);
       return;
     }
 
@@ -183,12 +250,17 @@ export default function CourseList() {
         const res = await api.get(`/courses/department/${selectedDepartment}?includeInactive=true`, {
           signal: abortController.signal,
         });
+        if (abortController.signal.aborted) return;
         const coursesData =
           res.data?.courses || res.data?.data?.courses || res.data || [];
         setCourses(Array.isArray(coursesData) ? coursesData : []);
         setCoursesError(null);
       } catch (err) {
-        if (err.name !== "AbortError") {
+        const isCancelled =
+          abortController.signal.aborted ||
+          err?.name === "AbortError" ||
+          err?.code === "ERR_CANCELED";
+        if (!isCancelled) {
           const statusCode = err.response?.status;
           const errorCode = err.response?.data?.code;
           const backendMessage = err.response?.data?.message;
@@ -214,17 +286,19 @@ export default function CourseList() {
           if (!isAuthError) {
             toast.error(errorMessage);
           }
+          setCourses([]);
         }
-        setCourses([]);
       } finally {
-        setLoadingCourses(false);
+        if (!abortController.signal.aborted) {
+          setLoadingCourses(false);
+        }
       }
     };
 
     fetchCourses();
 
     return () => abortController.abort();
-  }, [selectedDepartment]);
+  }, [selectedDepartment, courseFetchKey]);
 
   /* ================= STATS CALCULATION ================= */
   const calculateStats = useCallback((courseList) => {
@@ -271,8 +345,21 @@ const paginatedCourses = filteredCourses.slice(
 );
 
 useEffect(() => {
-  setPage(1);
-}, [debouncedSearchTerm, selectedDepartment]);
+  const params = new URLSearchParams(window.location.search);
+  if (selectedDepartment) params.set("department", selectedDepartment);
+  else params.delete("department");
+  if (searchTerm) params.set("search", searchTerm);
+  else params.delete("search");
+  if (page > 1) params.set("page", String(page));
+  else params.delete("page");
+
+  const query = params.toString();
+  if (query !== window.location.search.slice(1)) {
+    navigate(`/courses${query ? `?${query}` : ""}`, {
+      replace: true,
+    });
+  }
+}, [selectedDepartment, searchTerm, page, navigate]);
 
 const columns = [
   {
@@ -633,11 +720,21 @@ const columns = [
 
   /* ================= NAVIGATION HANDLERS ================= */
   const handleViewCourse = useCallback(
-    (courseId) => navigate(`/courses/view/${courseId}`),
+    (courseId) =>
+      navigate(`/courses/view/${courseId}${window.location.search}`, {
+        state: {
+          returnTo: `/courses${window.location.search}`,
+        },
+      }),
     [navigate],
   );
   const handleEditCourse = useCallback(
-    (courseId) => navigate(`/courses/edit/${courseId}`),
+    (courseId) =>
+      navigate(`/courses/edit/${courseId}${window.location.search}`, {
+        state: {
+          returnTo: `/courses${window.location.search}`,
+        },
+      }),
     [navigate],
   );
   const handleAddCourse = useCallback(
@@ -651,10 +748,8 @@ const columns = [
   const handleRetry = useCallback(() => {
     if (selectedDepartment) {
       setCoursesError(null);
-      // Trigger the courses fetch effect by temporarily clearing and re-setting department
-      const currentDept = selectedDepartment;
-      setSelectedDepartment("");
-      setTimeout(() => setSelectedDepartment(currentDept), 100);
+      setLoadingCourses(true);
+      setCourseFetchKey((key) => key + 1);
     }
   }, [selectedDepartment]);
 
@@ -672,26 +767,21 @@ const columns = [
     );
   }
 
-  /* ================= LOADING STATE ================= */
-if (loading) {
-  return (
-    <div className="parent-portal-wrapper">
-      <div
-        className="parent-portal-container parent-loading-container"
-        style={{ minHeight: "70vh" }}
-      >
-        <Loading
-          size="md"
-          color="primary"
-          text="Loading Courses..."
-        />
-      </div>
-    </div>
+  const selectedDepartmentOption = departments.find(
+    (department) => String(department._id) === selectedDepartment,
   );
-}
+  const selectableDepartments = departments.filter(
+    (department) =>
+      (department.status === "ACTIVE" && department.isActive !== false) ||
+      String(department._id) === selectedDepartment,
+  );
   const selectedDeptName =
-    departments.find((d) => d._id === selectedDepartment)?.name ||
-    "Select Department";
+    selectedDepartmentOption?.name ||
+    (selectedDepartment
+      ? loading
+        ? "Loading Department"
+        : "Department"
+      : "Select Department");
 
   return (
     <div className="erp-page erp-viewport-min-100 course-management-page">
@@ -813,13 +903,27 @@ if (loading) {
               <select
                 className="modern-select"
                 value={selectedDepartment}
-                onChange={(e) => setSelectedDepartment(e.target.value)}
+                onChange={(e) => {
+                  setSelectedDepartment(e.target.value);
+                  setPage(1);
+                  setCourses([]);
+                  setCoursesError(null);
+                }}
                 aria-label="Select department"
-                disabled={departmentsError && departments.length === 0}
+                disabled={loading || (departmentsError && departments.length === 0)}
               >
-                <option value="">-- Select Department --</option>
-                {departments.map((dep) => (
-                  <option key={dep._id} value={dep._id}>
+                <option value="">
+                  {loading ? "Loading departments..." : "-- Select Department --"}
+                </option>
+                {selectedDepartment && !selectedDepartmentOption && (
+                  <option value={selectedDepartment} disabled>
+                    {loading
+                      ? "Loading selected department..."
+                      : "Selected department unavailable"}
+                  </option>
+                )}
+                {selectableDepartments.map((dep) => (
+                  <option key={dep._id} value={String(dep._id)}>
                     {dep.name} {dep.code && `(${dep.code})`}
                   </option>
                 ))}
@@ -890,13 +994,19 @@ if (loading) {
                   className="search-input"
                   placeholder="Search by name or code..."
                   value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onChange={(e) => {
+                    setSearchTerm(e.target.value);
+                    setPage(1);
+                  }}
                   aria-label="Search courses"
                 />
                 {searchTerm && (
                   <button
                     className="search-clear"
-                    onClick={() => setSearchTerm("")}
+                    onClick={() => {
+                      setSearchTerm("");
+                      setPage(1);
+                    }}
                     aria-label="Clear search"
                   >
                     <FaTimes />

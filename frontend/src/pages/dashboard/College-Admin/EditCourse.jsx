@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from "react";
-import { useNavigate, useParams, Navigate } from "react-router-dom";
+import { useLocation, useNavigate, useParams, Navigate } from "react-router-dom";
 import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
 import Loading from "../../../components/Loading";
@@ -20,6 +20,13 @@ export default function EditCourse() {
   const { user } = useContext(AuthContext);
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const requestedReturnTo = location.state?.returnTo;
+  const returnToCourses =
+    typeof requestedReturnTo === "string" &&
+    /^\/courses(?:\?.*)?$/.test(requestedReturnTo)
+      ? requestedReturnTo
+      : `/courses${location.search}`;
 
   /* ================= SECURITY ================= */
   if (!user) return <Navigate to="/login" />;
@@ -108,7 +115,7 @@ export default function EditCourse() {
         maxStudents: Number(formData.maxStudents)
       });
 
-      navigate("/courses");
+      navigate(returnToCourses);
     } catch (err) {
       const statusCode = err.response?.status;
       const errorCode = err.response?.data?.code;
@@ -156,7 +163,7 @@ if (loading) {
         statusCode={error.statusCode}
         errorCode={error.errorCode}
         onRetry={fetchCourse}
-        onGoBack={() => navigate(-1)}
+        onGoBack={() => navigate(returnToCourses)}
       />
     );
   }
@@ -180,7 +187,7 @@ if (loading) {
         <Breadcrumb
           items={[
             { label: "Dashboard", path: "/dashboard/college-admin" },
-            { label: "Courses", path: "/courses" },
+            { label: "Courses", path: returnToCourses },
             { label: "Edit Course" },
           ]}
         />
@@ -195,7 +202,7 @@ if (loading) {
       actions={
         <button
           type="button"
-          onClick={() => navigate("/courses")}
+          onClick={() => navigate(returnToCourses)}
           aria-label="Back to courses"
           title="Back to courses"
           style={{

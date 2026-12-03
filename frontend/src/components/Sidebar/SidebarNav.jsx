@@ -75,14 +75,14 @@ export default function SidebarNav({
       const expandedSection = navigation.sections.find(
         (section) =>
           section.items?.length > 1 &&
-          section.items.some((item) => isActiveRoute(item.path, location.pathname)),
+          section.items.some((item) => isNavigationItemActive(item, location.pathname)),
       );
 
       const matchesNavigationRoute =
         isActiveRoute(navigation.dashboard.path, location.pathname) ||
         navigation.sections.some((section) =>
           section.items?.some((item) =>
-            isActiveRoute(item.path, location.pathname),
+            isNavigationItemActive(item, location.pathname),
           ),
         );
 
@@ -107,7 +107,7 @@ export default function SidebarNav({
       isActiveRoute(navigation.dashboard.path, location.pathname) ||
       navigation.sections.some((section) =>
         section.items?.some((item) =>
-          isActiveRoute(item.path, location.pathname),
+          isNavigationItemActive(item, location.pathname),
         ),
       );
 
@@ -146,13 +146,29 @@ export default function SidebarNav({
     return "/dashboard/parent/children";
   };
 
+  const preserveCourseDepartment = (path) => {
+    if (role !== "COLLEGE_ADMIN") {
+      return path;
+    }
+
+    const department = new URLSearchParams(location.search).get("department");
+    if (!department) {
+      return path;
+    }
+
+    const [pathname, search = ""] = path.split("?");
+    const params = new URLSearchParams(search);
+    params.set("department", department);
+    return `${pathname}?${params.toString()}`;
+  };
+
   const { dashboard, sections } = navigation;
 
   return (
     <nav className="sidebar-nav" role="menu" aria-label="Primary navigation">
       {/* DASHBOARD LINK - COMMON FOR ALL ROLES */}
       <NavLink
-        to={dashboard.path}
+        to={preserveCourseDepartment(dashboard.path)}
         end={dashboard.exact ?? true}
         className={({ isActive }) =>
           `nav-link ${isActive ? "active-link" : ""}`
@@ -187,7 +203,7 @@ if (hasSingleItem) {
   return (
     <SidebarSubItem
       key={section.id}
-      to={resolvePath(item)}
+      to={preserveCourseDepartment(resolvePath(item))}
       icon={item.icon}
       label={item.label}
       exact={item.exact}
@@ -211,10 +227,11 @@ if (hasSingleItem) {
       {section.items.map((item, index) => (
         <SidebarSubItem
           key={index}
-          to={resolvePath(item)}
+          to={preserveCourseDepartment(resolvePath(item))}
           icon={item.icon}
           label={item.label}
           exact={item.exact}
+          activePaths={item.activePaths}
           onClick={handleNavClick}
         />
       ))}
@@ -263,7 +280,16 @@ function checkSectionActive(section, currentPath) {
     return true;
   }
 
-  return section.items.some(item => isActiveRoute(item.path, currentPath));
+  return section.items.some(item => isNavigationItemActive(item, currentPath));
+}
+
+function isNavigationItemActive(item, currentPath) {
+  return (
+    isActiveRoute(item.path, currentPath) ||
+    (item.activePaths || []).some(({ path, exact }) =>
+      exact ? currentPath === path : isActiveRoute(path, currentPath),
+    )
+  );
 }
 
 /**
