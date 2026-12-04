@@ -354,10 +354,21 @@ if (loading) {
     hod_id,
     sanctionedFacultyCount,
     sanctionedStudentIntake,
+    allocatedCourseCapacity = 0,
+    activeCourseCount = 0,
+    enrolledStudentsCount = 0,
+    remainingIntake,
+    isOverAllocated = false,
     programsOffered = [],
   } = department;
 
   const isActive = status === "ACTIVE";
+  const sanctionedNum = Number(sanctionedStudentIntake) || 0;
+  const allocatedNum = Number(allocatedCourseCapacity) || 0;
+  const effectiveRemaining =
+    remainingIntake !== undefined
+      ? remainingIntake
+      : Math.max(0, sanctionedNum - allocatedNum);
 
   const kpis = [
     {
@@ -369,10 +380,12 @@ if (loading) {
     },
     {
       icon: <FaGraduationCap />,
-      value: sanctionedStudentIntake ?? 0,
-      label: "Student Intake",
-      tint: `linear-gradient(135deg, ${T.accent}15 0%, ${T.accentLight}15 100%)`,
-      color: T.accent,
+      value: `${allocatedNum} / ${sanctionedNum}`,
+      label: "Allocated / Sanctioned Intake",
+      tint: isOverAllocated
+        ? "linear-gradient(135deg, #fbe9e7 0%, #fef2f2 100%)"
+        : `linear-gradient(135deg, ${T.accent}15 0%, ${T.accentLight}15 100%)`,
+      color: isOverAllocated ? "#b3261e" : T.accent,
     },
     {
       icon: <FaLayerGroup />,
@@ -463,6 +476,34 @@ if (loading) {
                   <div>
                     <div style={s.detailLabel}>Established Year</div>
                     <div style={s.detailValue(false)}>{startYear || "—"}</div>
+                  </div>
+                  <div>
+                    <div style={s.detailLabel}>Sanctioned Intake</div>
+                    <div style={s.detailValue(false)}>{sanctionedNum} seats</div>
+                  </div>
+                  <div>
+                    <div style={s.detailLabel}>Allocated Course Capacity</div>
+                    <div
+                      style={{
+                        ...s.detailValue(false),
+                        color: isOverAllocated ? "#b3261e" : T.text,
+                      }}
+                    >
+                      {allocatedNum} seats ({activeCourseCount} active course{activeCourseCount === 1 ? "" : "s"})
+                      {isOverAllocated && ` — Over quota by ${allocatedNum - sanctionedNum}`}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={s.detailLabel}>Remaining Intake Capacity</div>
+                    <div style={s.detailValue(false)}>{effectiveRemaining} seats available</div>
+                  </div>
+                  <div>
+                    <div style={s.detailLabel}>Enrolled Students</div>
+                    <div style={s.detailValue(false)}>{enrolledStudentsCount} active students</div>
+                  </div>
+                  <div>
+                    <div style={s.detailLabel}>Sanctioned Faculty</div>
+                    <div style={s.detailValue(false)}>{sanctionedFacultyCount ?? 0} positions</div>
                   </div>
                 </div>
               </div>

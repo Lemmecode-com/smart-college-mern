@@ -30,6 +30,7 @@ import {
   FaEye,
   FaArrowLeft,
   FaTimes,
+  FaUsers,
 } from "react-icons/fa";
 
 import ConfirmModal from "../../../components/ConfirmModal";
@@ -648,14 +649,57 @@ export default function DepartmentList() {
 
   {
     key: "sanctionedStudentIntake",
-    label: "Students",
+    label: "Intake Quota",
     sortable: true,
+    sortValue: (department) => Number(department.allocatedCourseCapacity ?? department.sanctionedStudentIntake ?? 0),
+    width: "150px",
+    render: (department) => {
+      const sanctioned = Number(department.sanctionedStudentIntake) || 0;
+      const allocated = Number(department.allocatedCourseCapacity) || 0;
+      const isOverAllocated = allocated > sanctioned;
+
+      return (
+        <div
+          style={{ display: "flex", flexDirection: "column", gap: "2px" }}
+          title={`Allocated active course capacity: ${allocated} / Sanctioned intake: ${sanctioned}`}
+        >
+          <div className="department-count">
+            <FaGraduationCap />
+            <span style={{ color: isOverAllocated ? T.danger : T.text, fontWeight: 600 }}>
+              {allocated} / {sanctioned}
+            </span>
+          </div>
+          <span
+            style={{
+              fontSize: "0.7rem",
+              fontWeight: isOverAllocated ? 600 : 500,
+              color: isOverAllocated ? T.danger : T.textMuted,
+              lineHeight: 1.2,
+            }}
+          >
+            {isOverAllocated
+              ? `Over quota (+${allocated - sanctioned})`
+              : "Allocated / Sanctioned"}
+          </span>
+        </div>
+      );
+    },
+  },
+
+  {
+    key: "enrolledStudentsCount",
+    label: "Enrolled",
+    sortable: true,
+    sortValue: (department) => Number(department.enrolledStudentsCount || 0),
     width: "90px",
     render: (department) => (
-      <div className="department-count">
-        <FaGraduationCap />
+      <div
+        className="department-count"
+        title="Actual admitted & enrolled active students"
+      >
+        <FaUsers />
         <span>
-          {department.sanctionedStudentIntake || 0}
+          {department.enrolledStudentsCount ?? 0}
         </span>
       </div>
     ),

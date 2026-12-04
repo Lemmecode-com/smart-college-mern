@@ -303,14 +303,15 @@ export default function CourseList() {
   /* ================= STATS CALCULATION ================= */
   const calculateStats = useCallback((courseList) => {
     const total = courseList.length;
-    const active = courseList.filter((c) => c.status === "ACTIVE" && c.isActive !== false).length;
+    const activeCourses = courseList.filter((c) => c.status === "ACTIVE" && c.isActive !== false);
+    const active = activeCourses.length;
     const inactive = total - active;
     const totalCredits = courseList.reduce(
       (sum, c) => sum + (c.credits || 0),
       0,
     );
     const avgCredits = total > 0 ? (totalCredits / total).toFixed(1) : 0;
-    const totalCapacity = courseList.reduce(
+    const totalCapacity = activeCourses.reduce(
       (sum, c) => sum + (c.maxStudents || 0),
       0,
     );
@@ -904,6 +905,7 @@ const columns = [
                 className="modern-select"
                 value={selectedDepartment}
                 onChange={(e) => {
+                  if (e.target.value === selectedDepartment) return;
                   setSelectedDepartment(e.target.value);
                   setPage(1);
                   setCourses([]);
@@ -951,9 +953,15 @@ const columns = [
                 <div className="quick-stat-divider" />
                 <div className="quick-stat">
                   <span className="quick-stat-value">
-                    {stats.totalCapacity.toLocaleString()}
+                    {selectedDepartmentOption?.sanctionedStudentIntake !== undefined
+                      ? `${stats.totalCapacity.toLocaleString()} / ${Number(selectedDepartmentOption.sanctionedStudentIntake).toLocaleString()}`
+                      : stats.totalCapacity.toLocaleString()}
                   </span>
-                  <span className="quick-stat-label">Capacity</span>
+                  <span className="quick-stat-label">
+                    {selectedDepartmentOption?.sanctionedStudentIntake !== undefined
+                      ? "Allocated / Intake"
+                      : "Capacity"}
+                  </span>
                 </div>
               </div>
             )}
@@ -1048,9 +1056,16 @@ const columns = [
               />
               <StatCard
                 icon={FaUsers}
-                label="Total Capacity"
+                label="Allocated Capacity"
                 value={stats.totalCapacity.toLocaleString()}
                 color="orange"
+                subValue={
+                  selectedDepartmentOption?.sanctionedStudentIntake !== undefined
+                    ? stats.totalCapacity > Number(selectedDepartmentOption.sanctionedStudentIntake)
+                      ? `Over sanctioned (${Number(selectedDepartmentOption.sanctionedStudentIntake).toLocaleString()})`
+                      : `of ${Number(selectedDepartmentOption.sanctionedStudentIntake).toLocaleString()} sanctioned intake`
+                    : undefined
+                }
               />
             </div>
 

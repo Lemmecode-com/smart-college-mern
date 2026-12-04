@@ -230,6 +230,22 @@ export default function EditDepartment() {
       return;
     }
 
+    const parsedIntake = Number(formData.sanctionedStudentIntake);
+    const allocatedCourseCapacity = Number(originalData?.allocatedCourseCapacity) || 0;
+    const originalIntake = Number(originalData?.sanctionedStudentIntake) || 0;
+    if (!Number.isInteger(parsedIntake) || parsedIntake < 0) {
+      setError("Student intake must be a non-negative whole number.");
+      setSaving(false);
+      return;
+    }
+    if (parsedIntake < allocatedCourseCapacity && parsedIntake < originalIntake) {
+      setError(
+        `Cannot reduce student intake (${parsedIntake}) below currently allocated active course capacity (${allocatedCourseCapacity}). Please reduce course capacities or deactivate courses first.`
+      );
+      setSaving(false);
+      return;
+    }
+
     try {
       await api.put(`/departments/${id}`, {
         name: formData.name,
@@ -720,9 +736,17 @@ export default function EditDepartment() {
                         min="0"
                       />
                     </div>
-                    <small className="form-text text-muted mt-1">
+                    <small className="form-text text-muted mt-1 d-block">
                       <FaInfoCircle className="me-1" size={12} />
                       Annual student admission capacity
+                      {originalData && (
+                        <>
+                          {" · "}
+                          <strong>{originalData.allocatedCourseCapacity ?? 0}</strong> seats allocated across active courses
+                          {" · "}
+                          <strong>{originalData.enrolledStudentsCount ?? 0}</strong> enrolled
+                        </>
+                      )}
                     </small>
                   </div>
                 </div>

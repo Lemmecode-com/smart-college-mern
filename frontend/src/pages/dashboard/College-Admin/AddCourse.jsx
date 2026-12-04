@@ -71,7 +71,10 @@ export default function AddCourse() {
     const fetchDepartments = async () => {
       try {
         const res = await api.get("/departments");
-        setDepartments(res.data);
+        const list = Array.isArray(res.data)
+          ? res.data
+          : res.data?.departments || res.data?.data?.departments || [];
+        setDepartments(list);
       } catch {
         setDepartments([]);
       } finally {
@@ -81,6 +84,22 @@ export default function AddCourse() {
 
     fetchDepartments();
   }, []);
+
+  const selectedDept = departments.find(
+    (dep) => String(dep._id) === String(formData.department_id)
+  );
+  const deptSanctionedIntake =
+    selectedDept && selectedDept.sanctionedStudentIntake !== undefined
+      ? Number(selectedDept.sanctionedStudentIntake) || 0
+      : null;
+  const deptAllocatedCapacity =
+    selectedDept && selectedDept.allocatedCourseCapacity !== undefined
+      ? Number(selectedDept.allocatedCourseCapacity) || 0
+      : null;
+  const deptRemainingIntake =
+    deptSanctionedIntake !== null && deptAllocatedCapacity !== null
+      ? Math.max(0, deptSanctionedIntake - deptAllocatedCapacity)
+      : null;
 
   /* ================= AUTO-GENERATE COURSE CODE ================= */
   useEffect(() => {
@@ -161,6 +180,17 @@ export default function AddCourse() {
     const maxStudentsNum = Number(formData.maxStudents);
     if (!Number.isInteger(maxStudentsNum) || maxStudentsNum <= 0) {
       setError("Maximum Students must be greater than 0");
+      return;
+    }
+
+    if (
+      formData.status !== "INACTIVE" &&
+      deptRemainingIntake !== null &&
+      maxStudentsNum > deptRemainingIntake
+    ) {
+      setError(
+        `Course capacity (${maxStudentsNum}) exceeds "${selectedDept.name}" remaining department intake (${deptRemainingIntake} of ${deptSanctionedIntake} seats available).`
+      );
       return;
     }
 
@@ -538,9 +568,22 @@ if (loadingDeps) {
                     onChange={handleChange}
                     placeholder="e.g., 60"
                     min="1"
-                    max="200"
                     required
                   />
+                  {deptSanctionedIntake !== null && deptAllocatedCapacity !== null && (
+                    <small
+                      className={`d-block mt-1 ${
+                        formData.status !== "INACTIVE" &&
+                        Number(formData.maxStudents) > deptRemainingIntake
+                          ? "text-danger fw-semibold"
+                          : "text-muted"
+                      }`}
+                    >
+                      Dept Quota: {deptAllocatedCapacity} / {deptSanctionedIntake} allocated
+                      {" · "}
+                      {deptRemainingIntake} remaining
+                    </small>
+                  )}
                 </div>
               </div>
 

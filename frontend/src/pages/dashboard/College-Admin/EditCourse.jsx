@@ -46,6 +46,8 @@ export default function EditCourse() {
 
   /* ================= STATE ================= */
   const [formData, setFormData] = useState(null);
+  const [departmentQuota, setDepartmentQuota] = useState(null);
+  const [originalCourse, setOriginalCourse] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -54,7 +56,14 @@ export default function EditCourse() {
   const fetchCourse = async () => {
     try {
       const res = await api.get(`/courses/${id}`);
-      setFormData(res.data.course);
+      const loadedCourse = res.data.course;
+      setFormData(loadedCourse);
+      setOriginalCourse({
+        maxStudents: loadedCourse?.maxStudents,
+        status: loadedCourse?.status,
+        isActive: loadedCourse?.isActive,
+      });
+      setDepartmentQuota(res.data.departmentQuota || null);
     } catch (err) {
       const statusCode = err.response?.status;
       const errorCode = err.response?.data?.code;
@@ -101,6 +110,32 @@ export default function EditCourse() {
       setError("Maximum Students must be greater than 0");
       setSaving(false);
       return;
+    }
+
+    if (departmentQuota) {
+      const occupiedSeats = Number(departmentQuota.occupiedSeats) || 0;
+      if (maxStudentsNum < occupiedSeats) {
+        setError(
+          `Cannot reduce Maximum Students (${maxStudentsNum}) below currently admitted/enrolled students (${occupiedSeats}).`
+        );
+        setSaving(false);
+        return;
+      }
+
+      const willBeActive = formData.status !== "INACTIVE";
+      const wasActive =
+        originalCourse?.status === "ACTIVE" && originalCourse?.isActive !== false;
+      const isIncreasing = maxStudentsNum > (Number(originalCourse?.maxStudents) || 0);
+      const isActivating = !wasActive && willBeActive;
+      const maxAllowed = Number(departmentQuota.maxAllowedForCourse) || 0;
+
+      if (willBeActive && (isIncreasing || isActivating) && maxStudentsNum > maxAllowed) {
+        setError(
+          `Maximum Students (${maxStudentsNum}) exceeds available department quota (max allowed: ${maxAllowed} of ${departmentQuota.sanctionedStudentIntake} sanctioned intake).`
+        );
+        setSaving(false);
+        return;
+      }
     }
 
     try {
@@ -321,7 +356,26 @@ if (loading) {
           <div className="ec-divider" />
           <div className="ec-grid">
             <Input label="Credits" type="number" name="credits" value={formData.credits} onChange={handleChange} />
-            <Input label="Max Students" type="number" name="maxStudents" value={formData.maxStudents} onChange={handleChange} min="1" step="1" />
+            <div className="ec-field">
+              <label className="ec-label">Max Students</label>
+              <input
+                className="ec-input"
+                type="number"
+                name="maxStudents"
+                value={formData.maxStudents}
+                onChange={handleChange}
+                min="1"
+                step="1"
+                required
+              />
+              {departmentQuota && (
+                <small style={{ color: "var(--ec-muted)", fontSize: "0.78rem", marginTop: "0.25rem", display: "block" }}>
+                  Dept Intake: {departmentQuota.allocatedCourseCapacity} / {departmentQuota.sanctionedStudentIntake} allocated
+                  {" · "}Max for this course: {departmentQuota.maxAllowedForCourse}
+                  {" · "}Enrolled: {departmentQuota.occupiedSeats}
+                </small>
+              )}
+            </div>
           </div>
         </section>
 

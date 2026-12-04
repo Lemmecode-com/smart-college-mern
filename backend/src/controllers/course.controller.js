@@ -8,6 +8,11 @@ const AppError = require("../utils/AppError");
 const ApiResponse = require("../utils/ApiResponse");
 const AuditService = require("../services/auditLog.service");
 const { STUDENT_STATUS } = require("../utils/constants");
+const {
+  assertDepartmentIntakeCapacity,
+  getDepartmentAllocatedCapacity,
+  getCourseOccupiedSeatsCount,
+} = require("../services/departmentIntake.service");
 
 /**
  * CREATE Course
@@ -22,6 +27,7 @@ exports.createCourse = async (req, res, next) => {
     name,
     code,
     type,
+    status,
     programLevel,
     durationSemesters,
     durationYears,
@@ -79,6 +85,20 @@ exports.createCourse = async (req, res, next) => {
     throw new AppError("duplicate course code", 409, "DUPLICATE_COURSE_CODE");
   }
 
+  const normalizedStatus =
+    status && String(status).toUpperCase() === "INACTIVE"
+      ? "INACTIVE"
+      : "ACTIVE";
+  const isActiveCourse = normalizedStatus === "ACTIVE";
+
+  if (isActiveCourse) {
+    await assertDepartmentIntakeCapacity({
+      collegeId: req.college_id,
+      department,
+      requestedCourseMax: Number(maxStudents),
+    });
+  }
+
   // Create course with new duration fields
   // Note: durationYears will be auto-calculated by the model's pre-save hook
   const courseData = {
@@ -87,10 +107,12 @@ exports.createCourse = async (req, res, next) => {
     name,
     code,
     type,
+    status: normalizedStatus,
+    isActive: isActiveCourse,
     programLevel,
     durationSemesters,
     credits,
-    maxStudents,
+    maxStudents: Number(maxStudents),
     createdBy: req.user.id
   };
 
@@ -197,7 +219,7 @@ exports.getCourseById = async (req, res, next) => {
     const course = await Course.findOne({
       _id: req.params.id,
       college_id: req.college_id
-    }).populate("department_id", "name code type");
+    }).populate("department_id", "name code type sanctionedStudentIntake status isActive");
     
     console.log('[getCourseById] Found course:', course ? course.name : 'NULL');
 
@@ -205,7 +227,37 @@ exports.getCourseById = async (req, res, next) => {
       throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
     }
 
-    ApiResponse.success(res, { course }, "Course fetched successfully");
+    let departmentQuota = null;
+    if (course.department_id) {
+      const deptId = course.department_id._id || course.department_id;
+      const [{ allocatedCapacity: otherCoursesAllocatedCapacity }, { allocatedCapacity: totalAllocatedCapacity }, occupiedSeats] =
+        await Promise.all([
+          getDepartmentAllocatedCapacity({
+            collegeId: req.college_id,
+            departmentId: deptId,
+            excludeCourseId: course._id,
+          }),
+          getDepartmentAllocatedCapacity({
+            collegeId: req.college_id,
+            departmentId: deptId,
+          }),
+          getCourseOccupiedSeatsCount({
+            collegeId: req.college_id,
+            courseId: course._id,
+          }),
+        ]);
+      const sanctionedStudentIntake = Number(course.department_id.sanctionedStudentIntake) || 0;
+      departmentQuota = {
+        sanctionedStudentIntake,
+        allocatedCourseCapacity: totalAllocatedCapacity,
+        otherCoursesAllocatedCapacity,
+        remainingIntake: Math.max(0, sanctionedStudentIntake - totalAllocatedCapacity),
+        maxAllowedForCourse: Math.max(0, sanctionedStudentIntake - otherCoursesAllocatedCapacity),
+        occupiedSeats,
+      };
+    }
+
+    ApiResponse.success(res, { course, departmentQuota }, "Course fetched successfully");
   } catch (error) {
     console.error('[getCourseById] Error:', error);
     next(error);
@@ -219,6 +271,15 @@ exports.getCourseById = async (req, res, next) => {
 exports.updateCourse = async (req, res, next) => {
   try {
     const { code, department_id, maxStudents, durationSemesters } = req.body;
+
+    const existingCourse = await Course.findOne({
+      _id: req.params.id,
+      college_id: req.college_id,
+    });
+
+    if (!existingCourse) {
+      throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
+    }
 
     // ✅ Validate durationSemesters if being updated
     if (durationSemesters !== undefined && durationSemesters !== null) {
@@ -240,14 +301,17 @@ exports.updateCourse = async (req, res, next) => {
       }
     }
 
+    const targetDepartmentId = department_id
+      ? String(department_id)
+      : String(existingCourse.department_id);
+    const departmentChanged = targetDepartmentId !== String(existingCourse.department_id);
+
     if (code || department_id) {
-      const targetCollegeId = req.college_id;
-      const targetDepartmentId = department_id || (await Course.findById(req.params.id).select("department_id"))?.department_id;
-      const targetCode = code ? code.toUpperCase() : (await Course.findById(req.params.id).select("code"))?.code;
+      const targetCode = code ? code.toUpperCase() : existingCourse.code;
 
       const duplicate = await Course.findOne({
         _id: { $ne: req.params.id },
-        college_id: targetCollegeId,
+        college_id: req.college_id,
         department_id: targetDepartmentId,
         code: targetCode
       });
@@ -257,8 +321,75 @@ exports.updateCourse = async (req, res, next) => {
       }
     }
 
+    const normalizedIncomingStatus =
+      req.body.status !== undefined
+        ? String(req.body.status).toUpperCase()
+        : existingCourse.status;
+    const incomingIsActive =
+      req.body.isActive !== undefined
+        ? Boolean(req.body.isActive)
+        : req.body.status !== undefined
+          ? normalizedIncomingStatus === "ACTIVE"
+          : existingCourse.isActive;
+
+    const wasActive = existingCourse.status === "ACTIVE" && existingCourse.isActive !== false;
+    const willBeActive = normalizedIncomingStatus === "ACTIVE" && incomingIsActive !== false;
+    const nextMaxStudents =
+      maxStudents !== undefined && maxStudents !== null
+        ? Number(maxStudents)
+        : existingCourse.maxStudents;
+
+    const targetDepartment = await Department.findOne({
+      _id: targetDepartmentId,
+      college_id: req.college_id,
+    });
+
+    if (!targetDepartment) {
+      throw new AppError("Invalid department", 404, "DEPARTMENT_NOT_FOUND");
+    }
+
+    if (willBeActive && (departmentChanged || !wasActive) && (targetDepartment.status === "INACTIVE" || targetDepartment.isActive === false)) {
+      throw new AppError("Cannot assign or activate a course under an inactive department", 400, "DEPARTMENT_INACTIVE");
+    }
+
+    if (nextMaxStudents < existingCourse.maxStudents) {
+      const occupiedSeats = await getCourseOccupiedSeatsCount({
+        collegeId: req.college_id,
+        courseId: existingCourse._id,
+      });
+      if (nextMaxStudents < occupiedSeats) {
+        throw new AppError(
+          `Cannot reduce Maximum Students (${nextMaxStudents}) below currently admitted/enrolled students (${occupiedSeats}).`,
+          400,
+          "COURSE_CAPACITY_BELOW_ENROLLED",
+          {
+            courseId: String(existingCourse._id),
+            occupiedSeats,
+            requestedMaxStudents: nextMaxStudents,
+          },
+        );
+      }
+    }
+
+    const activating = !wasActive && willBeActive;
+    const increasingMax = nextMaxStudents > existingCourse.maxStudents;
+    if (willBeActive && (departmentChanged || activating || increasingMax)) {
+      await assertDepartmentIntakeCapacity({
+        collegeId: req.college_id,
+        department: targetDepartment,
+        requestedCourseMax: nextMaxStudents,
+        excludeCourseId: existingCourse._id,
+      });
+    }
+
     // Strip durationYears — the pre('findOneAndUpdate') hook on the model owns this field
     const { durationYears: _stripped, ...updatePayload } = req.body;
+    if (req.body.status !== undefined) {
+      updatePayload.status = normalizedIncomingStatus;
+      if (req.body.isActive === undefined) {
+        updatePayload.isActive = normalizedIncomingStatus === "ACTIVE";
+      }
+    }
 
     const course = await Course.findOneAndUpdate(
       {
@@ -448,6 +579,13 @@ exports.reactivateCourse = async (req, res, next) => {
         400
       );
     }
+
+    await assertDepartmentIntakeCapacity({
+      collegeId: req.college_id,
+      department,
+      requestedCourseMax: course.maxStudents,
+      excludeCourseId: course._id,
+    });
 
     course.isActive = true;
     course.status = "ACTIVE";

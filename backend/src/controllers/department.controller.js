@@ -12,6 +12,12 @@ const { reassignTeacherResources } = require("../services/teacherReassignment.se
 const RefreshToken = require("../models/refreshToken.model");
 const AuthSession = require("../models/authSession.model");
 const logger = require("../utils/logger");
+const {
+  enrichDepartmentsList,
+  enrichDepartmentWithIntakeStats,
+  getDepartmentsIntakeStats,
+  getDepartmentAllocatedCapacity,
+} = require("../services/departmentIntake.service");
 
 /**
  * Invalidate all active sessions and refresh tokens for a user when their role changes.
@@ -57,6 +63,16 @@ exports.createDepartment = async (req, res) => {
       sanctionedStudentIntake
     } = req.body;
 
+    const parsedFacultyCount = Number(sanctionedFacultyCount);
+    if (!Number.isFinite(parsedFacultyCount) || !Number.isInteger(parsedFacultyCount) || parsedFacultyCount < 0) {
+      throw new AppError("Sanctioned Faculty Count must be a non-negative whole number", 400, "INVALID_FACULTY_COUNT");
+    }
+
+    const parsedIntake = Number(sanctionedStudentIntake);
+    if (!Number.isFinite(parsedIntake) || !Number.isInteger(parsedIntake) || parsedIntake < 0) {
+      throw new AppError("Sanctioned Student Intake must be a non-negative whole number", 400, "INVALID_STUDENT_INTAKE");
+    }
+
     const department = await Department.create({
       college_id: req.college_id,
       name,
@@ -65,8 +81,8 @@ exports.createDepartment = async (req, res) => {
       status,
       programsOffered,
       startYear,
-      sanctionedFacultyCount,
-      sanctionedStudentIntake,
+      sanctionedFacultyCount: parsedFacultyCount,
+      sanctionedStudentIntake: parsedIntake,
       createdBy: req.user.id
     });
 
@@ -74,7 +90,8 @@ exports.createDepartment = async (req, res) => {
       console.error("Audit log failed:", err.message)
     );
 
-    ApiResponse.created(res, { department }, "Department created successfully");
+    const enrichedDepartment = enrichDepartmentWithIntakeStats(department, new Map());
+    ApiResponse.created(res, { department: enrichedDepartment }, "Department created successfully");
   } catch (error) {
     throw error;
   }
@@ -94,7 +111,13 @@ exports.getDepartmentById = async (req, res) => {
     return ApiResponse.error(res, "Access denied. You do not have permission to view this department.", "ACCESS_DENIED", 403);
   }
 
-  ApiResponse.success(res, { department }, "Department fetched successfully");
+  const statsMap = await getDepartmentsIntakeStats({
+    collegeId: req.college_id,
+    departmentIds: [department._id],
+  });
+  const enrichedDepartment = enrichDepartmentWithIntakeStats(department, statsMap);
+
+  ApiResponse.success(res, { department: enrichedDepartment }, "Department fetched successfully");
 };
 
 /**
@@ -121,7 +144,9 @@ exports.getDepartments = async (req, res) => {
     .populate('hod_id', 'name email')
     .sort({ createdAt: -1 });
 
-  ApiResponse.success(res, { departments }, "Departments fetched successfully");
+  const enrichedDepartments = await enrichDepartmentsList(departments, req.college_id);
+
+  ApiResponse.success(res, { departments: enrichedDepartments }, "Departments fetched successfully");
 };
 
 /**
@@ -148,18 +173,58 @@ exports.updateDepartment = async (req, res) => {
     hodId: existingDepartment.hod_id || null,
   };
 
+  if (req.body.sanctionedFacultyCount !== undefined) {
+    const parsedFacultyCount = Number(req.body.sanctionedFacultyCount);
+    if (!Number.isFinite(parsedFacultyCount) || !Number.isInteger(parsedFacultyCount) || parsedFacultyCount < 0) {
+      throw new AppError("Sanctioned Faculty Count must be a non-negative whole number", 400, "INVALID_FACULTY_COUNT");
+    }
+  }
+
+  if (req.body.sanctionedStudentIntake !== undefined) {
+    const parsedIntake = Number(req.body.sanctionedStudentIntake);
+    if (!Number.isFinite(parsedIntake) || !Number.isInteger(parsedIntake) || parsedIntake < 0) {
+      throw new AppError("Sanctioned Student Intake must be a non-negative whole number", 400, "INVALID_STUDENT_INTAKE");
+    }
+
+    const { allocatedCapacity } = await getDepartmentAllocatedCapacity({
+      collegeId: req.college_id,
+      departmentId: existingDepartment._id,
+    });
+    const currentSanctioned = Number(existingDepartment.sanctionedStudentIntake) || 0;
+
+    if (parsedIntake < allocatedCapacity && parsedIntake < currentSanctioned) {
+      throw new AppError(
+        `Cannot reduce sanctioned student intake (${parsedIntake}) below currently allocated active course capacity (${allocatedCapacity}). Please reduce course capacities or deactivate courses first.`,
+        400,
+        "INTAKE_BELOW_ALLOCATED_CAPACITY",
+        {
+          departmentId: String(existingDepartment._id),
+          allocatedCourseCapacity: allocatedCapacity,
+          requestedSanctionedIntake: parsedIntake,
+          currentSanctionedIntake: currentSanctioned,
+        },
+      );
+    }
+  }
+
   const department = await Department.findOneAndUpdate(
     {
       _id: req.params.id,
       college_id: req.college_id
     },
     req.body,
-    { new: true }
+    { new: true, runValidators: true }
   );
 
   if (!department) {
     return ApiResponse.error(res, "Department not found", "DEPARTMENT_NOT_FOUND", 404);
   }
+
+  const statsMap = await getDepartmentsIntakeStats({
+    collegeId: req.college_id,
+    departmentIds: [department._id],
+  });
+  const enrichedDepartment = enrichDepartmentWithIntakeStats(department, statsMap);
 
   const newValues = {
     name: department.name,
@@ -176,7 +241,7 @@ exports.updateDepartment = async (req, res) => {
     console.error("Audit log failed:", err.message)
   );
 
-  ApiResponse.success(res, { department }, "Department updated successfully");
+  ApiResponse.success(res, { department: enrichedDepartment }, "Department updated successfully");
 };
 
 /**

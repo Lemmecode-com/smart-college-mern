@@ -67,6 +67,8 @@ describe("DepartmentList — Action Buttons & Deactivate/Reactivate Lifecycle", 
       startYear: 2018,
       sanctionedFacultyCount: 15,
       sanctionedStudentIntake: 120,
+      allocatedCourseCapacity: 120,
+      enrolledStudentsCount: 85,
       hod_id: { _id: "teacher-1", name: "Dr. Alan Turing" },
     },
     {
@@ -80,6 +82,8 @@ describe("DepartmentList — Action Buttons & Deactivate/Reactivate Lifecycle", 
       startYear: 2015,
       sanctionedFacultyCount: 10,
       sanctionedStudentIntake: 60,
+      allocatedCourseCapacity: 90,
+      enrolledStudentsCount: 40,
       hod_id: null,
     },
   ];
@@ -332,5 +336,19 @@ describe("DepartmentList — Action Buttons & Deactivate/Reactivate Lifecycle", 
     // State preserved: dept-1 still has Deactivate button
     const stillDeactivateBtn = container.querySelector('button[aria-label="Deactivate Computer Science"]');
     expect(stillDeactivateBtn).not.toBeNull();
+  });
+
+  it("displays Intake Quota (allocated vs sanctioned) and Enrolled student counts clearly (#595)", async () => {
+    await renderComponent();
+
+    const text = container.textContent;
+    expect(text).toContain("Intake Quota");
+    expect(text).toContain("Enrolled");
+    expect(text).toContain("120 / 120");
+    expect(text).toContain("Allocated / Sanctioned");
+    expect(text).toContain("90 / 60");
+    expect(text).toContain("Over quota (+30)");
+    expect(text).toContain("85");
+    expect(text).toContain("40");
   });
 });

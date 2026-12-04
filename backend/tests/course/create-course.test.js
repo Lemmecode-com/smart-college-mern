@@ -45,7 +45,7 @@ describe("CRS-TC-001 — Admin Create Course", () => {
       programsOffered: ["UG"],
       startYear: 2024,
       sanctionedFacultyCount: 5,
-      sanctionedStudentIntake: 60,
+      sanctionedStudentIntake: 120,
       createdBy: admin._id,
     });
 
@@ -125,7 +125,7 @@ describe("CRS-TC-002 — Duplicate Course Code", () => {
       programsOffered: ["UG"],
       startYear: 2024,
       sanctionedFacultyCount: 5,
-      sanctionedStudentIntake: 60,
+      sanctionedStudentIntake: 120,
       createdBy: admin._id,
     });
 
@@ -190,7 +190,7 @@ describe("CRS-TC-002 — Duplicate Course Code", () => {
       programsOffered: ["UG"],
       startYear: 2024,
       sanctionedFacultyCount: 5,
-      sanctionedStudentIntake: 60,
+      sanctionedStudentIntake: 120,
       createdBy: admin._id,
     });
 
@@ -204,7 +204,7 @@ describe("CRS-TC-002 — Duplicate Course Code", () => {
       programsOffered: ["UG"],
       startYear: 2024,
       sanctionedFacultyCount: 5,
-      sanctionedStudentIntake: 60,
+      sanctionedStudentIntake: 120,
       createdBy: admin._id,
     });
 
@@ -428,7 +428,7 @@ describe("CRS-TC-003 — Update Course Duplicate Code", () => {
       programsOffered: ["UG"],
       startYear: 2024,
       sanctionedFacultyCount: 5,
-      sanctionedStudentIntake: 60,
+      sanctionedStudentIntake: 120,
       createdBy: admin._id,
     });
 
@@ -442,7 +442,7 @@ describe("CRS-TC-003 — Update Course Duplicate Code", () => {
       programsOffered: ["UG"],
       startYear: 2024,
       sanctionedFacultyCount: 5,
-      sanctionedStudentIntake: 60,
+      sanctionedStudentIntake: 120,
       createdBy: admin._id,
     });
 
@@ -522,7 +522,7 @@ describe("CRS-TC-004 — Update Course durationYears Recalculation (Issue #413)"
       programsOffered: ["UG"],
       startYear: 2024,
       sanctionedFacultyCount: 5,
-      sanctionedStudentIntake: 60,
+      sanctionedStudentIntake: 100,
       createdBy: admin._id,
     });
 
