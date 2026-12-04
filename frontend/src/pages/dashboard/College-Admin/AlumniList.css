@@ -2116,3 +2116,109 @@
     min-width: 0;
   }
 }
+
+.principal-alumni-page .principal-alumni-stats-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.principal-alumni-page .principal-alumni-stat-card {
+  --card-accent: #159bb5;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  min-height: 146px;
+  padding: 20px;
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(18, 59, 73, 0.06);
+  transition:
+    transform 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.principal-alumni-page .principal-alumni-stat-card::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: var(--card-accent);
+  content: "";
+}
+
+.principal-alumni-page .principal-alumni-stat-card--indigo {
+  --card-accent: #6366c8;
+}
+
+.principal-alumni-page .principal-alumni-stat-card--green {
+  --card-accent: #26945d;
+}
+
+.principal-alumni-page .principal-alumni-stat-card--amber {
+  --card-accent: #d58b24;
+}
+
+.principal-alumni-page .principal-alumni-stat-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.principal-alumni-page .principal-alumni-stat-card-label {
+  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.principal-alumni-page .principal-alumni-stat-card-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  color: var(--card-accent);
+  font-size: 21px;
+}
+
+.principal-alumni-page .principal-alumni-stat-card-value {
+  color: #123b49;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.05;
+}
+
+.principal-alumni-page .principal-alumni-stat-card-description {
+  margin-top: 7px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.principal-alumni-page .principal-alumni-stat-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--card-accent);
+  box-shadow: 0 5px 12px rgba(18, 59, 73, 0.09);
+}
+
+@media (max-width: 1024px) {
+  .principal-alumni-page .principal-alumni-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .principal-alumni-page .principal-alumni-stats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .principal-alumni-page .principal-alumni-stat-card {
+    min-height: 138px;
+    padding: 18px;
+  }
+}

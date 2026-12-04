@@ -440,8 +440,8 @@ const tableActions = {
       />
 
       {/* STATS CARDS */}
-      <div className="stats-grid animate-fade-in">
-        <div className="stat-card">
+      <div className="stats-grid animate-fade-in fee-structure-stats-grid">
+        <div className="stat-card fee-structure-stat-card">
           <div className="stat-card-icon" style={{background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'}}>
             <FaListOl />
           </div>
@@ -450,7 +450,7 @@ const tableActions = {
             <div className="stat-card-value">{stats.totalStructures}</div>
           </div>
         </div>
-        <div className="stat-card">
+        <div className="stat-card fee-structure-stat-card">
           <div className="stat-card-icon" style={{background: 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)'}}>
             <FaRupeeSign />
           </div>
@@ -459,7 +459,7 @@ const tableActions = {
             <div className="stat-card-value">₹{stats.totalFeeAmount.toLocaleString()}</div>
           </div>
         </div>
-        <div className="stat-card">
+        <div className="stat-card fee-structure-stat-card">
           <div className="stat-card-icon" style={{background: 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)'}}>
             <FaUsers />
           </div>
@@ -468,7 +468,7 @@ const tableActions = {
             <div className="stat-card-value">{Object.keys(stats.categories).length}</div>
           </div>
         </div>
-        <div className="stat-card">
+        <div className="stat-card fee-structure-stat-card">
           <div className="stat-card-icon" style={{background: 'linear-gradient(135deg, #43e97b 0%, #38f9d7 100%)'}}>
             <FaLayerGroup />
           </div>
@@ -2362,6 +2362,104 @@ const tableActions = {
 
   .fee-structure-page .controls-container .refresh-btn span {
     display: none;
+  }
+}
+
+.fee-structure-page .fee-structure-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  
+}
+
+.fee-structure-page .fee-structure-stat-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  height: 64px;
+  min-height: 64px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0.75rem 1rem;
+  margin: 0;
+  background: #fff;
+  border: 1px solid #e9ecef;
+  border-left: 4px solid transparent;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  height: 90px;
+}
+
+.fee-structure-page .fee-structure-stat-card .stat-card-icon {
+  width: 35px;
+  height: 35px;
+  min-width: 32px;
+  flex: 0 0 32px;
+}
+
+.fee-structure-page .fee-structure-stat-card .stat-card-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  gap: 0.1rem;
+}
+
+.fee-structure-page .fee-structure-stat-card .stat-card-label {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.8;
+  font-weight: 700;
+  color: #0e3746;
+}
+
+.fee-structure-page .fee-structure-stat-card .stat-card-value {
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+@media (max-width: 768px) {
+  .fee-structure-page .fee-structure-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fee-structure-page .fee-structure-stat-card {
+    height: auto;
+    min-height: 72px;
+    padding: 0.85rem;
+  }
+
+  .fee-structure-page .fee-structure-stat-card .stat-card-icon {
+    width: 42px;
+    height: 42px;
+    min-width: 42px;
+    flex-basis: 42px;
+  }
+
+  .fee-structure-page .fee-structure-stat-card .stat-card-label {
+    font-size: 0.82rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .fee-structure-page .fee-structure-stat-card .stat-card-value {
+    font-size: 1.4rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+}
+
+@media (max-width: 480px) {
+  .fee-structure-page .fee-structure-stat-card .stat-card-label {
+    font-size: 0.74rem;
+  }
+
+  .fee-structure-page .fee-structure-stat-card .stat-card-value {
+    font-size: 1.2rem;
   }
 }
       `}</style>

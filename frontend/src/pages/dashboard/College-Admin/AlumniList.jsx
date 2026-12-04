@@ -28,6 +28,7 @@ import {
   FaCalendarAlt,
   FaStar,
   FaCertificate,
+  FaBuilding,
   FaQrcode,
   FaPrint,
   FaEye,
@@ -364,7 +365,32 @@ function AlumniDetailsModal({ alumnus, isOpen, onClose }) {
 }
 
 /* ================= STATS CARD ================= */
-function StatCard({ icon, label, value, accent }) {
+function StatCard({
+  icon,
+  label,
+  value,
+  accent,
+  premium = false,
+  tone,
+  description,
+}) {
+  if (premium) {
+    return (
+      <div
+        className={`principal-alumni-stat-card principal-alumni-stat-card--${tone}`}
+      >
+        <div className="principal-alumni-stat-card-heading">
+          <span className="principal-alumni-stat-card-label">{label}</span>
+          <span className="principal-alumni-stat-card-icon">{icon}</span>
+        </div>
+        <span className="principal-alumni-stat-card-value">{value}</span>
+        <span className="principal-alumni-stat-card-description">
+          {description}
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div className="stat-card stat-card-themed">
       <div className={`stat-icon stat-icon-${accent ? "accent" : "default"}`}>
@@ -412,6 +438,9 @@ export default function AlumniList({ admissionOfficerMode = false }) {
   if (!admissionOfficerMode && user.role !== "COLLEGE_ADMIN" && user.role !== "PRINCIPAL") {
     return <Navigate to="/dashboard" />;
   }
+  const isPremiumAlumniPortal =
+    !admissionOfficerMode &&
+    (user.role === "PRINCIPAL" || user.role === "COLLEGE_ADMIN");
 
   const fetchAlumni = async () => {
     try {
@@ -789,7 +818,10 @@ if (loading) {
   }
 
   return (
-    <div className="page-container alumni-page" style={{ paddingTop: "0.5rem" }}>
+    <div
+      className={`page-container alumni-page${isPremiumAlumniPortal ? " principal-alumni-page" : ""}`}
+      style={{ paddingTop: "0.5rem" }}
+    >
 
     {/* ================= BREADCRUMB ================= */}
     <div
@@ -821,30 +853,44 @@ if (loading) {
       />
 
       {/* Stats Cards */}
-      <div className="stats-grid">
+      <div
+        className={`stats-grid${isPremiumAlumniPortal ? " principal-alumni-stats-grid" : ""}`}
+      >
         <StatCard
           icon={<FaUsers />}
           label="Total Alumni"
           value={alumni.length}
           accent={true}
+          premium={isPremiumAlumniPortal}
+          tone="teal"
+          description="Registered members"
         />
         <StatCard
           icon={<FaCalendarAlt />}
           label="Graduation Years"
           value={getUniqueGraduationYears().length}
           accent={true}
+          premium={isPremiumAlumniPortal}
+          tone="indigo"
+          description="Years represented"
         />
         <StatCard
-          icon={<FaAward />}
+          icon={isPremiumAlumniPortal ? <FaBuilding /> : <FaAward />}
           label="Departments"
           value={getUniqueDepartments().length}
           accent={true}
+          premium={isPremiumAlumniPortal}
+          tone="green"
+          description="With alumni"
         />
         <StatCard
-          icon={<FaCertificate />}
+          icon={isPremiumAlumniPortal ? <FaAward /> : <FaCertificate />}
           label="Certificates Ready"
           value={alumni.length}
           accent={true}
+          premium={isPremiumAlumniPortal}
+          tone="amber"
+          description="Available to generate"
         />
       </div>
 

@@ -46,184 +46,254 @@
   margin: 0 auto;
 }
 
-/* ================= DASHBOARD HEADER ================= */
+/* ================= PRINCIPAL LAYOUT: MATCH COLLEGE ADMIN WIDTH ================= */
+/* College Admin uses .cad-page (16px mobile / 24px desktop, no max-width) +
+   .cad-container (max-width: none). Principal uses the shared .erp-page +
+   .erp-page-content foundation, which adds a 1400px centered ceiling and
+   double side padding. Override only here so Principal matches College Admin. */
+.erp-page {
+  padding-left: 20px !important;
+  padding-right: 20px !important;
+  padding-top: 10px !important;
+}
+
+.erp-page-content {
+  max-width: none !important;
+  width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+@media (max-width: 767.98px) {
+  .erp-page {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+}
+
+/* ================= DASHBOARD HEADER (MATCHES COLLEGE ADMIN) ================= */
+/* Single continuous gradient container: hero + info chips, no white strip */
 .dashboard-header {
-  display: block !important;
-  width: 100%;
-  max-width: 100%;
+  background: linear-gradient(135deg, #0f3a4a 0%, #164e63 100%);
+  color: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  padding: 20px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   box-sizing: border-box;
-
-  padding: 0 !important;
-  margin-bottom: var(--spacing-lg);
-
-  background: #ffffff;
-  border-radius: var(--border-radius-lg);
-  overflow: hidden;
-  box-shadow: var(--card-shadow);
-}
-.dashboard-header {
-  display: block !important;
-  box-sizing: border-box;
-
   width: 100%;
-  max-width: 100%;
-
-  padding: 0 !important;
-  margin-left: 0;
-  margin-bottom: var(--spacing-lg);
-
-  background: #ffffff;
-  border-radius: var(--border-radius-lg);
-  overflow: hidden;
-  box-shadow: var(--card-shadow);
-}
-.dashboard-header-hero {
-  width: 100%;
-  max-width: 100%;
-  box-sizing: border-box;
-
-  padding: var(--spacing-xl);
-
-  background: linear-gradient(
-    135deg,
-    var(--brand-primary) 0%,
-    var(--brand-primary-dark) 100%
-  );
-
-  color: white;
-}
-.dashboard-header-hero > .row {
-  width: 100%;
-  margin-left: 0;
-  margin-right: 0;
 }
 
-.header-icon-wrapper {
-  width: 64px;
-  height: 64px;
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: var(--border-radius-md);
+
+@media (min-width: 768px) {
+  .dashboard-header {
+    padding: 24px;
+  }
+}
+
+.dashboard-header-top {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: stretch;
+}
+
+@media (min-width: 860px) {
+  .dashboard-header-top {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.dashboard-header-brand {
   display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: 1.75rem;
-  flex-shrink: 0;
-}
-
-.header-title-section {
+  gap: 16px;
+  min-width: 0;
   flex: 1;
 }
 
-.header-title {
-  margin: 0;
-  font-size: 1.5rem;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.header-subtitle {
-  margin: var(--spacing-xs) 0 0 0;
-  font-size: 0.9rem;
-  opacity: 0.9;
-}
-
-.header-time-display {
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: var(--border-radius-sm);
-  padding: var(--spacing-sm) var(--spacing-md);
-  text-align: center;
-  min-width: 100px;
-}
-
-.time-label {
-  font-size: 0.65rem;
-  opacity: 0.85;
-  margin-bottom: 2px;
-}
-
-.time-value {
-  font-weight: 700;
-  font-size: 1.1rem;
-}
-
-.btn-profile {
-  background: white;
-  color: var(--brand-primary);
-  border: none;
-  padding: var(--spacing-sm) var(--spacing-lg);
-  border-radius: var(--border-radius-sm);
-  font-weight: 600;
-  font-size: 0.9rem;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
-  transition: all 0.3s ease;
-  min-height: 44px;
-  white-space: nowrap;
-}
-
-.btn-profile:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 20px rgba(26, 75, 109, 0.4);
-}
-
-.btn-text {
-  white-space: nowrap;
-}
-
-/* ================= HEADER INFO BAR ================= */
-.dashboard-header-info {
-  width: 100%;
-  max-width: 100%;
-  box-sizing: border-box;
-
-  padding: var(--spacing-md) var(--spacing-lg);
-
-  background: #f8fafc;
-  border-top: 1px solid #e2e8f0;
-}
-
-.info-item {
+.dashboard-header-logo {
+  width: 64px;
+  height: 64px;
+  min-width: 64px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 10px;
   display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
-}
-
-.info-icon {
-  color: var(--brand-primary);
-  font-size: 1.1rem;
+  justify-content: center;
+  overflow: hidden;
   flex-shrink: 0;
 }
 
-.info-icon-success {
-  color: var(--brand-success);
+.dashboard-header-logo img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
-.info-text {
-  font-weight: 600;
-  font-size: 0.9rem;
-  color: #1e293b;
+.dashboard-header-titles {
+  min-width: 0;
+  flex: 1;
 }
 
-.info-badge {
-  font-weight: 600;
-  font-size: 0.85rem;
-  padding: 0.35rem 0.75rem;
-  border-radius: 999px;
+.dashboard-header-title {
+  margin: 0;
+  font-size: clamp(1.25rem, 2.2vw, 1.65rem);
+  font-weight: 700;
+  line-height: 1.25;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dashboard-header-subtitle {
+  margin: 4px 0 0 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.85);
+  line-height: 1.4;
+}
+
+.dashboard-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 859.98px) {
+  .dashboard-header-actions {
+    justify-content: flex-start;
+  }
+}
+
+/* Clock / Date Capsule */
+.dashboard-header-clock {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 6px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 110px;
+  flex-shrink: 0;
+}
+
+.dashboard-clock-time {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
   line-height: 1.2;
-  vertical-align: middle;
 }
 
-.badge-success {
-  background-color: #e8f5e9;
-  color: #1b5e20;
-  border: 1px solid #a5d6a7;
-  box-shadow: 0 1px 3px rgba(40, 167, 69, 0.08);
+.dashboard-clock-date {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.8);
+  line-height: 1.2;
 }
 
-.badge-primary {
-  background-color: #e3f2fd;
-  color: #0d47a1;
-  border: 1px solid #90caf9;
-  box-shadow: 0 1px 3px rgba(26, 75, 109, 0.08);
+/* View Profile Button */
+.btn-profile {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  border: none;
+  outline: none;
+  box-sizing: border-box;
+  background: #ffffff;
+  color: #0f3a4a;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.btn-profile:hover {
+  background: #f8fafc;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  color: #0c2d3a;
+}
+
+/* Divider + Institution Info Chips (inside the gradient container) */
+.dashboard-header-info {
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  background: linear-gradient(135deg, #0f3a4a 0%, #164e63 100%);
+  height: 50px;
+}
+
+.dashboard-chip {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 6px 14px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #fcfbfb;
+  min-height: 28px;
+  flex-shrink: 0;
+}
+
+.dashboard-chip-icon {
+  font-size: 13px;
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+
+.dashboard-chip-copy {
+  background: transparent;
+  border: none;
+  color: #ffffff;
+  cursor: pointer;
+  padding: 2px 0px;
+  margin-right: 8px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+}
+
+.dashboard-chip-copy:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.dashboard-chip-badge {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.35);
+  font-weight: 600;
+}
+
+.dashboard-chip-badge .dashboard-chip-icon {
+  color: #86efac;
 }
 
 /* ================= DASHBOARD SECTIONS ================= */
@@ -235,91 +305,117 @@
   margin-bottom: 0;
 }
 
-/* ================= STAT CARD ================= */
-.stat-card {
-  background: white;
-  border-radius: var(--border-radius-lg);
-  padding: var(--spacing-lg);
-  box-shadow: var(--card-shadow);
-  display: flex;
-  align-items: flex-start;
-  gap: var(--spacing-md);
-  height: 100%;
-  transition: all var(--transition-slow);
-  border: 1px solid rgba(0, 0, 0, 0.04);
-  position: relative;
-  overflow: hidden;
+/* ================= STATISTICS GRID ================= */
+.stat-card-grid {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: 14px;
 }
 
-.stat-card::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: linear-gradient(
-    90deg,
-    var(--brand-cyan),
-    var(--brand-primary-light)
-  );
-  opacity: 0;
-  transition: opacity var(--transition-base);
+@media (min-width: 768px) {
+  .stat-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+
+@media (min-width: 992px) {
+  .stat-card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+
+/* ================= STAT CARD (PREMIUM COMPACT KPI) ================= */
+.stat-card {
+  background: #FFFFFF;
+  border: 1px solid #E2E8EC;
+  border-radius: 14px;
+  padding: 14px 16px;
+  height: 144px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  box-shadow: 0 2px 8px rgba(15, 58, 74, 0.04);
+  cursor: pointer;
+  transition: all 180ms ease;
+  position: relative;
+  margin-bottom: -0.4rem;
+  margin-right: -0.4rem;
+ 
 }
 
 .stat-card:hover {
-  box-shadow: var(--card-shadow-hover);
-  transform: translateY(-4px);
+  border: 1px solid #1689A3;
+  background: #FBFDFE;
+  box-shadow: 0 5px 14px rgba(15, 58, 74, 0.08);
+  transform: translateY(-2px);
 }
 
-.stat-card:hover::before {
-  opacity: 1;
+.stat-card:active {
+  box-shadow: 0 2px 8px rgba(15, 58, 74, 0.04);
+  transform: translateY(0);
+  background: #FFFFFF;
+  border: 1px solid #E2E8EC;
 }
 
-.stat-card:focus-within {
-  outline: 2px solid var(--brand-cyan);
+.stat-card:focus-visible {
+  outline: 2px solid #1689A3;
   outline-offset: 2px;
 }
 
+.stat-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
 .stat-card-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: var(--border-radius-md);
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: white;
-  font-size: 1.5rem;
   flex-shrink: 0;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
 }
 
-.stat-card-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+.stat-card-arrow {
+  color: #98A3AD;
+  font-size: 17px;
+  flex-shrink: 0;
+  transition: color 180ms ease, transform 180ms ease;
 }
 
-.card-label {
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--brand-secondary);
-  line-height: 1.4;
+.stat-card:hover .stat-card-arrow {
+  color: #1689A3;
+  transform: translateX(2px);
 }
 
-.card-value {
-  font-size: 2rem;
+.stat-card-value {
+  font-size: 29px;
   font-weight: 700;
-  color: var(--brand-primary);
-  line-height: 1.2;
-  letter-spacing: -0.5px;
+  line-height: 36px;
+  color: #183D48;
+  margin-bottom: 2px;
 }
 
-.card-subtitle {
-  font-size: 0.75rem;
-  color: #94a3b8;
-  line-height: 1.3;
+.stat-card-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #263B46;
+  line-height: 19px;
+  margin-bottom: 2px;
+}
+
+.stat-card-description {
+  font-size: 12px;
+  color: #8A949C;
+  line-height: 17px;
 }
 
 /* ================= SECTION CARD ================= */
@@ -468,6 +564,107 @@
 .quick-action-card:hover .quick-action-arrow {
   opacity: 1;
   transform: translateX(5px);
+}
+
+/* ================= QUICK ACCESS GRID (COMPACT) ================= */
+.principal-quick-access-card {
+  margin-bottom: 16px;
+}
+
+.principal-quick-access-card .section-card-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 24px;
+  
+}
+
+.principal-quick-access-card .principal-quick-access-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  font-size: 16px;
+}
+
+.principal-quick-access-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.principal-quick-access-card .section-card-subtitle {
+  margin: 0;
+}
+
+.principal-quick-access-card .section-card-body {
+  padding-top: 12px;
+}
+
+.quick-links-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .principal-quick-access-card .section-card-header {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+.quick-action-card.compact {
+  background: white;
+  border: 1px solid #E3E9ED;
+  border-radius: 10px;
+  padding: 8px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  height: 102px;
+  min-height: 102px;
+  position: relative;
+  overflow: hidden;
+}
+
+.quick-action-card.compact:hover {
+  border-color: #1689A3;
+  box-shadow: 0 4px 12px rgba(22, 137, 163, 0.1);
+}
+
+.quick-action-card.compact .quick-action-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  flex-shrink: 0;
+  color: inherit;
+  box-shadow: none;
+}
+
+.quick-action-card.compact .quick-action-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+  text-align: center;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
 /* ================= STUDENT ITEM ================= */
@@ -727,6 +924,374 @@
   color: var(--brand-secondary);
 }
 
+/* ================= PRINCIPAL APPROVAL CARD ================= */
+.principal-approval-card {
+  background: #FFFFFF;
+  border: 1px solid #E3E9ED;
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(15, 58, 74, 0.04);
+  overflow: hidden;
+  margin-right: -0.4rem;
+  margin-top:-0.4rem;
+}
+
+.principal-approval-card .section-card-header {
+  background: #FFFFFF;
+  padding: 16px 20px;
+  border-bottom: 1px solid #E3E9ED;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.principal-approval-card .section-card-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: #1e293b;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.principal-approval-card .section-card-icon {
+  width: 32px;
+  height: 32px;
+  background: #FEF3E7;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #D64A5B;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.principal-approval-card .section-card-subtitle {
+  font-size: 13px;
+  color: #64748b;
+  margin-left: 10.9rem;  
+}
+
+.principal-approval-card .section-card-body {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.principal-approval-total {
+  text-align: center;
+  background: #F8F9FA;
+  border-radius: 10px;
+  padding: 16px;
+}
+
+.principal-approval-total-value {
+  font-size: 32px;
+  font-weight: 700;
+  color: #163B49;
+  line-height: 1.2;
+}
+
+.principal-approval-total-label {
+  font-size: 13px;
+  color: #64748b;
+  margin-top: 4px;
+}
+
+.principal-approval-status-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.principal-approval-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid #E3E9ED;
+}
+
+.principal-approval-status.status-approved {
+  background: #E8F5ED;
+  border-color: #B7E4C7;
+}
+
+.principal-approval-status.status-pending {
+  background: #FFF9DE;
+  border-color: #F5E79E;
+}
+
+.principal-approval-status.status-rejected {
+  background: #FDECEC;
+  border-color: #F5B7B7;
+}
+
+.status-icon {
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.status-count {
+  font-size: 19px;
+  font-weight: 700;
+  color: #1e293b;
+  line-height: 1.2;
+}
+
+.status-name {
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+.principal-approval-distribution {
+  margin-top: 4px;
+}
+
+.principal-approval-distribution-heading {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1e293b;
+  margin-bottom: 10px;
+}
+
+.principal-approval-progress-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: #E3E9ED;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.progress-segment {
+  height: 100%;
+}
+
+.progress-approved {
+  background: #258B55;
+}
+
+.progress-pending {
+  background: #F5A623;
+}
+
+.progress-rejected {
+  background: #D64A5B;
+}
+
+.principal-approval-progress-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.principal-approval-actions {
+  margin-top: 8px;
+}
+
+.principal-approval-card .btn-review-all {
+  width: 100%;
+  background: #0f3a4a;
+  color: #FFFFFF;
+  height: 46px;
+  border-radius: 10px;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 14px;
+  transition: background-color 180ms ease;
+  cursor: pointer;
+}
+
+.principal-approval-card .btn-review-all:hover {
+  background: #164e63;
+}
+
+/* ================= PRINCIPAL COLLEGE OVERVIEW CARD ================= */
+.principal-college-overview-card {
+  background: #FFFFFF;
+  border: 1px solid #E3E9ED;
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(15, 58, 74, 0.04);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  margin-left: -0.4rem;
+  margin-top:-0.4rem;
+}
+
+.principal-college-overview-card .section-card-header {
+  background: #FFFFFF;
+  padding: 16px 20px;
+  border-bottom: 1px solid #E3E9ED;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.principal-college-overview-card .section-card-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: #1e293b;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.principal-college-overview-card .section-card-icon {
+  width: 32px;
+  height: 32px;
+  background: #E8F4FD;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #1689A3;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.principal-college-overview-card .section-card-subtitle {
+  font-size: 13px;
+  color: #64748b;
+  margin-left: 10.9rem;
+}
+
+.principal-college-overview-card .section-card-body {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  flex: 1;
+}
+
+.principal-college-detail-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid #F1F5F9;
+}
+
+.principal-college-detail-row:last-child {
+  border-bottom: none;
+}
+
+.principal-college-detail-icon {
+  width: 28px;
+  height: 28px;
+  background: #F1F5F9;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #1689A3;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.principal-college-detail-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.principal-college-detail-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #94A3B8;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  line-height: 1.3;
+}
+
+.principal-college-detail-value {
+  font-size: 14px;
+  color: #1e293b;
+  line-height: 1.4;
+  font-weight: 500;
+}
+
+.principal-college-actions {
+  margin-top: 16px;
+  border-top: 1px solid #E3E9ED;
+  padding-top: 16px;
+}
+
+.principal-college-overview-card .btn-outline-primary {
+  width: 100%;
+  background: transparent;
+  color: #1689A3;
+  border: 1px solid #1689A3;
+  height: 46px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 14px;
+  transition: all 180ms ease;
+  cursor: pointer;
+
+}
+
+.principal-college-overview-card .btn-outline-primary:hover {
+  background: #1689A3;
+  color: #FFFFFF;
+}
+
+/* Responsive */
+@media (max-width: 767.98px) {
+  .principal-approval-card .section-card-body {
+    padding: 16px;
+    gap: 14px;
+  }
+
+  .principal-approval-status-grid {
+    gap: 8px;
+  }
+
+  .principal-approval-status {
+    padding: 10px;
+  }
+
+  .principal-approval-status .status-count {
+    font-size: 16px;
+  }
+
+  .principal-approval-card .btn-review-all {
+    height: 44px;
+    font-size: 13px;
+  }
+
+  .principal-college-overview-card .section-card-body {
+    padding: 16px;
+  }
+
+  .principal-college-detail-row {
+    padding: 12px 0;
+  }
+
+  .principal-college-detail-value {
+    font-size: 13px;
+  }
+
+  .principal-college-overview-card .btn-outline-primary {
+    height: 44px;
+    font-size: 13px;
+  }
+}
+
 /* ================= COLLEGE INFO GRID ================= */
 .college-info-grid {
   display: grid;
@@ -768,75 +1333,288 @@
   word-break: break-word;
 }
 
-/* ================= METRICS GRID ================= */
-.metrics-grid {
+/* ================= ADMISSION METRICS ================= */
+.principal-admission-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 1.25rem;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  /* margin-top: -0.4rem; */
 }
 
-.metric-item {
+.principal-admission-card {
+  border-radius: 10px;
+  padding: 16px;
   display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 1.2rem;
-  background: #f8f9fa;
-  border-radius: var(--border-radius-sm);
-  border: 1px solid transparent;
-  transition: all 0.25s ease;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
 }
 
-.metric-item:hover {
-  background: #fff;
-  border-color: rgba(0, 0, 0, 0.04);
-  box-shadow: var(--card-shadow);
+.principal-card-approved {
+  background: #E8F5EC;
+}
+.principal-card-pending {
+  background: #FFF5DC;
+}
+.principal-card-rejected {
+  background: #FCECEF;
+}
+.principal-card-total {
+  background: #E8F1F8;
 }
 
-.metric-icon {
-  width: 42px;
-  height: 42px;
-  border-radius: var(--border-radius-sm);
+.principal-admission-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.2rem;
   flex-shrink: 0;
 }
 
-.metric-icon.approved { background: rgba(40, 167, 69, 0.15); color: #28a745; }
-.metric-icon.pending { background: rgba(255, 193, 7, 0.15); color: #e0a800; }
-.metric-icon.rejected { background: rgba(220, 53, 69, 0.15); color: #dc3545; }
-.metric-icon.total { background: rgba(32, 147, 189, 0.15); color: #2093bd; }
-
-.metric-content {
-  flex: 1;
-  min-width: 0;
+.principal-icon-approved {
+  background: #E8F5EC;
 }
 
-.metric-label {
-  font-size: 0.85rem;
-  color: var(--brand-secondary);
-  margin-bottom: 0.15rem;
-  font-weight: 500;
+.principal-icon-pending {
+  background: #FFF5DC;
 }
 
-.metric-value {
-  font-size: 1.4rem;
+.principal-icon-rejected {
+  background: #FCECEF;
+}
+
+.principal-icon-total {
+  background: #E8F1F8;
+}
+
+.principal-admission-icon svg {
+  width: 21px;
+  height: 21px;
+}
+
+.principal-admission-value {
+  font-size: 26px;
   font-weight: 700;
   color: #0f3a4a;
-  margin-bottom: 0.15rem;
-  line-height: 1.1;
+  line-height: 1.2;
 }
 
-.metric-description {
-  font-size: 0.8rem;
-  color: var(--brand-secondary);
+.principal-admission-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+  margin-top: auto;
+}
+
+.principal-admission-description {
+  font-size: 11px;
+  color: #64748b;
   line-height: 1.4;
+}
+
+/* Responsive */
+@media (max-width: 991.98px) {
+  .principal-admission-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .principal-admission-grid {
+    grid-template-columns: repeat(1, 1fr);
+    gap: 10px;
+  }
+
+  .principal-admission-card {
+    padding: 14px;
+    gap: 8px;
+  }
+
+  .principal-admission-value {
+    font-size: 22px;
+  }
+
+  .principal-admission-description {
+    font-size: 10px;
+  }
 }
 
 /* ================= CHARTS ================= */
 .chart-body {
-  padding: 1.25rem 1rem 0.5rem;
+  padding: 0.75rem 1rem 0.5rem;
+}
+
+/* Principal chart card wrapper - matches pending approvals styling */
+.principal-chart-card .section-card {
+  background: #FFFFFF;
+  border: 1px solid #E3E9ED;
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(15, 58, 74, 0.04);
+  overflow: hidden;
+}
+
+.principal-chart-card .section-card-header {
+  background: #FFFFFF;
+  padding: 16px 20px;
+  border-bottom: 1px solid #E3E9ED;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.principal-chart-card .section-card-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: #1e293b;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.principal-chart-card .section-card-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.principal-chart-card .section-card-subtitle {
+  font-size: 13px;
+  color: #64748b;
+  margin-left: 4.9rem;
+}
+
+.principal-chart-card .section-card-body {
+  padding: 0.75rem 1rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* --- Admission Overview (donut) --- */
+.principal-admission-overview-card .section-card-icon {
+  background: #E3FDF8;
+  color: #1689A3;
+}
+
+.principal-donut-wrapper {
+  position: relative;
+  height: 300px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 8px;
+}
+
+.principal-donut-chart {
+  width: 100%;
+  height: 100%;
+}
+
+.principal-donut-center {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  z-index: 2;
+  flex-shrink: 0;
+}
+
+.principal-donut-center-value {
+  font-size: 22px;
+  font-weight: 700;
+  color: #0f3a4a;
+  line-height: 1.2;
+}
+
+.principal-donut-center-label {
+  font-size: 11px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.principal-donut-legend {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  margin-top: 10px;
+  padding-top: 6px;
+}
+
+.principal-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.principal-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* --- Department Overview (bar chart) --- */
+.principal-department-overview-card .section-card-icon {
+  background: #E8F5EC;
+  color: #239B59;
+}
+
+.principal-bar-chart {
+  height: 300px;
+  flex-shrink: 0;
+}
+
+.principal-chart-content {
+  display: flex;
+  flex-direction: column;
+}
+
+.principal-bar-legend {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 10px;
+  padding-top: 6px;
+}
+
+/* Responsive */
+@media (max-width: 767.98px) {
+  .principal-donut-wrapper {
+    height: auto;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 4px;
+    gap: 10px;
+  }
+
+  .principal-donut-center {
+    position: static;
+    transform: none;
+    margin-top: 10px;
+  }
+
+  .principal-donut-legend {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .principal-bar-legend {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
 }
 
 /* ================= PROGRESS RING ================= */
@@ -919,8 +1697,211 @@
 }
 
 .student-email {
-  font-size: 0.78rem;
-  color: var(--brand-secondary);
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+/* ================= RECENT ADMISSIONS TABLE ================= */
+.principal-recent-admissions-card {
+  background: #FFFFFF;
+  border: 1px solid #E3E9ED;
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(15, 58, 74, 0.04);
+  overflow: hidden;
+}
+
+.principal-recent-admissions-card .section-card-header {
+  background: #FFFFFF;
+  padding: 16px 20px;
+  border-bottom: 1px solid #E3E9ED;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.principal-recent-admissions-card .section-card-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: #1e293b;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.principal-recent-admissions-card .section-card-icon {
+  width: 38px;
+  height: 38px;
+  background: #E8F1F8;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #1a4b6d;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.principal-recent-admissions-card .section-card-subtitle {
+  font-size: 13px;
+  color: #64748b;
+  margin-left: auto;
+  margin-top: 0;
+}
+
+.principal-recent-admissions-card .section-card-body {
+  padding: 0;
+}
+
+.admissions-table-responsive {
+  overflow-x: auto;
+  width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.admissions-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  background: #FFFFFF;
+  border: 1px solid #E3E9ED;
+  border-radius: 10px;
+  overflow: hidden;
+  margin-bottom: 0;
+}
+
+.admissions-table thead th {
+  background: #F8F9FA;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 12px 16px;
+  vertical-align: middle;
+  text-align: left;
+  border: none;
+  border-bottom: 1px solid #E3E9ED;
+  white-space: nowrap;
+}
+
+.admissions-table thead th:last-child {
+  text-align: right;
+}
+
+.admissions-table tbody tr {
+  background: #FFFFFF;
+  border-bottom: 1px solid #F1F5F9;
+}
+
+.admissions-table tbody tr:last-child {
+  border-bottom: none;
+}
+
+.admissions-table tbody tr:hover {
+  background: #F8F9FA;
+}
+
+.admissions-table td {
+  padding: 12px 16px;
+  vertical-align: middle;
+  font-size: 14px;
+  color: #1e293b;
+  border: none;
+}
+
+.student-col {
+  min-width: 180px;
+}
+
+.course-col {
+  min-width: 140px;
+}
+
+.department-col {
+  min-width: 140px;
+}
+
+.status-col {
+  width: 110px;
+  text-align: center;
+}
+
+.registered-col {
+  width: 120px;
+}
+
+.actions-col {
+  width: 100px;
+  text-align: right;
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+
+.status-badge.status-pending {
+  background: #FDF3E2;
+  color: #B45309;
+}
+
+.status-badge.status-enrolled {
+  background: #E8F5ED;
+  color: #258B55;
+}
+
+.status-badge.status-alumni {
+  background: #E8F1F8;
+  color: #1689A3;
+}
+
+.status-badge.status-approved {
+  background: #E8F5EC;
+  color: #258B55;
+}
+
+.status-badge.status-rejected {
+  background: #FDECEC;
+  color: #D64A5B;
+}
+
+.status-badge.status-unknown {
+  background: #F1F5F9;
+  color: #64748b;
+}
+
+.btn-view {
+  background: #FFFFFF;
+  color: #1a4b6d;
+  border: 1px solid rgba(26, 75, 109, 0.35);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  cursor: pointer;
+}
+
+.btn-view:hover {
+  background: #1a4b6d;
+  color: #FFFFFF;
+  border-color: #1a4b6d;
+}
+
+.btn-view .me-1 {
+  font-size: 14px;
 }
 
 /* ================= RESPONSIVE ================= */
@@ -1272,6 +2253,132 @@
   }
 }
 
+/* ================= RECENT ADMISSIONS TABLE RESPONSIVE ================= */
+@media (max-width: 991.98px) {
+  .admissions-table {
+    min-width: 640px;
+  }
+
+  .principal-recent-admissions-card .section-card-header {
+    padding: 14px 16px;
+  }
+
+  .principal-recent-admissions-card .section-card-icon {
+    width: 34px;
+    height: 34px;
+    font-size: 16px;
+  }
+
+  .principal-recent-admissions-card .section-card-title {
+    font-size: 17px;
+  }
+
+  .admissions-table td,
+  .admissions-table th {
+    padding: 10px 14px;
+    font-size: 13px;
+  }
+
+  .status-col {
+    width: 90px;
+  }
+
+  .registered-col {
+    width: 100px;
+  }
+
+  .actions-col {
+    width: 85px;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .admissions-table {
+    min-width: 600px;
+  }
+
+  .principal-recent-admissions-card .section-card-header {
+    padding: 12px 16px;
+  }
+
+  .principal-recent-admissions-card .section-card-icon {
+    width: 32px;
+    height: 32px;
+    font-size: 15px;
+  }
+
+  .principal-recent-admissions-card .section-card-title {
+    font-size: 16px;
+  }
+
+  .admissions-table td,
+  .admissions-table th {
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+
+  .student-name {
+    font-size: 0.85rem;
+  }
+
+  .student-email {
+    font-size: 0.8rem;
+  }
+
+  .status-col {
+    width: 80px;
+  }
+
+  .registered-col {
+    width: 90px;
+  }
+
+  .actions-col {
+    width: 80px;
+  }
+
+  .btn-view {
+    padding: 5px 10px;
+    font-size: 12px;
+    min-height: 32px;
+  }
+
+  .btn-view .me-1 {
+    font-size: 13px;
+  }
+}
+
+/* ================= QUICK ACCESS GRID RESPONSIVE ================= */
+@media (max-width: 991.98px) {
+  .quick-links-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .quick-links-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .quick-action-card.compact {
+    height: 76px;
+    min-height: 76px;
+    padding: 6px 4px;
+  }
+
+  .quick-action-card.compact .quick-action-icon {
+    width: 30px;
+    height: 30px;
+    font-size: 14px;
+  }
+
+  .quick-action-card.compact .quick-action-label {
+    font-size: 10px;
+  }
+}
+
 /* ================= SCROLLBARS ================= */
 ::-webkit-scrollbar {
   width: 8px;
@@ -1290,4 +2397,215 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: #a8a8a8;
+}
+
+/* ================= PROGRESSIVE DASHBOARD LOADING ================= */
+.principal-dashboard-skeleton {
+  display: block;
+  background: linear-gradient(90deg, #edf2f5 25%, #f8fafb 45%, #edf2f5 65%);
+  background-size: 220% 100%;
+  animation: principal-dashboard-shimmer 1.4s ease-in-out infinite;
+  border-radius: 6px;
+}
+
+@keyframes principal-dashboard-shimmer {
+  to {
+    background-position: -220% 0;
+  }
+}
+
+.dashboard-header-info-loading {
+  pointer-events: none;
+}
+
+.dashboard-loading-chip {
+  height: 28px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.dashboard-loading-chip-1 {
+  width: 140px;
+}
+
+.dashboard-loading-chip-2 {
+  width: 96px;
+}
+
+.dashboard-loading-chip-3 {
+  width: 112px;
+}
+
+.dashboard-loading-chip-4 {
+  width: 126px;
+}
+
+.principal-stat-value-skeleton {
+  width: 58px;
+  height: 28px;
+  border-radius: 5px;
+}
+
+.principal-approval-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 235px;
+}
+
+.principal-approval-loading-total {
+  height: 72px;
+  width: 100%;
+}
+
+.principal-approval-loading-status {
+  min-height: 58px;
+  background: #f8fafc;
+}
+
+.principal-approval-loading-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+
+.principal-approval-loading-copy {
+  height: 26px;
+  flex: 1;
+}
+
+.principal-approval-loading-distribution {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.principal-approval-loading-heading {
+  height: 13px;
+  width: 42%;
+}
+
+.principal-approval-loading-bar {
+  height: 8px;
+  width: 100%;
+}
+
+.principal-approval-loading-labels {
+  height: 11px;
+  width: 82%;
+}
+
+.principal-college-loading-icon {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+
+.principal-college-loading-label {
+  width: 120px;
+  height: 10px;
+  margin-bottom: 8px;
+}
+
+.principal-college-loading-value {
+  width: 68%;
+  height: 14px;
+}
+
+.principal-admission-loading-card {
+  min-height: 160px;
+  background: #f8fafc;
+}
+
+.principal-admission-loading-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 8px;
+}
+
+.principal-admission-loading-value {
+  width: 74px;
+  height: 26px;
+}
+
+.principal-admission-loading-label {
+  width: 110px;
+  height: 13px;
+}
+
+.principal-admission-loading-description {
+  width: 88%;
+  height: 12px;
+}
+
+.principal-donut-loading {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.principal-dashboard-skeleton.principal-donut-loading-ring {
+  width: 190px;
+  height: 190px;
+  border: 18px solid #edf2f5;
+  border-top-color: #cbd9e1;
+  border-radius: 50%;
+  background: transparent;
+  animation: none;
+}
+
+.principal-department-loading {
+  width: 100%;
+}
+
+.principal-recent-loading {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.principal-recent-loading-row {
+  display: grid;
+  grid-template-columns: 2fr repeat(4, 1fr) 0.8fr;
+  align-items: center;
+  gap: 16px;
+  min-width: 720px;
+  min-height: 58px;
+  padding: 0 16px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.principal-recent-loading-row:first-child {
+  min-height: 44px;
+  background: #f8f9fa;
+}
+
+.principal-recent-loading-cell {
+  width: 82%;
+  height: 12px;
+}
+
+.principal-recent-loading-row:first-child .principal-recent-loading-cell {
+  width: 62%;
+  height: 10px;
+}
+
+@media (max-width: 991.98px) {
+  .principal-recent-loading-row {
+    min-width: 640px;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .principal-recent-loading-row {
+    min-width: 600px;
+    gap: 12px;
+    padding: 0 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .principal-dashboard-skeleton {
+    animation: none;
+  }
 }
