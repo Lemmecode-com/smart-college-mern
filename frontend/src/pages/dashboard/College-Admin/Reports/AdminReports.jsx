@@ -20,7 +20,18 @@ import {
   FaGraduationCap,
   FaUniversity,
   FaTimesCircle,
+  FaChartBar,
 } from "react-icons/fa";
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Cell,
+} from "recharts";
 
 /* ================= CONSTANTS & CONFIGURATION ================= */
 const CONFIG = {
@@ -52,8 +63,18 @@ const AUTH_ERROR_CODES = new Set([
 
 /* ================= MODULE-LEVEL FLAG (Persists across re-renders) ================= */
 
+const COURSE_BAR_COLORS = [
+  "#0f3a4a",
+  "#1b6b87",
+  "#247a92",
+  "#3db5e6",
+  "#28a745",
+  "#17a2b8",
+];
+
 export default function AdminReports() {
   const [data, setData] = useState(null);
+  const [courseWise, setCourseWise] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
@@ -76,11 +97,26 @@ export default function AdminReports() {
 
       if (currentFetchId !== fetchIdRef.current) return;
 
-      const res = await api.get("/reports/admissions/college-admin-summary");
+      const [summaryRes, courseWiseRes] = await Promise.allSettled([
+        api.get("/reports/admissions/college-admin-summary"),
+        api.get("/reports/admissions/course-wise"),
+      ]);
 
       if (currentFetchId !== fetchIdRef.current) return;
 
-      setData(res.data);
+      if (summaryRes.status !== "fulfilled") {
+        throw summaryRes.reason;
+      }
+
+      setData(summaryRes.value.data);
+      if (courseWiseRes.status === "fulfilled") {
+        setCourseWise(
+          Array.isArray(courseWiseRes.value.data) ? courseWiseRes.value.data : [],
+        );
+      } else {
+        logger.error("Course-wise admissions fetch error:", courseWiseRes.reason);
+        setCourseWise([]);
+      }
       setRetryCount(0);
       setLastRefresh(new Date());
 
@@ -140,64 +176,62 @@ export default function AdminReports() {
     }
   }, [retryCount, fetchSummary]);
 
+  /* ================= CALCULATED METRICS (MEMOIZED) ================= */
+  const totalApplications = useMemo(
+    () =>
+      data?.totalApplications ??
+      (data ? (data.approved || 0) + (data.pending || 0) + (data.rejected || 0) : 0),
+    [data],
+  );
+
+  const approvalRate = useMemo(() =>
+    data?.approved && totalApplications > 0
+      ? Math.round((data.approved / totalApplications) * 100)
+      : 0,
+    [data?.approved, totalApplications]
+  );
+
+  const pendingRate = useMemo(() =>
+    data?.pending && totalApplications > 0
+      ? Math.round((data.pending / totalApplications) * 100)
+      : 0,
+    [data?.pending, totalApplications]
+  );
+
+  const rejectedRate = useMemo(() =>
+    data?.rejected && totalApplications > 0
+      ? Math.round((data.rejected / totalApplications) * 100)
+      : 0,
+    [data?.rejected, totalApplications]
+  );
+
+  const courseWiseTotal = useMemo(
+    () => courseWise.reduce((sum, item) => sum + (Number(item.totalStudents) || 0), 0),
+    [courseWise],
+  );
+
   /* ================= EXPORT DATA PREPARATION ================= */
   const getExportData = () => {
     if (!data) return [];
     return [
-      { metric: "Total Students", value: data.total || 0 },
+      { metric: "Total Applications", value: totalApplications },
       { metric: "Approved Students", value: data.approved || 0 },
       { metric: "Pending Approvals", value: data.pending || 0 },
       { metric: "Rejected", value: data.rejected || 0 },
-      {
-        metric: "Approval Rate",
-        value: data.approved && data.total
-          ? `${Math.round((data.approved / data.total) * 100)}%`
-          : "0%",
-      },
-      {
-        metric: "Pending Rate",
-        value: data.pending && data.total
-          ? `${Math.round((data.pending / data.total) * 100)}%`
-          : "0%",
-      },
-      {
-        metric: "Rejected Rate",
-        value: data.rejected && data.total
-          ? `${Math.round((data.rejected / data.total) * 100)}%`
-          : "0%",
-      },
+      { metric: "Approval Rate", value: `${approvalRate}%` },
+      { metric: "Pending Rate", value: `${pendingRate}%` },
+      { metric: "Rejected Rate", value: `${rejectedRate}%` },
+      { metric: "Total Registered Records (All Statuses)", value: data.total || 0 },
     ];
   };
 
   /* ================= LEGACY EXPORT HANDLER (Keep for backward compatibility) ================= */
   const exportCSV = () => {
-    if (!data) return;
+    const exportRows = getExportData();
+    if (exportRows.length === 0) return;
 
     const headers = ["Metric", "Count"];
-    const rows = [
-      ["Total Students", data.total || 0],
-      ["Approved Students", data.approved || 0],
-      ["Pending Approvals", data.pending || 0],
-      ["Rejected", data.rejected || 0],
-      [
-        "Approval Rate",
-        data.approved && data.total
-          ? `${Math.round((data.approved / data.total) * 100)}%`
-          : "0%",
-      ],
-      [
-        "Pending Rate",
-        data.pending && data.total
-          ? `${Math.round((data.pending / data.total) * 100)}%`
-          : "0%",
-      ],
-      [
-        "Rejected Rate",
-        data.rejected && data.total
-          ? `${Math.round((data.rejected / data.total) * 100)}%`
-          : "0%",
-      ],
-    ];
+    const rows = exportRows.map((item) => [item.metric, item.value]);
 
     let csvContent =
       "text/csv;charset=utf-8," +
@@ -216,28 +250,6 @@ export default function AdminReports() {
     link.click();
     document.body.removeChild(link);
   };
-
-  /* ================= CALCULATED METRICS (MEMOIZED) ================= */
-  const approvalRate = useMemo(() => 
-    data?.approved && data?.totalApplications
-      ? Math.round((data.approved / data.totalApplications) * 100)
-      : 0,
-    [data?.approved, data?.totalApplications]
-  );
-
-  const pendingRate = useMemo(() =>
-    data?.pending && data?.totalApplications
-      ? Math.round((data.pending / data.totalApplications) * 100)
-      : 0,
-    [data?.pending, data?.totalApplications]
-  );
-
-  const rejectedRate = useMemo(() =>
-    data?.rejected && data?.totalApplications
-      ? Math.round((data.rejected / data.totalApplications) * 100)
-      : 0,
-    [data?.rejected, data?.totalApplications]
-  );
 
   /* ================= ERROR STATE ================= */
   if (error && !loading) {
@@ -319,21 +331,23 @@ export default function AdminReports() {
 
       {/* STATS GRID */}
       <div className="stats-grid animate-fade-in">
-        {/* TOTAL STUDENTS */}
+        {/* TOTAL APPLICATIONS */}
         <div className="stat-card">
           <div className="stat-card-header">
             <div className="stat-icon-wrapper total">
               <FaUsers className="stat-icon" />
             </div>
-            <div className="stat-title">Total Students</div>
+            <div className="stat-title">Total Applications</div>
           </div>
           <div className="stat-card-body">
             <div className="stat-value">
-              {data.total?.toLocaleString() || 0}
+              {totalApplications.toLocaleString()}
             </div>
             <div className="stat-trend neutral">
               <FaGraduationCap className="trend-icon" />
-              Registered students
+              {data.total > totalApplications
+                ? `Approved + Pending + Rejected (${data.total.toLocaleString()} total records)`
+                : "Approved + Pending + Rejected"}
             </div>
           </div>
         </div>
@@ -414,7 +428,7 @@ export default function AdminReports() {
                 <div className="metric-label">Approval Rate</div>
                 <div className="metric-value">{approvalRate}%</div>
                 <div className="metric-description">
-                  {data.approved || 0} out of {data.total || 0}{" "}
+                  {data.approved || 0} out of {totalApplications}{" "}
                   applications approved
                 </div>
               </div>
@@ -453,10 +467,10 @@ export default function AdminReports() {
               <div className="metric-content">
                 <div className="metric-label">Total Applications</div>
                 <div className="metric-value">
-                  {data.total?.toLocaleString() || 0}
+                  {totalApplications.toLocaleString()}
                 </div>
                 <div className="metric-description">
-                  All student applications received this academic year
+                  Approved + Pending + Rejected
                 </div>
               </div>
             </div>
@@ -521,8 +535,8 @@ export default function AdminReports() {
                 <FaUsers />
               </div>
               <div className="status-content">
-                <div className="status-count">{data.total || 0}</div>
-                <div className="status-label">Total Students</div>
+                <div className="status-count">{totalApplications}</div>
+                <div className="status-label">Total Applications</div>
               </div>
               <div className="status-bar total-bar"></div>
             </div>
@@ -545,6 +559,78 @@ export default function AdminReports() {
               <span className="legend-item rejected">
                 <span className="legend-color rejected"></span>
                 Rejected
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* COURSE-WISE ADMISSIONS CHART */}
+      <div className="erp-card animate-fade-in">
+        <div className="erp-card-header course-chart-header">
+          <h3>
+            <FaChartBar className="erp-card-icon" />
+            Course-Wise Admissions
+          </h3>
+          <span className="course-total-pill">
+            {courseWiseTotal.toLocaleString()} Approved &amp; Enrolled
+          </span>
+        </div>
+        <div className="erp-card-body">
+          {courseWise.length > 0 ? (
+            <div className="course-chart-wrap" aria-label="Course-wise admissions chart">
+              <ResponsiveContainer
+                width="100%"
+                height={Math.max(240, Math.min(440, courseWise.length * 46))}
+              >
+                <BarChart
+                  data={courseWise}
+                  layout="vertical"
+                  margin={{ top: 8, right: 32, left: 8, bottom: 8 }}
+                >
+                  <CartesianGrid stroke="#e2e8f0" horizontal={false} />
+                  <XAxis type="number" allowDecimals={false} />
+                  <YAxis
+                    type="category"
+                    dataKey="courseName"
+                    width={170}
+                    tick={{ fill: "#1e293b", fontSize: 12 }}
+                    tickFormatter={(value) =>
+                      value && value.length > 24 ? `${value.slice(0, 23)}…` : value
+                    }
+                  />
+                  <Tooltip
+                    formatter={(value) => [
+                      Number(value).toLocaleString(),
+                      "Admitted & Enrolled Students",
+                    ]}
+                  />
+                  <Bar
+                    dataKey="totalStudents"
+                    name="Students"
+                    radius={[0, 6, 6, 0]}
+                    maxBarSize={26}
+                  >
+                    {courseWise.map((entry, idx) => (
+                      <Cell
+                        key={entry.courseId || entry.courseName || idx}
+                        fill={COURSE_BAR_COLORS[idx % COURSE_BAR_COLORS.length]}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="course-empty-state">
+              No approved or enrolled students found by course.
+            </div>
+          )}
+          <div className="overview-footer">
+            <div className="overview-note">
+              <FaInfoCircle className="note-icon" />
+              <span>
+                Includes Approved, Enrolled, Seat Confirmed, and Offer Made students per course
               </span>
             </div>
           </div>
@@ -2705,6 +2791,31 @@ export default function AdminReports() {
 }
 .erp-container .refresh-btn:hover {
   background: #d3e8ed;
+}
+.erp-container .course-chart-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.erp-container .course-total-pill {
+  padding: 0.3rem 0.75rem;
+  border-radius: 9999px;
+  background: #e6f1f5;
+  color: #0f3a4a;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.erp-container .course-chart-wrap {
+  width: 100%;
+  min-height: 220px;
+}
+.erp-container .course-empty-state {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: #64748b;
+  font-size: 0.9rem;
 }
 @media (max-width: 1024px) {
   .erp-container .stats-grid,

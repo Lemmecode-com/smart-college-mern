@@ -159,6 +159,10 @@ export default function SuperAdminReports() {
       </div>
     );
   }
+  const totalApplications =
+    data.totalApplications ??
+    (data.approved || 0) + (data.pending || 0) + (data.rejected || 0);
+
   return (
     <div className="erp-container" style={{ paddingTop: "0.5rem" }}>
       {/* BREADCRUMBS */}
@@ -210,7 +214,9 @@ export default function SuperAdminReports() {
             <div className="stat-value">{data.totalStudents?.toLocaleString() || 0}</div>
             <div className="stat-support neutral">
               <FaGraduationCap className="support-icon" />
-              Across all colleges
+              {data.totalStudents !== totalApplications
+                ? `${totalApplications.toLocaleString()} applications across colleges`
+                : "Across all colleges"}
             </div>
           </div>
         </div>
@@ -227,7 +233,7 @@ export default function SuperAdminReports() {
             <div className="stat-value approved">{data.approved?.toLocaleString() || 0}</div>
             <div className="stat-support positive">
               <FaCheckCircle className="support-icon" />
-              {data.approvedPercentage ?? 0}% of total
+              {data.approvedPercentage ?? 0}% of applications
             </div>
           </div>
         </div>
@@ -261,7 +267,7 @@ export default function SuperAdminReports() {
             <div className="stat-value rejected">{data.rejected?.toLocaleString() || 0}</div>
             <div className="stat-support negative">
               <FaExclamationTriangle className="support-icon" />
-              {data.rejectedPercentage ?? 0}% of total
+              {data.rejectedPercentage ?? 0}% of applications
             </div>
           </div>
         </div>

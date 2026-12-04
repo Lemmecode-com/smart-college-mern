@@ -217,15 +217,55 @@ exports.consolidateStudentFees = consolidateStudentFees;
    COLLEGE LEVEL REPORTS
    ===================================================== */
 
+const ACTIVE_ADMISSION_STATUSES = [
+  "APPROVED",
+  "ENROLLED",
+  "OFFER_MADE",
+  "SEAT_CONFIRMED",
+];
+
+const toObjectId = (id) =>
+  id instanceof mongoose.Types.ObjectId
+    ? id
+    : new mongoose.Types.ObjectId(id);
+
+const buildCourseWiseAdmissionsPipeline = (matchStage) => [
+  { $match: matchStage },
+  {
+    $group: {
+      _id: "$course_id",
+      totalStudents: { $sum: 1 },
+    },
+  },
+  {
+    $lookup: {
+      from: "courses",
+      localField: "_id",
+      foreignField: "_id",
+      as: "course",
+    },
+  },
+  { $unwind: "$course" },
+  {
+    $project: {
+      _id: 0,
+      courseId: "$_id",
+      courseName: "$course.name",
+      courseCode: "$course.code",
+      totalStudents: 1,
+    },
+  },
+  { $sort: { totalStudents: -1, courseName: 1 } },
+];
+
 /**
  * ADMISSION SUMMARY (COLLEGE)
  */
 exports.admissionSummary = async (college_id) => {
-  const activeStatuses = ["APPROVED", "ENROLLED", "OFFER_MADE", "SEAT_CONFIRMED"];
   const total = await Student.countDocuments({ college_id });
   const approved = await Student.countDocuments({
     college_id,
-    status: { $in: activeStatuses },
+    status: { $in: ACTIVE_ADMISSION_STATUSES },
   });
   const pending = await Student.countDocuments({
     college_id,
@@ -254,36 +294,23 @@ exports.admissionSummary = async (college_id) => {
  * COURSE-WISE ADMISSIONS (COLLEGE)
  */
 exports.courseWiseAdmissions = async (college_id) => {
-  return Student.aggregate([
-    {
-      $match: {
-        college_id,
-        status: "APPROVED",
-      },
-    },
-    {
-      $group: {
-        _id: "$course_id",
-        totalStudents: { $sum: 1 },
-      },
-    },
-    {
-      $lookup: {
-        from: "courses",
-        localField: "_id",
-        foreignField: "_id",
-        as: "course",
-      },
-    },
-    { $unwind: "$course" },
-    {
-      $project: {
-        _id: 0,
-        courseName: "$course.name",
-        totalStudents: 1,
-      },
-    },
-  ]);
+  return Student.aggregate(
+    buildCourseWiseAdmissionsPipeline({
+      college_id: toObjectId(college_id),
+      status: { $in: ACTIVE_ADMISSION_STATUSES },
+    }),
+  );
+};
+
+/**
+ * COURSE-WISE ADMISSIONS (ALL COLLEGES — SUPER ADMIN)
+ */
+exports.courseWiseAdmissionsAll = async () => {
+  return Student.aggregate(
+    buildCourseWiseAdmissionsPipeline({
+      status: { $in: ACTIVE_ADMISSION_STATUSES },
+    }),
+  );
 };
 
 /**
@@ -453,13 +480,13 @@ exports.studentAttendanceReport = async (college_id, minPercentage) => {
  * ADMISSION SUMMARY (ALL COLLEGES)
  */
 exports.admissionSummaryAll = async ({ month, year } = {}) => {
-   const activeStatuses = ["APPROVED", "ENROLLED", "OFFER_MADE", "SEAT_CONFIRMED"];
-   const total = await Student.countDocuments();
-   const approved = await Student.countDocuments({
-     status: { $in: activeStatuses },
-   });
-   const pending = await Student.countDocuments({ status: "PENDING" });
-   const rejected = await Student.countDocuments({ status: "REJECTED" });
+  const total = await Student.countDocuments();
+  const approved = await Student.countDocuments({
+    status: { $in: ACTIVE_ADMISSION_STATUSES },
+  });
+  const pending = await Student.countDocuments({ status: "PENDING" });
+  const rejected = await Student.countDocuments({ status: "REJECTED" });
+  const totalApplications = approved + pending + rejected;
 
   const totalColleges = await College.countDocuments();
   const activeColleges = await College.countDocuments({ isActive: true });
@@ -495,12 +522,13 @@ exports.admissionSummaryAll = async ({ month, year } = {}) => {
 
   return {
     totalStudents: total,
+    totalApplications,
     approved,
     pending,
     rejected,
-    approvedPercentage: total > 0 ? Math.round((approved / total) * 100) : 0,
-    pendingPercentage: total > 0 ? Math.round((pending / total) * 100) : 0,
-    rejectedPercentage: total > 0 ? Math.round((rejected / total) * 100) : 0,
+    approvedPercentage: totalApplications > 0 ? Math.round((approved / totalApplications) * 100) : 0,
+    pendingPercentage: totalApplications > 0 ? Math.round((pending / totalApplications) * 100) : 0,
+    rejectedPercentage: totalApplications > 0 ? Math.round((rejected / totalApplications) * 100) : 0,
     totalColleges,
     activeColleges,
     monthlyAdmissions,

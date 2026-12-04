@@ -116,6 +116,7 @@ export default function ReportDashboard() {
 
   // Report Data States
   const [admissionData, setAdmissionData] = useState(null);
+  const [courseWiseAdmissions, setCourseWiseAdmissions] = useState([]);
   const [paymentData, setPaymentData] = useState(null);
   const [attendanceData, setAttendanceData] = useState(null);
   const [studentPayments, setStudentPayments] = useState([]);
@@ -158,11 +159,22 @@ export default function ReportDashboard() {
     return classes[status] || "badge-default";
   };
 
+  const totalApplications = useMemo(
+    () =>
+      admissionData?.totalApplications ??
+      (admissionData
+        ? (admissionData.approved || 0) +
+          (admissionData.pending || 0) +
+          (admissionData.rejected || 0)
+        : 0),
+    [admissionData],
+  );
+
   // Prepare admission data for export
   const getAdmissionExportData = () => {
     if (!admissionData) return [];
     return [
-      { metric: "Total Students", value: admissionData.total || 0 },
+      { metric: "Total Applications", value: totalApplications },
       { metric: "Approved", value: admissionData.approved || 0 },
       { metric: "Pending", value: admissionData.pending || 0 },
       { metric: "Rejected", value: admissionData.rejected || 0 },
@@ -173,6 +185,10 @@ export default function ReportDashboard() {
       {
         metric: "Pending Rate",
         value: parseFloat((admissionData.pendingPercentage || 0).toFixed(1)),
+      },
+      {
+        metric: "Total Registered Records (All Statuses)",
+        value: admissionData.total || 0,
       },
     ];
   };
@@ -276,12 +292,14 @@ export default function ReportDashboard() {
       // Fetch all reports in parallel — tolerate individual failures
       const [
         admissionRes,
+        courseWiseRes,
         paymentRes,
         attendanceRes,
         studentPaymentsRes,
         lowAttendanceRes,
       ] = await Promise.allSettled([
         api.get("/reports/admissions/college-admin-summary"),
+        api.get("/reports/admissions/course-wise"),
         api.get("/reports/payments/summary"),
         api.get("/reports/attendance/summary"),
         api.get("/reports/payments/students"),
@@ -290,6 +308,15 @@ export default function ReportDashboard() {
 
       if (admissionRes.status === "fulfilled") setAdmissionData(admissionRes.value.data);
       else logger.error("Admission summary failed:", admissionRes.reason);
+
+      if (courseWiseRes.status === "fulfilled") {
+        setCourseWiseAdmissions(
+          Array.isArray(courseWiseRes.value.data) ? courseWiseRes.value.data : [],
+        );
+      } else {
+        logger.error("Course-wise admissions failed:", courseWiseRes.reason);
+        setCourseWiseAdmissions([]);
+      }
 
       if (paymentRes.status === "fulfilled") setPaymentData(paymentRes.value.data);
       else logger.error("Payment summary failed:", paymentRes.reason);
@@ -612,7 +639,7 @@ export default function ReportDashboard() {
             <FaUsers />
           </div>
           <div className="card-content">
-            <h3>{admissionData?.total || 0}</h3>
+            <h3>{totalApplications}</h3>
             <p>Total Applications</p>
           </div>
         </div>
@@ -722,9 +749,9 @@ export default function ReportDashboard() {
                 <FaUsers className="stat-icon total" />
                 <div>
                   <span className="stat-value">
-                    {admissionData?.total || 0}
+                    {totalApplications}
                   </span>
-                  <span className="stat-label">Total Students</span>
+                  <span className="stat-label">Total Applications</span>
                 </div>
               </div>
 
@@ -818,6 +845,53 @@ export default function ReportDashboard() {
                 </PieChart>
               </ResponsiveContainer>
             </div>
+
+            {courseWiseAdmissions.length > 0 && (
+              <div style={{ marginTop: "2rem", borderTop: "1px solid #e9ecef", paddingTop: "1.5rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", flexWrap: "wrap", gap: "0.5rem" }}>
+                  <h4 style={{ margin: 0, fontSize: "1rem", fontWeight: 600, color: "#0f3a4a" }}>
+                    Course-Wise Admissions
+                  </h4>
+                  <span style={{ fontSize: "0.85rem", color: "#475569", fontWeight: 500 }}>
+                    {courseWiseAdmissions.reduce((sum, item) => sum + (Number(item.totalStudents) || 0), 0)} Approved &amp; Enrolled
+                  </span>
+                </div>
+                <ResponsiveContainer
+                  width="100%"
+                  height={Math.max(220, Math.min(400, courseWiseAdmissions.length * 42))}
+                >
+                  <BarChart
+                    data={courseWiseAdmissions}
+                    layout="vertical"
+                    margin={{ top: 5, right: 24, left: 10, bottom: 5 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                    <XAxis type="number" allowDecimals={false} />
+                    <YAxis
+                      type="category"
+                      dataKey="courseName"
+                      width={160}
+                      tick={{ fontSize: 12 }}
+                      tickFormatter={(value) =>
+                        value && value.length > 22 ? `${value.slice(0, 21)}…` : value
+                      }
+                    />
+                    <Tooltip
+                      formatter={(value) => [
+                        Number(value).toLocaleString(),
+                        "Admitted & Enrolled Students",
+                      ]}
+                    />
+                    <Bar
+                      dataKey="totalStudents"
+                      fill={CONFIG.CHART_COLORS.ACCENT}
+                      radius={[0, 6, 6, 0]}
+                      maxBarSize={24}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </div>
         </div>
 

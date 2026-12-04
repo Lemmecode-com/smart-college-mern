@@ -49,7 +49,8 @@ exports.allDashboardReports = async (req, res) => {
  */
 exports.admissionSummary = async (req, res) => {
   try {
-    const { role, college_id } = req.user;
+    const role = req.user.role;
+    const college_id = req.college_id || req.user.college_id;
     const { month, year } = req.query;
 
     let data;
@@ -77,7 +78,8 @@ exports.admissionSummary = async (req, res) => {
  */
 exports.courseWiseAdmissions = async (req, res) => {
   try {
-    const { role, college_id } = req.user;
+    const role = req.user.role;
+    const college_id = req.college_id || req.user.college_id;
 
     if (role === "SUPER_ADMIN") {
       return res.json(await reportsService.courseWiseAdmissionsAll());
