@@ -1,4 +1,11 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
@@ -89,6 +96,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
     byCourse: {},
     byYear: {},
   });
+  const tableSectionRef = useRef(null);
 
   const selectedStudentList = useMemo(() => {
     return students.filter((s) => selectedStudents.has(s._id));
@@ -334,6 +342,15 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   useEffect(() => {
     fetchPendingStudents();
   }, []);
+
+  useLayoutEffect(() => {
+    if (loading) return;
+
+    const tableContainer = tableSectionRef.current?.querySelector(
+      ".standard-table-container",
+    );
+    if (tableContainer) tableContainer.scrollLeft = 0;
+  }, [loading, students]);
 
   /* ================= APPROVE HANDLER ================= */
   const handleApprove = (studentId) => {
@@ -710,134 +727,180 @@ const tableActions = {
       .map((part) => part[0]?.toUpperCase())
       .join("") || "?";
 
+  const isDashboardRole =
+    !admissionOfficerMode &&
+    (user.role === "PRINCIPAL" || user.role === "COLLEGE_ADMIN");
+  const pageClassName = `erp-container pending-approvals-page${isDashboardRole ? " pending-approvals-dashboard-page" : ""}`;
+  const breadcrumbItems = admissionOfficerMode
+    ? [
+        { label: "Dashboard", path: "/dashboard/admission" },
+        { label: "Admissions", path: "/admission/applications" },
+        { label: "Pending Applications" },
+      ]
+    : [
+        { label: "Dashboard", path: "/dashboard" },
+        { label: "Students" },
+        { label: "Pending Approvals" },
+      ];
+  const pageHeader = (
+    <>
+      <Breadcrumb items={breadcrumbItems} />
+      <PageHeader
+        icon={FaClock}
+        title="Pending Student Approvals"
+        subtitle="Review and approve or reject student admission applications"
+        actions={
+          <button
+            type="button"
+            onClick={fetchPendingStudents}
+            aria-label="Refresh list"
+            title="Refresh list"
+            style={{
+              minHeight: "48px",
+              padding: "0 20px",
+              border: "1px solid rgba(255, 255, 255, 0.35)",
+              borderRadius: "12px",
+              background: "rgba(255, 255, 255, 0.12)",
+              color: "#ffffff",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "9px",
+              fontSize: "15px",
+              fontWeight: 600,
+              cursor: "pointer",
+              transition: "all 0.2s ease",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = "translateY(-2px)";
+              e.currentTarget.style.boxShadow =
+                "0 4px 10px rgba(0, 0, 0, 0.15)";
+              e.currentTarget.style.background =
+                "rgba(255, 255, 255, 0.18)";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = "translateY(0)";
+              e.currentTarget.style.boxShadow = "none";
+              e.currentTarget.style.background =
+                "rgba(255, 255, 255, 0.12)";
+            }}
+          >
+            <FaSyncAlt size={15} />
+            <span>Refresh</span>
+          </button>
+        }
+      />
+    </>
+  );
+  const pageShellStyles = (
+    <style>{`
+      .pending-approvals-page,
+      .pending-approvals-page * {
+        box-sizing: border-box;
+      }
+
+      .pending-approvals-page {
+        padding: 1.5rem;
+        background: #f5f7fa;
+        min-height: 100vh;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .pending-approvals-page .pending-approvals-loading {
+        min-height: 70vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+    `}</style>
+  );
+
   /* ================= ERROR STATE ================= */
   if (error) {
     return (
-      <ApiError
-        title="Pending Approvals Loading Error"
-        message={error.message}
-        statusCode={error.statusCode}
-        errorCode={error.errorCode}
-        onRetry={fetchPendingStudents}
-        onGoBack={() => navigate(-1)}
-      />
+      <>
+        {pageShellStyles}
+        <div className={pageClassName} style={{ paddingTop: "0.5rem" }}>
+          {pageHeader}
+          <ApiError
+            title="Pending Approvals Loading Error"
+            message={error.message}
+            statusCode={error.statusCode}
+            errorCode={error.errorCode}
+            onRetry={fetchPendingStudents}
+            onGoBack={() => navigate(-1)}
+          />
+        </div>
+      </>
     );
   }
 
   /* ================= LOADING STATE ================= */
   if (loading) {
     return (
-      <div className="parent-portal-wrapper">
-        <div
-          className="parent-portal-container parent-loading-container"
-          style={{ minHeight: "70vh" }}
-        >
-          <Loading
-            size="md"
-            color="primary"
-            text="Loading pending approvals..."
-          />
+      <>
+        {pageShellStyles}
+        <div className={pageClassName} style={{ paddingTop: "0.5rem" }}>
+          {pageHeader}
+          <div className="pending-approvals-loading">
+            <Loading
+              size="md"
+              color="primary"
+              text="Loading pending approvals..."
+            />
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   return (
-    <div className="erp-container pending-approvals-page" style={{ paddingTop: "0.5rem" }}>
-      {/* BREADCRUMBS */}
-      <Breadcrumb
-        items={admissionOfficerMode
-          ? [
-              { label: "Dashboard", path: "/dashboard/admission" },
-              { label: "Admissions", path: "/admission/applications" },
-              { label: "Pending Applications" },
-            ]
-          : [
-              { label: "Dashboard", path: "/dashboard" },
-              { label: "Students",},
-              { label: "Pending Approvals" },
-            ]
-        }
-      />
-
-{/* HEADER */}
-<PageHeader
-  icon={FaClock}
-  title="Pending Student Approvals"
-  subtitle="Review and approve or reject student admission applications"
-  actions={
-    <button
-      type="button"
-      onClick={fetchPendingStudents}
-      aria-label="Refresh list"
-      title="Refresh list"
-      style={{
-                    minHeight: "48px",
-                    padding: "0 20px",
-                    border: "1px solid rgba(255, 255, 255, 0.35)",
-                    borderRadius: "12px",
-                    background: "rgba(255, 255, 255, 0.12)",
-                    color: "#ffffff",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "9px",
-                    fontSize: "15px",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    transition: "all 0.2s ease",       
-      }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.transform = "translateY(-2px)";
-        e.currentTarget.style.boxShadow =
-          "0 4px 10px rgba(0, 0, 0, 0.15)";
-        e.currentTarget.style.background =
-          "rgba(255, 255, 255, 0.18)";
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.transform = "translateY(0)";
-        e.currentTarget.style.boxShadow = "none";
-        e.currentTarget.style.background =
-          "rgba(255, 255, 255, 0.12)";
-      }}
-    >
-      <FaSyncAlt size={15} />
-      <span>Refresh</span>
-    </button>
-  }
-/>
+    <>
+      {pageShellStyles}
+      <div className={pageClassName} style={{ paddingTop: "0.5rem" }}>
+        {pageHeader}
 
       {/* STATS CARDS */}
       <div className="stats-grid">
         <div className="stat-card stat-card--accent">
-          <div className="stat-card-icon">
-            <FaClock />
+          <div className="stat-card-heading">
+            <div className="stat-card-icon stat-card-icon--amber">
+              <FaClock />
+            </div>
+            <div className="stat-card-label">Pending Approval</div>
           </div>
           <div className="stat-card-content">
-            <div className="stat-card-label">Pending Approval</div>
             <div className="stat-card-value">{stats.total}</div>
+            <div className="stat-card-description">Students awaiting review</div>
           </div>
         </div>
         <div className="stat-card">
-          <div className="stat-card-icon stat-card-icon--purple">
-            <FaBuilding />
+          <div className="stat-card-heading">
+            <div className="stat-card-icon stat-card-icon--cyan">
+              <FaBuilding />
+            </div>
+            <div className="stat-card-label">Departments</div>
           </div>
           <div className="stat-card-content">
-            <div className="stat-card-label">Departments</div>
             <div className="stat-card-value">
               {Object.keys(stats.byDepartment).length}
             </div>
+            <div className="stat-card-description">Registered departments</div>
           </div>
         </div>
         <div className="stat-card">
-          <div className="stat-card-icon stat-card-icon--pink">
-            <FaBookOpen />
+          <div className="stat-card-heading">
+            <div className="stat-card-icon stat-card-icon--green">
+              <FaBookOpen />
+            </div>
+            <div className="stat-card-label">Courses</div>
           </div>
           <div className="stat-card-content">
-            <div className="stat-card-label">Courses</div>
             <div className="stat-card-value">
               {Object.keys(stats.byCourse).length}
             </div>
+            <div className="stat-card-description">Available courses</div>
           </div>
         </div>
       </div>
@@ -922,38 +985,40 @@ const tableActions = {
 
 {/* ================= STANDARD STUDENT LIST ================= */}
 
-<StandardListView
-  className="pending-approvals-list"
-  title="Awaiting Your Review"
-  icon={FaClock}
-  count={filteredStudents.length}
-  columns={columns}
-  data={paginatedStudents}
-  selection={{
-  enabled: true,
-  selectedIds: selectedStudents,
-  getRowId: (student) => student._id,
-  onToggle: toggleStudent,
-  onToggleAll: toggleSelectAll,
-}}
-  loading={false}
-  emptyState={{
-    icon: search ? FaSearch : FaClipboardCheck,
-    title: search ? "No matching applications" : "You're all caught up!",
-    description: search ? (
-      "No pending applications match your current search."
-    ) : (
-      <>
-        There are currently no student applications waiting for your review.
-        <span className="pa-empty-badge">0 pending applications</span>
-        <span className="pa-empty-hint">
-          Refresh to check for newly submitted applications.
-        </span>
-      </>
-    ),
-  }}
-  actions={tableActions}
-/>
+<div ref={tableSectionRef}>
+  <StandardListView
+    className="pending-approvals-list"
+    title="Awaiting Your Review"
+    icon={FaClock}
+    count={filteredStudents.length}
+    columns={columns}
+    data={paginatedStudents}
+    selection={{
+      enabled: true,
+      selectedIds: selectedStudents,
+      getRowId: (student) => student._id,
+      onToggle: toggleStudent,
+      onToggleAll: toggleSelectAll,
+    }}
+    loading={false}
+    emptyState={{
+      icon: search ? FaSearch : FaClipboardCheck,
+      title: search ? "No matching applications" : "You're all caught up!",
+      description: search ? (
+        "No pending applications match your current search."
+      ) : (
+        <>
+          There are currently no student applications waiting for your review.
+          <span className="pa-empty-badge">0 pending applications</span>
+          <span className="pa-empty-hint">
+            Refresh to check for newly submitted applications.
+          </span>
+        </>
+      ),
+    }}
+    actions={tableActions}
+  />
+</div>
 
 {totalPages > 1 && (
   <div className="erp-pagination">
@@ -1388,21 +1453,6 @@ const tableActions = {
           --erp-bg: #f5f7fa;
         }
 
-        .pending-approvals-page,
-        .pending-approvals-page * {
-          box-sizing: border-box;
-        }
-
-        .pending-approvals-page {
-          padding: 1.5rem;
-          background: var(--erp-bg);
-          min-height: 100vh;
-          font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
-          -webkit-font-smoothing: antialiased;
-        }
-
-
-
         /* ---------- STATS ---------- */
         .stats-grid {
           display: grid;
@@ -1712,13 +1762,14 @@ const tableActions = {
           text-align: center;
         }
 
-        .student-info {
+        .pending-approvals-page .pending-approvals-list .student-info {
           display: flex;
+          flex-direction: row;
           align-items: center;
           gap: 0.75rem;
         }
 
-        .student-avatar {
+        .pending-approvals-page .pending-approvals-list .student-avatar {
           flex-shrink: 0;
           width: 38px;
           height: 38px;
@@ -1732,20 +1783,20 @@ const tableActions = {
           justify-content: center;
         }
 
-        .student-info-text {
+        .pending-approvals-page .pending-approvals-list .student-info-text {
           display: flex;
           flex-direction: column;
           gap: 2px;
           min-width: 0;
         }
 
-        .student-name-cell {
+        .pending-approvals-page .pending-approvals-list .student-name-cell {
           font-weight: 700;
           color: var(--erp-navy-deep);
           font-size: 0.92rem;
         }
 
-        .student-email {
+        .pending-approvals-page .pending-approvals-list .student-email {
           font-size: 12.5px;
           color: var(--erp-slate-500);
         }
@@ -2549,20 +2600,20 @@ const tableActions = {
     padding: 7px 0;
   }
 
-  .student-info {
+  .pending-approvals-page .pending-approvals-list .student-info {
     gap: 0.6rem;
   }
 
-  .student-avatar {
+  .pending-approvals-page .pending-approvals-list .student-avatar {
     width: 36px;
     height: 36px;
   }
 
-  .student-name-cell {
+  .pending-approvals-page .pending-approvals-list .student-name-cell {
     font-size: 0.86rem;
   }
 
-  .student-email {
+  .pending-approvals-page .pending-approvals-list .student-email {
     font-size: 11.5px;
     word-break: break-word;
   }
@@ -2665,19 +2716,19 @@ const tableActions = {
     margin: 0 4px;
   }
 
-  .pending-approvals-list .student-info {
+  .pending-approvals-page .pending-approvals-list .student-info {
     min-width: 0;
     align-items: flex-start;
   }
 
-  .pending-approvals-list .student-info-text,
-  .pending-approvals-list .student-name-cell,
-  .pending-approvals-list .student-email {
+  .pending-approvals-page .pending-approvals-list .student-info-text,
+  .pending-approvals-page .pending-approvals-list .student-name-cell,
+  .pending-approvals-page .pending-approvals-list .student-email {
     min-width: 0;
     overflow-wrap: anywhere;
   }
 
-  .pending-approvals-list .student-email {
+  .pending-approvals-page .pending-approvals-list .student-email {
     white-space: normal;
   }
 
@@ -2921,7 +2972,102 @@ const tableActions = {
     padding: 0.85rem;
   }
 }
+
+.pending-approvals-dashboard-page .stats-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.pending-approvals-dashboard-page .stat-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 120px;
+  padding: 16px;
+  background: #ffffff;
+  border: 1px solid #dce6ef;
+  border-radius: 12px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.pending-approvals-dashboard-page .stat-card--accent {
+  background: #ffffff;
+  border-color: #dce6ef;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.pending-approvals-dashboard-page .stat-card-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pending-approvals-dashboard-page .stat-card-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  font-size: 1rem;
+}
+
+.pending-approvals-dashboard-page .stat-card-icon--amber {
+  background: #fff4d6;
+  color: #b7791f;
+}
+
+.pending-approvals-dashboard-page .stat-card-icon--cyan {
+  background: #e0f7fa;
+  color: #00838f;
+}
+
+.pending-approvals-dashboard-page .stat-card-icon--green {
+  background: #e8f5e9;
+  color: #2e7d32;
+}
+
+.pending-approvals-dashboard-page .stat-card-content {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pending-approvals-dashboard-page .stat-card-label {
+  color: #334155;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pending-approvals-dashboard-page .stat-card-value {
+  font-size: 1.875rem;
+  line-height: 1.5;
+  margin-left: 0.55rem;
+}
+
+.pending-approvals-dashboard-page .stat-card-description {
+  color: #64748b;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.pending-approvals-dashboard-page .stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.07);
+}
+
+@media (max-width: 575px) {
+  .pending-approvals-dashboard-page .stats-grid {
+    grid-template-columns: 1fr;
+  }
+}
       `}</style>
     </div>
+    </>
   );
 }
