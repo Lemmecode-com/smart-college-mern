@@ -1,5 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import api from "../../../../api/axios";
 import Breadcrumb from "../../../../components/Breadcrumb";
 import PageHeader from "../../../../components/PageHeader";
 import {
@@ -28,16 +29,45 @@ const FeeSetting = () => {
   const [feeType, setFeeType] = useState("none");
   const [feeValue, setFeeValue] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [gatewayStatuses, setGatewayStatuses] = useState({
+    stripe: "not-configured",
+    razorpay: "not-configured",
+  });
+  const [gatewaysLoading, setGatewaysLoading] = useState(true);
 
   const gateways = [
     { key: "stripe", label: "Stripe", icon: "💳" },
     { key: "razorpay", label: "Razorpay", icon: "🔷" },
   ];
 
-  const GATEWAY_STATUS = {
-    stripe: "active",
-    razorpay: "active",
-  };
+  useEffect(() => {
+    let mounted = true;
+    const fetchGateways = async () => {
+      try {
+        const res = await api.get("/admin/payment/gateways");
+        const activeList = res?.data?.gateways || [];
+        const activeCodes = new Set(
+          activeList.filter((g) => g.enabled !== false).map((g) => g.code)
+        );
+        if (mounted) {
+          setGatewayStatuses({
+            stripe: activeCodes.has("stripe") ? "active" : "not-configured",
+            razorpay: activeCodes.has("razorpay") ? "active" : "not-configured",
+          });
+        }
+      } catch {
+        // Keep safe not-configured default if check fails
+      } finally {
+        if (mounted) setGatewaysLoading(false);
+      }
+    };
+    fetchGateways();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const GATEWAY_STATUS = gatewayStatuses;
 
   const handleGatewaySelect = (gatewayKey) => {
     if (gatewayKey === "stripe") {
@@ -275,7 +305,8 @@ const FeeSetting = () => {
           color: var(--fs-success);
         }
 
-        .gateway-tab-status.coming-soon {
+        .gateway-tab-status.coming-soon,
+        .gateway-tab-status.not-configured {
           background: rgba(237, 137, 54, 0.2);
           color: var(--fs-warning);
         }
@@ -340,7 +371,8 @@ const FeeSetting = () => {
           color: var(--fs-success);
         }
 
-        .status-banner.coming-soon {
+        .status-banner.coming-soon,
+        .status-banner.not-configured {
           background: linear-gradient(135deg, rgba(237, 137, 54, 0.1), rgba(246, 173, 85, 0.1));
           border: 1px solid rgba(237, 137, 54, 0.3);
           color: var(--fs-warning);
@@ -534,7 +566,8 @@ const FeeSetting = () => {
           color: var(--fs-success);
         }
 
-        .gateway-list-status.coming-soon {
+        .gateway-list-status.coming-soon,
+        .gateway-list-status.not-configured {
           background: rgba(237, 137, 54, 0.2);
           color: var(--fs-warning);
         }
@@ -1716,7 +1749,7 @@ const FeeSetting = () => {
               <li>Configure API credentials for the selected gateway</li>
               {/* <li>Set processing fees (percentage or fixed amount)</li> */}
               <li>
-                Only Stripe and Razorpay are currently active. Other gateways coming soon!
+                Only Stripe and Razorpay are supported. Configure credentials below before enabling online student payments.
               </li>
             </ul>
           </div>
@@ -1735,7 +1768,13 @@ const FeeSetting = () => {
               <span className="gateway-tab-icon">{g.icon}</span>
               <span>{g.label}</span>
               <span className={`gateway-tab-status ${GATEWAY_STATUS[g.key]}`}>
-                {GATEWAY_STATUS[g.key] === "active" ? "✓ Active" : "⏳ Soon"}
+                {gatewaysLoading
+                  ? "Checking..."
+                  : GATEWAY_STATUS[g.key] === "active"
+                    ? "✓ Active"
+                    : GATEWAY_STATUS[g.key] === "not-configured"
+                      ? "Not Configured"
+                      : "⏳ Soon"}
               </span>
             </button>
           ))}
@@ -1761,14 +1800,22 @@ const FeeSetting = () => {
                 </span>
                 <div className="status-banner-content">
                   <h6>
-                    {GATEWAY_STATUS[activeGateway] === "active"
-                      ? "Gateway Active & Ready"
-                      : "Coming Soon"}
+                    {gatewaysLoading
+                      ? "Checking Gateway Status..."
+                      : GATEWAY_STATUS[activeGateway] === "active"
+                        ? "Gateway Active & Ready"
+                        : GATEWAY_STATUS[activeGateway] === "not-configured"
+                          ? "Gateway Not Configured"
+                          : "Coming Soon"}
                   </h6>
                   <p>
-                    {GATEWAY_STATUS[activeGateway] === "active"
-                      ? `${activeGatewayData?.label} is configured and ready to accept payments`
-                      : `We're working on integrating ${activeGatewayData?.label}. Stay tuned!`}
+                    {gatewaysLoading
+                      ? `Loading ${activeGatewayData?.label} configuration...`
+                      : GATEWAY_STATUS[activeGateway] === "active"
+                        ? `${activeGatewayData?.label} is configured and ready to accept payments`
+                        : GATEWAY_STATUS[activeGateway] === "not-configured"
+                          ? `${activeGatewayData?.label} credentials are not configured yet. Open configuration below to enable online payments.`
+                          : `We're working on integrating ${activeGatewayData?.label}. Stay tuned!`}
                   </p>
                 </div>
               </div>
@@ -2040,7 +2087,13 @@ const FeeSetting = () => {
                   <span
                     className={`gateway-list-status ${GATEWAY_STATUS[g.key]}`}
                   >
-                    {GATEWAY_STATUS[g.key] === "active" ? "Active" : "Soon"}
+                    {gatewaysLoading
+                      ? "..."
+                      : GATEWAY_STATUS[g.key] === "active"
+                        ? "Active"
+                        : GATEWAY_STATUS[g.key] === "not-configured"
+                          ? "Setup Needed"
+                          : "Soon"}
                   </span>
                 </div>
               ))}

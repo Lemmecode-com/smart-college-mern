@@ -5,6 +5,7 @@ const Course = require("../models/course.model");
 const FeeStructure = require("../models/feeStructure.model");
 const User = require("../models/user.model");
 const CollegeEmailConfig = require("../models/collegeEmailConfig.model");
+const CollegePaymentConfig = require("../models/collegePaymentConfig.model");
 const ApiResponse = require("../utils/ApiResponse");
 const { getStorageProvider } = require("../services/storage");
 const DocumentService = require("../services/document.service");
@@ -214,21 +215,26 @@ exports.getSetupStatus = async (req, res, next) => {
   try {
     const collegeId = req.college_id;
 
-    const [deptCount, courseCount, feeCount, staffCount, emailConfig] = await Promise.all([
+    const [deptCount, courseCount, feeCount, staffCount, emailConfig, activeGateways] = await Promise.all([
       Department.countDocuments({ college_id: collegeId }),
       Course.countDocuments({ college_id: collegeId }),
       FeeStructure.countDocuments({ college_id: collegeId }),
       User.countDocuments({ college_id: collegeId, role: { $nin: ["SUPER_ADMIN", "STUDENT"] } }),
       CollegeEmailConfig.getActiveConfig(collegeId),
+      CollegePaymentConfig.find({ collegeId, isActive: true }).select("gatewayCode").lean(),
     ]);
 
     const college = await College.findById(collegeId).select("setupCompleted");
+    const activePaymentGateways = activeGateways.map((g) => g.gatewayCode);
+    const paymentGatewayConfigured = activePaymentGateways.length > 0;
 
     res.json({
       success: true,
       data: {
         setupCompleted: college.setupCompleted || false,
         emailConfigured: !!emailConfig,
+        paymentGatewayConfigured,
+        activePaymentGateways,
         departmentsCreated: deptCount,
         coursesCreated: courseCount,
         feeStructuresCreated: feeCount,
@@ -239,6 +245,7 @@ exports.getSetupStatus = async (req, res, next) => {
           courses: courseCount > 0,
           fees: feeCount > 0,
           staff: staffCount > 0,
+          paymentGateway: paymentGatewayConfigured,
         },
       },
     });

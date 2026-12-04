@@ -97,14 +97,150 @@ const resolveActiveStudentDocuments = async (student) => {
   }, {});
 };
 
+const cleanupUploadedStorageFiles = async (storageKeys = []) => {
+  if (!Array.isArray(storageKeys) || storageKeys.length === 0) return;
+
+  try {
+    const storageService = getStorageProvider().getAdapter();
+    await Promise.allSettled(
+      storageKeys.map((key) => storageService.deleteFile(key))
+    );
+  } catch (cleanupError) {
+    logger.logError("Failed to clean up uploaded registration files", {
+      controller: "student.controller",
+      action: "cleanupUploadedStorageFiles",
+      error: cleanupError.message,
+      storageKeysCount: storageKeys.length,
+    });
+  }
+};
+
+exports.ensureRegistrationOpen = async (req, res, next) => {
+  try {
+    const { collegeCode } = req.params;
+    const college = await collegeService.findCollegeByCode(collegeCode);
+
+    if (!college.setupCompleted) {
+      throw new AppError(
+        "College admissions are not open yet. Setup is still in progress.",
+        400,
+        "COLLEGE_SETUP_INCOMPLETE"
+      );
+    }
+
+    req.registrationCollege = college;
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.registerStudent = async (req, res, next) => {
+  const uploadedStorageKeys = [];
+
   try {
     const { collegeCode } = req.params;
 
-    // Extract category early from req.body for validation
-    const { category } = req.body;
+    const {
+      fullName,
+      email,
+      password,
+      mobileNumber,
+      gender,
+      dateOfBirth,
+      addressLine,
+      city,
+      state,
+      pincode,
+      department_id,
+      course_id,
+      admissionYear,
+      currentSemester,
+      previousQualification,
+      previousInstitute,
+      category,
+      nationality,
+      bloodGroup,
+      religion,
+      hasDisability,
+      disabilityType,
+      pwdDisability,
+      alternateMobile,
+      // Parent/Guardian Details
+      fatherName,
+      fatherMobile,
+      fatherEmail,
+      motherName,
+      motherMobile,
+      motherEmail,
+      // 10th (SSC) Academic Details
+      sscSchoolName,
+      sscBoard,
+      sscPassingYear,
+      sscPercentage,
+      sscRollNumber,
+      // 12th (HSC) Academic Details
+      hscSchoolName,
+      hscBoard,
+      hscStream: hscStreamRaw,
+      hscPassingYear,
+      hscPercentage,
+      hscRollNumber,
+    } = req.body;
 
-    // Get uploaded files
+    // Convert empty strings to undefined for enum fields to prevent validation errors
+    const hscStream = hscStreamRaw === '' ? undefined : hscStreamRaw;
+
+    // 1️⃣ Resolve college and enforce setup completion BEFORE persisting any files
+    const college = req.registrationCollege || (await collegeService.findCollegeByCode(collegeCode));
+
+    if (!college.setupCompleted) {
+      throw new AppError(
+        "College admissions are not open yet. Setup is still in progress.",
+        400,
+        "COLLEGE_SETUP_INCOMPLETE"
+      );
+    }
+
+    // 2️⃣ Validate Department & Course before touching storage
+    const department = await Department.findOne({
+      _id: department_id,
+      college_id: college._id,
+    });
+    if (!department) {
+      throw new AppError("Invalid department", 404, "DEPARTMENT_NOT_FOUND");
+    }
+    if (department.status === "INACTIVE" || department.isActive === false) {
+      throw new AppError("Department is inactive and not accepting registrations", 400, "DEPARTMENT_INACTIVE");
+    }
+
+    const course = await Course.findOne({
+      _id: course_id,
+      department_id,
+      college_id: college._id,
+    });
+    if (!course) {
+      throw new AppError("Invalid course", 404, "COURSE_NOT_FOUND");
+    }
+    if (course.status === "INACTIVE" || course.isActive === false) {
+      throw new AppError("Course is inactive and not accepting registrations", 400, "COURSE_INACTIVE");
+    }
+
+    // 3️⃣ Prevent duplicate email BEFORE touching storage
+    const existingUser = await User.findOne({ email });
+    const exists = await Student.findOne({
+      email,
+      college_id: college._id,
+    });
+    if (exists || existingUser) {
+      throw new AppError(
+        "Student already registered with this email",
+        409,
+        "DUPLICATE_EMAIL",
+      );
+    }
+
+    // Get uploaded files from memory
     const files = req.files || {};
 
     // Load document configuration for this college
@@ -112,9 +248,6 @@ exports.registerStudent = async (req, res, next) => {
       collegeCode,
       isActive: true,
     });
-    if (docConfig) {
-      // Document config loaded successfully
-    }
 
     // Map document type to field name (backward compatibility)
     const documentFieldMap = {
@@ -138,19 +271,14 @@ exports.registerStudent = async (req, res, next) => {
       affidavit: "affidavit",
     };
 
-    // Upload all files through Storage Service
-    const storageResults = await processUploadsWithStorage(files, "student");
-
-    // Build document paths object dynamically
-    const documentPaths = {};
-
+    // Validate uploaded file formats & mandatory documents BEFORE persisting to storage
     if (docConfig && docConfig.documents) {
-      // Validate uploaded files against Document Configuration (extension + MIME type)
-      const allFiles = [];
-      for (const [fieldName, fileList] of Object.entries(storageResults)) {
+      const allRawFiles = [];
+      for (const [fieldName, fileList] of Object.entries(files)) {
         const filesArray = Array.isArray(fileList) ? fileList : [fileList];
         for (const file of filesArray) {
-          allFiles.push({
+          if (!file?.buffer) continue;
+          allRawFiles.push({
             fieldname: fieldName,
             originalname: file.originalname,
             mimetype: file.mimetype,
@@ -158,9 +286,9 @@ exports.registerStudent = async (req, res, next) => {
         }
       }
 
-      if (allFiles.length > 0) {
+      if (allRawFiles.length > 0) {
         const validation = validateFilesAgainstConfig(
-          allFiles,
+          allRawFiles,
           docConfig.documents,
           documentFieldMap,
         );
@@ -175,15 +303,12 @@ exports.registerStudent = async (req, res, next) => {
         }
       }
 
-      // First pass: Check mandatory documents and validate
       for (const doc of docConfig.documents) {
-        // Map document type to backend field name
         const backendFieldName = documentFieldMap[doc.type] || doc.type;
-        const fieldFiles = storageResults[backendFieldName];
+        const fieldFiles = files[backendFieldName];
+        const fileList = Array.isArray(fieldFiles) ? fieldFiles : (fieldFiles ? [fieldFiles] : []);
 
-        // Check mandatory documents (only if enabled)
-        if (doc.enabled && doc.mandatory && !(fieldFiles && fieldFiles.length && fieldFiles[0]?.storagePath)) {
-          // Skip category certificate if category is GEN
+        if (doc.enabled && doc.mandatory && !(fileList.length > 0 && fileList[0]?.buffer)) {
           if (doc.type === "category_certificate" && category === "GEN") {
             continue;
           }
@@ -192,8 +317,24 @@ exports.registerStudent = async (req, res, next) => {
           });
         }
       }
+    }
 
-      // Second pass: Save ALL uploaded files (regardless of config)
+    // Upload all files through Storage Service only after all gates pass
+    const storageResults = await processUploadsWithStorage(files, "student");
+    for (const fileList of Object.values(storageResults || {})) {
+      const filesArray = Array.isArray(fileList) ? fileList : [fileList];
+      for (const item of filesArray) {
+        if (item?.storagePath) {
+          uploadedStorageKeys.push(item.storagePath);
+        }
+      }
+    }
+
+    // Build document paths object dynamically
+    const documentPaths = {};
+
+    if (docConfig && docConfig.documents) {
+      // Save ALL uploaded files (regardless of config)
       // This ensures every uploaded document is saved to database
       const reverseFieldMap = Object.entries(documentFieldMap).reduce(
         (acc, [key, value]) => {
@@ -204,14 +345,12 @@ exports.registerStudent = async (req, res, next) => {
       );
 
       for (const [fieldName, fieldFiles] of Object.entries(storageResults)) {
-        // Map backend field name to document type
         let docType = fieldName;
 
         if (reverseFieldMap[fieldName]) {
           docType = reverseFieldMap[fieldName];
         }
 
-        // Save the file if it exists
         if (fieldFiles && fieldFiles[0]?.storagePath) {
           documentPaths[docType] = fieldFiles[0].storagePath;
         }
@@ -246,109 +385,6 @@ exports.registerStudent = async (req, res, next) => {
           documentPaths[docType] = filePath;
         }
       }
-    }
-
-    const {
-      fullName,
-      email,
-      password,
-      mobileNumber,
-      gender,
-      dateOfBirth,
-      addressLine,
-      city,
-      state,
-      pincode,
-      department_id,
-      course_id,
-      admissionYear,
-      currentSemester,
-      previousQualification,
-       previousInstitute,
-       // category is extracted earlier for validation
-       nationality,
-       bloodGroup,
-       religion,
-       hasDisability,
-       disabilityType,
-       pwdDisability,
-       alternateMobile,
-       // Parent/Guardian Details
-       fatherName,
-       fatherMobile,
-       fatherEmail,
-       motherName,
-       motherMobile,
-       motherEmail,
-       // 10th (SSC) Academic Details
-      sscSchoolName,
-      sscBoard,
-      sscPassingYear,
-      sscPercentage,
-      sscRollNumber,
-      // 12th (HSC) Academic Details
-      hscSchoolName,
-      hscBoard,
-      hscStream: hscStreamRaw,
-      hscPassingYear,
-      hscPercentage,
-      hscRollNumber,
-    } = req.body;
-    
-    // Convert empty strings to undefined for enum fields to prevent validation errors
-    let hscStream = hscStreamRaw === '' ? undefined : hscStreamRaw;
-
-    // 1️⃣ Resolve college (using service)
-    const college = await collegeService.findCollegeByCode(collegeCode);
-
-    // Ensure college setup is completed before allowing public registration
-    if (!college.setupCompleted) {
-      throw new AppError(
-        "College admissions are not open yet. Setup is still in progress.",
-        400,
-        "COLLEGE_SETUP_INCOMPLETE"
-      );
-    }
-
-    // 2️⃣ Validate department & course (same as before)
-
-    // Validate Department
-    const department = await Department.findOne({
-      _id: department_id,
-      college_id: college._id,
-    });
-    if (!department) {
-      throw new AppError("Invalid department", 404, "DEPARTMENT_NOT_FOUND");
-    }
-    if (department.status === "INACTIVE" || department.isActive === false) {
-      throw new AppError("Department is inactive and not accepting registrations", 400, "DEPARTMENT_INACTIVE");
-    }
-
-    // Validate course
-    const course = await Course.findOne({
-      _id: course_id,
-      department_id,
-      college_id: college._id,
-    });
-    if (!course) {
-      throw new AppError("Invalid course", 404, "COURSE_NOT_FOUND");
-    }
-    if (course.status === "INACTIVE" || course.isActive === false) {
-      throw new AppError("Course is inactive and not accepting registrations", 400, "COURSE_INACTIVE");
-    }
-
-    // 3️⃣ Prevent duplicate
-    const existingUser = await User.findOne({ email });
-    const exists = await Student.findOne({
-      email,
-      college_id: college._id,
-    });
-    if (exists || existingUser) {
-      throw new AppError(
-        "Student already registered with this email",
-        409,
-        "DUPLICATE_EMAIL",
-      );
     }
 
     // ✅ 4️⃣ Create User FIRST (with password hashing)
@@ -523,6 +559,7 @@ exports.registerStudent = async (req, res, next) => {
       "Registration successful. Await college approval.",
     );
   } catch (error) {
+    await cleanupUploadedStorageFiles(uploadedStorageKeys);
     logger.logError("Student registration failed", {
       controller: "student.controller",
       action: "registerStudent",

@@ -18,6 +18,15 @@ router.get("/departments/:collegeCode", normalizeCollegeCode, async (req, res) =
       return res.status(404).json({ message: "College not found" });
     }
 
+    if (!college.setupCompleted) {
+      return res.json({
+        departments: [],
+        collegeName: college.name,
+        collegeCode: college.code,
+        setupCompleted: false,
+      });
+    }
+
     // Get departments for this college
     const departments = await Department.find({
       college_id: college._id,
@@ -48,6 +57,14 @@ router.get("/courses/:collegeCode/department/:departmentId", normalizeCollegeCod
     const college = await College.findOne({ code: collegeCode });
     if (!college) {
       return res.status(404).json({ message: "College not found" });
+    }
+
+    if (!college.setupCompleted) {
+      return res.status(403).json({
+        message: "College admissions are not open yet. Setup is still in progress.",
+        code: "COLLEGE_SETUP_INCOMPLETE",
+        setupCompleted: false,
+      });
     }
 
     // Verify department belongs to the college and is active

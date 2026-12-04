@@ -14,6 +14,7 @@ const {
 } = require("../middlewares/validators/student.validator");
 
 const {
+  ensureRegistrationOpen,
   registerStudent,
   getMyFullProfile,
   updateMyProfile,
@@ -54,6 +55,7 @@ router.post(
   "/register/:collegeCode",
   normalizeCollegeCode,
   validateCollegeCode,
+  ensureRegistrationOpen,
   uploadStudentDocuments,
   validateStudentRegistration,
   registerStudent,

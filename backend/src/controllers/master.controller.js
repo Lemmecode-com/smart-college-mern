@@ -13,6 +13,7 @@ const { buildFrontendUrl } = require("../utils/urlBuilder");
 const AppError = require("../utils/AppError");
 const FeeStructure = require("../models/feeStructure.model");
 const CollegeEmailConfig = require("../models/collegeEmailConfig.model");
+const CollegePaymentConfig = require("../models/collegePaymentConfig.model");
 const { sendEmailToCollegeAdmin } = require("../services/email.service");
 const securityAuditService = require("../services/securityAudit.service");
 const AuditService = require("../services/auditLog.service");
@@ -634,12 +635,16 @@ exports.markSetupComplete = async (req, res, next) => {
     }
 
     // Validate minimum onboarding prerequisites
-    const [deptCount, courseCount, feeCount, emailConfig] = await Promise.all([
+    const [deptCount, courseCount, feeCount, emailConfig, activeGateways] = await Promise.all([
       Department.countDocuments({ college_id: collegeId }),
       Course.countDocuments({ college_id: collegeId }),
       FeeStructure.countDocuments({ college_id: collegeId }),
       CollegeEmailConfig.getActiveConfig(collegeId),
+      CollegePaymentConfig.find({ collegeId, isActive: true }).select("gatewayCode").lean(),
     ]);
+
+    const activePaymentGateways = activeGateways.map((g) => g.gatewayCode);
+    const paymentGatewayConfigured = activePaymentGateways.length > 0;
 
     const missing = [];
     if (deptCount === 0) missing.push("at least one department");
@@ -655,11 +660,27 @@ exports.markSetupComplete = async (req, res, next) => {
       );
     }
 
+    if (req.body?.requirePaymentGateway === true && !paymentGatewayConfigured) {
+      throw new AppError(
+        "Cannot finish setup with online fee collection enabled. Please configure at least one payment gateway (Stripe or Razorpay).",
+        400,
+        "PAYMENT_GATEWAY_NOT_CONFIGURED"
+      );
+    }
+
     await College.findByIdAndUpdate(collegeId, { setupCompleted: true });
 
     res.json({
       success: true,
       message: "College setup marked as complete. All required steps verified.",
+      paymentGatewayConfigured,
+      activePaymentGateways,
+      ...(paymentGatewayConfigured
+        ? {}
+        : {
+            warning:
+              "No online payment gateway (Stripe or Razorpay) is active. Online fee payments will remain unavailable until configured in Fee & Payment Settings.",
+          }),
     });
   } catch (error) {
     next(error);

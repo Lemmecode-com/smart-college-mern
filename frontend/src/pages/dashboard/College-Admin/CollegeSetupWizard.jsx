@@ -20,6 +20,7 @@ import {
   FaRocket,
   FaInfoCircle,
   FaExclamationTriangle,
+  FaCreditCard,
 } from "react-icons/fa";
 
 const STEPS = [
@@ -170,7 +171,7 @@ export default function CollegeSetupWizard() {
   const markComplete = async () => {
     setLoading(true);
     try {
-      await api.post("/college/setup-complete", {});
+      const res = await api.post("/college/setup-complete", {});
       try {
         sessionStorage.removeItem("setupWizardSkipped");
       } catch {
@@ -179,6 +180,9 @@ export default function CollegeSetupWizard() {
       toast.success("College setup completed! Student admissions are now open.", {
         position: "top-right",
       });
+      if (res?.data?.warning) {
+        toast.info(res.data.warning, { position: "top-right", autoClose: 7000 });
+      }
       navigate("/dashboard");
     } catch (err) {
       const statusCode = err.response?.status;
@@ -450,6 +454,81 @@ export default function CollegeSetupWizard() {
                   </button>
                 )}
               </div>
+
+              {activeStep.id === "fees" && !statusLoading && (
+                setupStatus?.paymentGatewayConfigured === true ? (
+                  <div className="setup-step-actions" style={{ marginTop: "14px" }}>
+                    <span className="setup-step-complete-pill">
+                      <FaCreditCard aria-hidden="true" />
+                      <span>
+                        Online Payment Gateway Active
+                        {Array.isArray(setupStatus.activePaymentGateways) &&
+                        setupStatus.activePaymentGateways.length > 0
+                          ? ` (${setupStatus.activePaymentGateways.map((g) => g.toUpperCase()).join(", ")})`
+                          : ""}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      className="erp-btn erp-btn-secondary"
+                      onClick={() => goToStep("/system-settings/fees")}
+                    >
+                      <span>Manage Payment Gateways</span>
+                      <FaArrowRight className="erp-btn-icon" aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="setup-missing-alert" role="note">
+                    <FaCreditCard aria-hidden="true" />
+                    <div style={{ flex: 1 }}>
+                      <strong>
+                        {setupStatus?.paymentGatewayConfigured === false
+                          ? "No Online Payment Gateway Configured (Recommended):"
+                          : "Online Payment Gateways (Optional for Offline / Required for Online Fees):"}
+                      </strong>{" "}
+                      Configure Stripe or Razorpay in Fee &amp; Payment Settings to accept online student payments.
+                      <div style={{ marginTop: "10px" }}>
+                        <button
+                          type="button"
+                          className="erp-btn erp-btn-secondary"
+                          onClick={() => goToStep("/system-settings/fees")}
+                        >
+                          <FaCreditCard className="erp-btn-icon" aria-hidden="true" />
+                          <span>Configure Payment Gateway</span>
+                          <FaArrowRight className="erp-btn-icon" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )
+              )}
+
+              {!statusLoading &&
+                currentStep === STEPS.length - 1 &&
+                setupStatus?.paymentGatewayConfigured === false && (
+                  <div className="setup-missing-alert" role="note">
+                    <FaCreditCard aria-hidden="true" />
+                    <div>
+                      <strong>Online payments disabled:</strong> No active Stripe or Razorpay gateway is configured. You can finish setup for offline fee collection now or{" "}
+                      <button
+                        type="button"
+                        onClick={() => goToStep("/system-settings/fees")}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          padding: 0,
+                          color: "inherit",
+                          fontWeight: 700,
+                          textDecoration: "underline",
+                          cursor: "pointer",
+                        }}
+                      >
+                        configure a payment gateway
+                      </button>
+                      .
+                    </div>
+                  </div>
+                )}
 
               {!statusLoading &&
                 currentStep === STEPS.length - 1 &&

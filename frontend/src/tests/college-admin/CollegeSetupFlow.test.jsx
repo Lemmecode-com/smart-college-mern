@@ -347,4 +347,81 @@ describe("College Setup Flow", () => {
     expect(completeLink).toBeTruthy();
     expect(completeLink.textContent).toContain("Complete Setup");
   });
+
+  it("wizard surfaces payment gateway warning when unconfigured and navigates to fee settings (#607)", async () => {
+    api.get.mockResolvedValueOnce({
+      data: {
+        setupCompleted: false,
+        emailConfigured: true,
+        paymentGatewayConfigured: false,
+        activePaymentGateways: [],
+        steps: {
+          email: true,
+          departments: true,
+          courses: true,
+          fees: true,
+          staff: false,
+          paymentGateway: false,
+        },
+      },
+    });
+
+    await act(async () => {
+      root.render(
+        <AuthContext.Provider value={{ user: mockAdminUser }}>
+          <CollegeSetupWizard />
+        </AuthContext.Provider>
+      );
+    });
+
+    const stepItems = Array.from(container.querySelectorAll(".setup-step"));
+    await act(async () => {
+      stepItems[3].click();
+    });
+
+    expect(container.textContent).toContain("No Online Payment Gateway Configured");
+    const gwBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Configure Payment Gateway")
+    );
+    expect(gwBtn).toBeTruthy();
+
+    await act(async () => {
+      gwBtn.click();
+    });
+    expect(mockNavigate).toHaveBeenCalledWith("/system-settings/fees");
+  });
+
+  it("wizard displays active payment gateway badge when paymentGatewayConfigured is true (#607)", async () => {
+    api.get.mockResolvedValueOnce({
+      data: {
+        setupCompleted: false,
+        emailConfigured: true,
+        paymentGatewayConfigured: true,
+        activePaymentGateways: ["stripe"],
+        steps: {
+          email: true,
+          departments: true,
+          courses: true,
+          fees: true,
+          staff: false,
+          paymentGateway: true,
+        },
+      },
+    });
+
+    await act(async () => {
+      root.render(
+        <AuthContext.Provider value={{ user: mockAdminUser }}>
+          <CollegeSetupWizard />
+        </AuthContext.Provider>
+      );
+    });
+
+    const stepItems = Array.from(container.querySelectorAll(".setup-step"));
+    await act(async () => {
+      stepItems[3].click();
+    });
+
+    expect(container.textContent).toContain("Online Payment Gateway Active (STRIPE)");
+  });
 });
