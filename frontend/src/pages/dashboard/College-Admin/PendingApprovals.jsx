@@ -237,18 +237,27 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
         studentIds: targetIds,
       });
 
-      toast.success(`${data.approved.length} students approved`);
+      const approvedList = data.approved || [];
+      const failedList = data.failed || [];
+
+      if (approvedList.length > 0) {
+        toast.success(
+          `${approvedList.length} student${approvedList.length === 1 ? "" : "s"} approved`,
+        );
+      }
 
       // Show parent account creation info for bulk approvals
-      const studentsWithParents = data.approved.filter(student => student.parentAccounts?.created > 0);
+      const studentsWithParents = approvedList.filter(
+        (student) => student.parentAccounts?.created > 0,
+      );
       if (studentsWithParents.length > 0) {
         // Collect all parent accounts from bulk approval
         const allParentAccounts = [];
-        studentsWithParents.forEach(student => {
-          student.parentAccounts.parents.forEach(parent => {
+        studentsWithParents.forEach((student) => {
+          student.parentAccounts.parents.forEach((parent) => {
             allParentAccounts.push({
               ...parent,
-              studentName: student.fullName
+              studentName: student.fullName,
             });
           });
         });
@@ -257,7 +266,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
         setParentAccountDetails({
           created: allParentAccounts.length,
           parents: allParentAccounts,
-          isBulk: true
+          isBulk: true,
         });
         setShowParentDetailsModal(true);
 
@@ -271,10 +280,10 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
         );
       }
 
-      if (data.failed.length > 0) {
+      if (failedList.length > 0) {
         toast.warning(
-          `${data.failed.length} failed: ` +
-            data.failed
+          `${failedList.length} failed: ` +
+            failedList
               .map((f) => `${f.fullName || f.studentId} — ${f.reason}`)
               .join("; "),
           { autoClose: 12000 },

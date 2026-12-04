@@ -17,6 +17,119 @@ const securityAuditService = require("../services/securityAudit.service");
 const parentCreationService = require("../services/parentCreation.service");
 const DocumentService = require("../services/document.service");
 
+const getAdmissionAcademicYear = (student) =>
+  student.currentAcademicYear ||
+  (student.admissionYear
+    ? `${student.admissionYear}-${student.admissionYear + 1}`
+    : null);
+
+/**
+ * Find the matching fee structure for an admission student.
+ */
+const findMatchingFeeStructure = async (student) => {
+  const feeCategory = student.category === "OTHER" ? "GEN" : student.category;
+
+  const targetYears = [];
+  if (student.admissionYear) {
+    targetYears.push(`${student.admissionYear}-${student.admissionYear + 1}`);
+  }
+  if (
+    student.currentAcademicYear &&
+    !targetYears.includes(student.currentAcademicYear)
+  ) {
+    targetYears.push(student.currentAcademicYear);
+  }
+
+  for (const year of targetYears) {
+    const feeStructure = await FeeStructure.findOne({
+      college_id: student.college_id,
+      course_id: student.course_id,
+      category: feeCategory,
+      academicYear: year,
+    });
+    if (feeStructure) return feeStructure;
+  }
+
+  const fallbackNullYear = await FeeStructure.findOne({
+    college_id: student.college_id,
+    course_id: student.course_id,
+    category: feeCategory,
+    $or: [{ academicYear: null }, { academicYear: { $exists: false } }],
+  });
+  if (fallbackNullYear) return fallbackNullYear;
+
+  return FeeStructure.findOne({
+    college_id: student.college_id,
+    course_id: student.course_id,
+    category: feeCategory,
+  }).sort({ createdAt: -1 });
+};
+
+/**
+ * Reuse an existing course-scoped StudentFee or create one from FeeStructure (#565).
+ */
+const ensureStudentFeeForApproval = async (student, notFoundMessage) => {
+  const existingStudentFee = await StudentFee.findOne({
+    student_id: student._id,
+    college_id: student.college_id,
+    course_id: student.course_id,
+  });
+  if (existingStudentFee) {
+    return existingStudentFee;
+  }
+
+  const feeStructure = await findMatchingFeeStructure(student);
+  if (!feeStructure) {
+    throw new AppError(notFoundMessage, 404, "FEE_STRUCTURE_NOT_FOUND");
+  }
+
+  const installments = feeStructure.installments.map((inst) => ({
+    name: inst.name,
+    amount: inst.amount,
+    dueDate: inst.dueDate,
+    order: inst.order,
+    status: "PENDING",
+    baseAmount: inst.baseAmount !== undefined ? inst.baseAmount : inst.amount,
+    gstAmount: inst.gstAmount !== undefined ? inst.gstAmount : 0,
+    taxBreakdown: inst.taxBreakdown ? { ...inst.taxBreakdown } : null,
+  }));
+
+  return StudentFee.create({
+    student_id: student._id,
+    college_id: student.college_id,
+    course_id: student.course_id,
+    academicYear: getAdmissionAcademicYear(student),
+    feeStructure_id: feeStructure._id,
+    totalFee: feeStructure.totalFee,
+    baseFee:
+      feeStructure.baseFee !== undefined
+        ? feeStructure.baseFee
+        : feeStructure.totalFee,
+    totalTax: feeStructure.totalTax !== undefined ? feeStructure.totalTax : 0,
+    paidAmount: 0,
+    installments,
+  });
+};
+
+/**
+ * Generate a unique enrollment number across students.
+ */
+const generateUniqueEnrollmentNumber = async (student) => {
+  const collegeData = await College.findById(student.college_id).select("code");
+  const courseData = await Course.findById(student.course_id).select("code");
+
+  const basePrefix = `${collegeData.code}-${courseData.code}${student.admissionYear}-`;
+  let sequence = 1;
+  let enrollmentNumber = `${basePrefix}${String(sequence).padStart(4, "0")}`;
+
+  while (await Student.findOne({ enrollmentNumber })) {
+    sequence += 1;
+    enrollmentNumber = `${basePrefix}${String(sequence).padStart(4, "0")}`;
+  }
+
+  return enrollmentNumber;
+};
+
 exports.approveStudent = async (req, res, next) => {
   try {
     const { studentId } = req.params;
@@ -130,105 +243,14 @@ exports.approveStudent = async (req, res, next) => {
       );
     }
 
-    // 4️⃣ Prevent duplicate fee record (One fee per student per course - #565)
-    const admissionAcademicYear = student.currentAcademicYear || `${student.admissionYear}-${student.admissionYear + 1}`;
-    let studentFee = await StudentFee.findOne({
-      student_id: student._id,
-      college_id: student.college_id,
-      course_id: student.course_id,
-    });
+    // 4️⃣ Reuse existing course-scoped fee record or create from FeeStructure (#565)
+    const studentFee = await ensureStudentFeeForApproval(
+      student,
+      `No fee structure found for ${course.name} (${student.category} category). Please go to Fee Management → Create Fee Structure before approving this student.`,
+    );
 
-    if (!studentFee) {
-      // 5️⃣ Find fee structure (with OTHER category fallback to GEN)
-      let feeCategory = student.category;
-      if (feeCategory === "OTHER") {
-        feeCategory = "GEN";
-      }
-
-      // Target academic year preference: student's admission year first, then currentAcademicYear
-      const targetYears = [];
-      if (student.admissionYear) {
-        targetYears.push(`${student.admissionYear}-${student.admissionYear + 1}`);
-      }
-      if (student.currentAcademicYear && !targetYears.includes(student.currentAcademicYear)) {
-        targetYears.push(student.currentAcademicYear);
-      }
-
-      let feeStructure = null;
-      for (const year of targetYears) {
-        feeStructure = await FeeStructure.findOne({
-          college_id: student.college_id,
-          course_id: student.course_id,
-          category: feeCategory,
-          academicYear: year,
-        });
-        if (feeStructure) break;
-      }
-
-      if (!feeStructure) {
-        feeStructure = await FeeStructure.findOne({
-          college_id: student.college_id,
-          course_id: student.course_id,
-          category: feeCategory,
-          $or: [{ academicYear: null }, { academicYear: { $exists: false } }],
-        });
-      }
-
-      if (!feeStructure) {
-        feeStructure = await FeeStructure.findOne({
-          college_id: student.college_id,
-          course_id: student.course_id,
-          category: feeCategory,
-        }).sort({ createdAt: -1 });
-      }
-
-      if (!feeStructure) {
-        throw new AppError(
-          `No fee structure found for ${course.name} (${student.category} category). Please go to Fee Management → Create Fee Structure before approving this student.`,
-          404,
-          "FEE_STRUCTURE_NOT_FOUND",
-        );
-      }
-
-      const installments = feeStructure.installments.map((inst) => ({
-        name: inst.name,
-        amount: inst.amount,
-        dueDate: inst.dueDate,
-        order: inst.order,
-        status: "PENDING",
-        baseAmount: inst.baseAmount !== undefined ? inst.baseAmount : inst.amount,
-        gstAmount: inst.gstAmount !== undefined ? inst.gstAmount : 0,
-        taxBreakdown: inst.taxBreakdown ? { ...inst.taxBreakdown } : null,
-      }));
-
-      studentFee = await StudentFee.create({
-        student_id: student._id,
-        college_id: student.college_id,
-        course_id: student.course_id,
-        academicYear: admissionAcademicYear,
-        feeStructure_id: feeStructure._id,
-        totalFee: feeStructure.totalFee,
-        baseFee: feeStructure.baseFee !== undefined ? feeStructure.baseFee : feeStructure.totalFee,
-        totalTax: feeStructure.totalTax !== undefined ? feeStructure.totalTax : 0,
-        paidAmount: 0,
-        installments,
-      });
-    }
-
-// 6️⃣ Generate enrollment number (ensure uniqueness)
-    const collegeData = await College.findById(student.college_id).select("code");
-    const courseData = await Course.findById(student.course_id).select("code");
-    
-    const basePrefix = `${collegeData.code}-${courseData.code}${student.admissionYear}-`;
-    let sequence = 1;
-    let enrollmentNumber = `${basePrefix}${String(sequence).padStart(4, "0")}`;
-    
-    while (await Student.findOne({ enrollmentNumber })) {
-      sequence += 1;
-      enrollmentNumber = `${basePrefix}${String(sequence).padStart(4, "0")}`;
-    }
-    
-    student.enrollmentNumber = enrollmentNumber;
+    // 5️⃣ Generate unique enrollment number
+    student.enrollmentNumber = await generateUniqueEnrollmentNumber(student);
 
     // 7️⃣ Approve student (set to APPROVED status)
     student.status = "APPROVED";
@@ -345,9 +367,10 @@ exports.bulkApproveStudents = async (req, res, next) => {
     const results = { approved: [], failed: [] };
 
     for (const studentId of studentIds) {
+      let student = null;
       try {
         // ── 1. Find pending student ──
-        const student = await Student.findOne({
+        student = await Student.findOne({
           _id: studentId,
           college_id: req.college_id,
           status: "PENDING",
@@ -446,121 +469,16 @@ exports.bulkApproveStudents = async (req, res, next) => {
           continue;
         }
 
-        // ── 6. Prevent duplicate fee record ──
-        const existingFee = await StudentFee.findOne({
-          student_id: student._id,
-        });
-
-        if (existingFee) {
-          results.failed.push({
-            studentId,
-            fullName: student.fullName,
-            reason: "Fee record already exists",
-          });
-          continue;
-}
-
-        // ── 6. Find fee structure (with OTHER category fallback to GEN) ──
-        let feeCategory = student.category;
-        if (feeCategory === "OTHER") {
-          feeCategory = "GEN";
-        }
-
-        // Target academic year preference: student's admission year first, then currentAcademicYear
-        const targetYears = [];
-        if (student.admissionYear) {
-          targetYears.push(`${student.admissionYear}-${student.admissionYear + 1}`);
-        }
-        if (student.currentAcademicYear && !targetYears.includes(student.currentAcademicYear)) {
-          targetYears.push(student.currentAcademicYear);
-        }
-
-        let feeStructure = null;
-        for (const year of targetYears) {
-          feeStructure = await FeeStructure.findOne({
-            college_id: student.college_id,
-            course_id: student.course_id,
-            category: feeCategory,
-            academicYear: year,
-          });
-          if (feeStructure) break;
-        }
-
-        if (!feeStructure) {
-          feeStructure = await FeeStructure.findOne({
-            college_id: student.college_id,
-            course_id: student.course_id,
-            category: feeCategory,
-            $or: [{ academicYear: null }, { academicYear: { $exists: false } }],
-          });
-        }
-
-        if (!feeStructure) {
-          feeStructure = await FeeStructure.findOne({
-            college_id: student.college_id,
-            course_id: student.course_id,
-            category: feeCategory,
-          }).sort({ createdAt: -1 });
-        }
-
-        if (!feeStructure) {
-          results.failed.push({
-            studentId,
-            fullName: student.fullName,
-            reason: `No fee structure for ${course.name} (${student.category})`,
-          });
-          continue;
-        }
-
-        // ── 7. Generate enrollment number (FIX: Issue #6) ──
-        const collegeData = await College.findById(student.college_id).select(
-          "code",
-        );
-        const courseData = await Course.findById(student.course_id).select(
-          "code",
+        // ── 6. Reuse existing course-scoped fee record or create from FeeStructure (#565) ──
+        await ensureStudentFeeForApproval(
+          student,
+          `No fee structure for ${course.name} (${student.category})`,
         );
 
-        const existingCount = await Student.countDocuments({
-          course_id: student.course_id,
-          admissionYear: student.admissionYear,
-          status: { $in: ["APPROVED", "ALUMNI", "DEACTIVATED", "ENROLLED", "OFFER_MADE", "SEAT_CONFIRMED"] },
-        });
-        const sequence = String(existingCount + 1).padStart(4, "0");
-        student.enrollmentNumber = `${collegeData.code}-${courseData.code}${student.admissionYear}-${sequence}`;
+        // ── 7. Generate unique enrollment number (FIX: Issue #6) ──
+        student.enrollmentNumber = await generateUniqueEnrollmentNumber(student);
 
-        // ── 8. Create student fee (One fee per student per course - #565) ──
-        const existingEnrollmentFee = await StudentFee.findOne({
-          student_id: student._id,
-          college_id: student.college_id,
-          course_id: student.course_id,
-        });
-
-        if (!existingEnrollmentFee) {
-          const installments = feeStructure.installments.map((inst) => ({
-            name: inst.name,
-            amount: inst.amount,
-            dueDate: inst.dueDate,
-            status: "PENDING",
-            baseAmount: inst.baseAmount !== undefined ? inst.baseAmount : inst.amount,
-            gstAmount: inst.gstAmount !== undefined ? inst.gstAmount : 0,
-            taxBreakdown: inst.taxBreakdown ? { ...inst.taxBreakdown } : null,
-          }));
-
-          await StudentFee.create({
-            student_id: student._id,
-            college_id: student.college_id,
-            course_id: student.course_id,
-            academicYear: admissionAcademicYear,
-            feeStructure_id: feeStructure._id,
-            totalFee: feeStructure.totalFee,
-            baseFee: feeStructure.baseFee !== undefined ? feeStructure.baseFee : feeStructure.totalFee,
-            totalTax: feeStructure.totalTax !== undefined ? feeStructure.totalTax : 0,
-            paidAmount: 0,
-            installments,
-          });
-        }
-
-        // ── 9. Approve student ──
+        // ── 8. Approve student ──
         student.status = "APPROVED";
         student.approvedAt = new Date();
         await student.save();
@@ -596,7 +514,11 @@ exports.bulkApproveStudents = async (req, res, next) => {
           email: student.email,
         });
       } catch (err) {
-        results.failed.push({ studentId, reason: err.message || "Unknown" });
+        results.failed.push({
+          studentId,
+          ...(student?.fullName ? { fullName: student.fullName } : {}),
+          reason: err.message || "Unknown",
+        });
       }
     }
 
