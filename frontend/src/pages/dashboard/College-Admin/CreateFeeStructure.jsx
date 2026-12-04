@@ -862,16 +862,30 @@ export default function CreateFeeStructure() {
                       </div>
                     </div>
                     
-                    <div className="erp-col-2 d-flex align-items-end pb-3">
+                    <div className="erp-col-2 installment-delete-column">
                       {installments.length > 1 && (
-                        <button
-                          type="button"
-                          className="erp-btn erp-btn-danger erp-btn-icon-only"
-                          onClick={() => removeInstallment(index)}
-                          title="Remove installment"
-                        >
-                          <FaTrash className="shake" />
-                        </button>
+                        <div className="erp-form-group installment-delete-form-group">
+                          <div className="erp-label installment-delete-label" aria-hidden="true">
+                            <FaCalendarAlt className="erp-label-icon" />
+                            Due Date <span className="required">*</span>
+                          </div>
+                          <div className="installment-delete-control">
+                            <div
+                              className="erp-input installment-delete-control-sizer"
+                              aria-hidden="true"
+                            >
+                              &nbsp;
+                            </div>
+                            <button
+                              type="button"
+                              className="erp-btn erp-btn-danger erp-btn-icon-only"
+                              onClick={() => removeInstallment(index)}
+                              title="Remove installment"
+                            >
+                              <FaTrash className="shake" />
+                            </button>
+                          </div>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -1237,6 +1251,30 @@ export default function CreateFeeStructure() {
           background: #f0f5ff;
           border-color: #d4e1ff;
           transform: translateX(3px);
+        }
+
+        .installment-row .installment-delete-label,
+        .installment-row .installment-delete-control-sizer {
+          visibility: hidden;
+        }
+
+        .installment-row .installment-delete-control {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          align-items: center;
+        }
+
+        .installment-row .installment-delete-control > * {
+          grid-area: 1 / 1;
+        }
+
+        .installment-row .installment-delete-control-sizer {
+          width: 100%;
+          box-sizing: border-box;
+        }
+
+        .installment-row .installment-delete-control > .erp-btn-icon-only {
+          justify-self: start;
         }
         
         .add-installment-btn-container {

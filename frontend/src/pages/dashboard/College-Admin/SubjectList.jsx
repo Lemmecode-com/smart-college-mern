@@ -219,7 +219,7 @@ export default function SubjectList() {
 
     try {
 
-      const res = await api.get(`/courses/department/${deptId}?includeInactive=true`);
+      const res = await api.get(`/courses/department/${deptId}`);
 
       const coursesData = Array.isArray(res.data) ? res.data :
 
@@ -227,7 +227,8 @@ export default function SubjectList() {
 
                           Array.isArray(res.data.data) ? res.data.data : [];
 
-      setCourses(coursesData);
+      const activeCourses = coursesData.filter(isActiveOption);
+      setCourses(activeCourses);
 
 
 
@@ -247,7 +248,7 @@ export default function SubjectList() {
 
 
 
-      return coursesData;
+      return activeCourses;
 
     } catch (err) {
 
@@ -1101,7 +1102,7 @@ if (loading) {
                       </option>
                     )}
 
-                  {courses.map((course) => (
+                  {courses.filter(isActiveOption).map((course) => (
 
                     <option key={course._id} value={String(course._id)}>
 
