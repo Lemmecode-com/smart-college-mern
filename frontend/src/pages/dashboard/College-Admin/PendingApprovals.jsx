@@ -12,6 +12,7 @@ import { toast } from "react-toastify";
 import useRole from "../../../hooks/useRole";
 import ApiError from "../../../components/ApiError";
 import { logger } from "../../../utils/logger";
+import { extractDivisionsList } from "../../../utils/divisionParser";
 
 import {
   FaSearch,
@@ -437,8 +438,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
     setLoadingDivisions(true);
     try {
       const res = await api.get(`/students/${studentId}/valid-divisions`);
-      const divisions = Array.isArray(res.data) ? res.data : [];
-      setValidDivisions(divisions);
+      setValidDivisions(extractDivisionsList(res.data));
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to load valid divisions");
       setValidDivisions([]);

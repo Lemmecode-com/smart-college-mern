@@ -256,4 +256,54 @@ describe('Division Assignment — Authorization & Tenant Isolation', () => {
       .send({ division: 'A' })
       .expect(403);
   });
+
+  it('Excludes null/empty division timetables and preserves valid divisions in both /valid-divisions and /college-divisions (#592)', async () => {
+    const env = await setupCollegeEnvironment('DIV05');
+
+    // Create a timetable with null division (un-divided course schedule)
+    await Timetable.create({
+      college_id: env.college._id,
+      department_id: env.department._id,
+      course_id: env.course._id,
+      semester: 2,
+      academicYear: '2025-2026',
+      division: null,
+      name: 'DIV05 Sem 2 Undivided',
+      status: 'PUBLISHED',
+      createdBy: env.admin._id,
+    });
+
+    // And one with null division matching semester 1
+    await Timetable.create({
+      college_id: env.college._id,
+      department_id: env.department._id,
+      course_id: env.course._id,
+      semester: 1,
+      academicYear: '2025-2026',
+      division: null,
+      name: 'DIV05 Sem 1 Undivided',
+      status: 'PUBLISHED',
+      createdBy: env.admin._id,
+    });
+
+    const agent = request.agent(app);
+    await agent
+      .post('/api/auth/login')
+      .send({ email: env.admin.email, password: 'Test@123' })
+      .expect(200);
+
+    const validRes = await agent
+      .get(`/api/students/${env.student._id}/valid-divisions`)
+      .expect(200);
+
+    expect(validRes.body.data.divisions).toEqual(['A', 'B']);
+    expect(validRes.body.data.divisions).not.toContain(null);
+
+    const collegeRes = await agent
+      .get('/api/students/college-divisions')
+      .expect(200);
+
+    expect(collegeRes.body.data.divisions).toEqual(['A', 'B']);
+    expect(collegeRes.body.data.divisions).not.toContain(null);
+  });
 });

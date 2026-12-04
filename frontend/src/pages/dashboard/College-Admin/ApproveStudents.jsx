@@ -12,6 +12,7 @@ import { toast } from "react-toastify";
 import ConfirmModal from "../../../components/ConfirmModal";
 import ApiError from "../../../components/ApiError";
 import { logger } from "../../../utils/logger";
+import { extractDivisionsList } from "../../../utils/divisionParser";
 
 const STUDENT_STATUS = {
   PENDING: "PENDING",
@@ -338,6 +339,14 @@ const executeToggleActive = async () => {
   };
 
   /* ================= DIVISION ASSIGNMENT HANDLERS ================= */
+  const handleCloseDivisionModal = () => {
+    if (assigningDivision) return;
+    setShowDivisionModal(false);
+    setAssigningStudentId(null);
+    setSelectedDivision("");
+    setDivisionError(null);
+  };
+
   const handleOpenDivisionModal = async (studentId) => {
     setShowDivisionModal(true);
     setAssigningStudentId(studentId);
@@ -346,8 +355,7 @@ const executeToggleActive = async () => {
     setLoadingDivisions(true);
     try {
       const res = await api.get(`/students/${studentId}/valid-divisions`);
-      const divisions = Array.isArray(res.data) ? res.data : [];
-      setValidDivisions(divisions);
+      setValidDivisions(extractDivisionsList(res.data));
     } catch (err) {
       const message =
         err.response?.data?.message || "Failed to load valid divisions";
@@ -370,15 +378,20 @@ const executeToggleActive = async () => {
         autoClose: 3000,
       });
       setShowDivisionModal(false);
+      setAssigningStudentId(null);
+      setSelectedDivision("");
+      setDivisionError(null);
       principalMode ? fetchAllStudents() : fetchApprovedStudents();
     } catch (err) {
       const message =
         err.response?.data?.message || "Failed to assign division";
-      toast.error(message, { position: "top-right", autoClose: 5000 });
+      if (err.response?.data?.code === "INVALID_DIVISION") {
+        toast.error(message, { position: "top-right", autoClose: 6000 });
+      } else {
+        toast.error(message, { position: "top-right", autoClose: 5000 });
+      }
     } finally {
       setAssigningDivision(false);
-      setAssigningStudentId(null);
-      setSelectedDivision("");
     }
   };
 
@@ -411,7 +424,7 @@ const executeToggleActive = async () => {
 
     try {
       const res = await api.get("/students/college-divisions");
-      const divs = res.data?.data?.divisions || [];
+      const divs = extractDivisionsList(res.data);
       if (divs.length > 0) {
         setCollegeDivisions(divs);
       } else {
@@ -434,17 +447,18 @@ const executeToggleActive = async () => {
         division: bulkDivision,
       });
 
-      const updatedCount = data?.data?.updatedCount ?? selectedApprovedStudents.size;
-      const failedCount = data?.data?.failedCount ?? 0;
+      const payload = data?.data || data || {};
+      const updatedCount = payload.updatedCount ?? selectedApprovedStudents.size;
+      const failedCount = payload.failedCount ?? 0;
 
       if (updatedCount > 0) {
         toast.success(`Successfully assigned Division ${bulkDivision} to ${updatedCount} student(s)!`);
       }
 
-      if (failedCount > 0 && Array.isArray(data?.data?.failed)) {
+      if (failedCount > 0 && Array.isArray(payload.failed)) {
         toast.warning(
           `${failedCount} student(s) could not be assigned: ` +
-            data.data.failed.map((f) => `${f.fullName || f.studentId} (${f.reason})`).join("; "),
+            payload.failed.map((f) => `${f.fullName || f.studentId} (${f.reason})`).join("; "),
           { autoClose: 10000 }
         );
       }
@@ -2308,7 +2322,7 @@ const executeToggleActive = async () => {
 
       {/* ASSIGN DIVISION MODAL */}
       {showDivisionModal && (
-        <div className="modal-overlay" onClick={() => setShowDivisionModal(false)}>
+        <div className="modal-overlay" onClick={handleCloseDivisionModal}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header modal-header--info">
               <h3>
@@ -2317,7 +2331,7 @@ const executeToggleActive = async () => {
               </h3>
               <button
                 className="btn-close"
-                onClick={() => setShowDivisionModal(false)}
+                onClick={handleCloseDivisionModal}
                 aria-label="Close"
               >
                 ×
@@ -2347,13 +2361,15 @@ const executeToggleActive = async () => {
                   </select>
                 </div>
               ) : (
-                <p className="text-muted">No valid divisions available for this student.</p>
+                <p className="text-muted">
+                  No valid divisions available for this student&apos;s academic context. Ensure a non-archived timetable exists for the student&apos;s Department, Course, Semester, and Academic Year.
+                </p>
               )}
             </div>
             <div className="modal-footer">
               <button
                 className="btn btn-secondary"
-                onClick={() => setShowDivisionModal(false)}
+                onClick={handleCloseDivisionModal}
                 disabled={assigningDivision}
               >
                 Cancel

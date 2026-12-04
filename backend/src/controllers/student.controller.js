@@ -1142,25 +1142,30 @@ exports.getValidDivisionsForStudent = async (req, res, next) => {
 
     // Get distinct non-null, non-empty divisions from timetables
     // matching the student's exact academic context
-    const divisions = await Timetable.find({
+    const rawDivisions = await Timetable.find({
       college_id: student.college_id,
       department_id: student.department_id,
       course_id: student.course_id,
       semester: student.currentSemester,
       academicYear: student.currentAcademicYear,
-      division: { $ne: null, $ne: "" },
+      division: { $nin: [null, ""] },
       status: { $ne: "ARCHIVED" },
-    })
-      .distinct("division")
-      .sort();
+    }).distinct("division");
+
+    const divisionSet = new Set(
+      rawDivisions
+        .filter((d) => typeof d === "string" && d.trim().length > 0)
+        .map((d) => d.trim().toUpperCase()),
+    );
 
     // Include student's current division if set (even if no matching timetable exists)
     // so the admin can preserve an existing assignment
     const currentDivision = student.division?.toString().trim().toUpperCase() || null;
-    if (currentDivision && !divisions.includes(currentDivision)) {
-      divisions.push(currentDivision);
-      divisions.sort();
+    if (currentDivision) {
+      divisionSet.add(currentDivision);
     }
+
+    const divisions = Array.from(divisionSet).sort();
 
     ApiResponse.success(
       res,
@@ -1952,15 +1957,23 @@ exports.searchStudents = async (req, res) => {
  */
 exports.getCollegeDivisions = async (req, res, next) => {
   try {
-    const divisions = await Timetable.find({
+    const rawDivisions = await Timetable.find({
       college_id: req.college_id,
-      division: { $ne: null, $ne: "" },
+      division: { $nin: [null, ""] },
       status: { $ne: "ARCHIVED" },
     }).distinct("division");
 
+    const divisions = Array.from(
+      new Set(
+        rawDivisions
+          .filter((d) => typeof d === "string" && d.trim().length > 0)
+          .map((d) => d.trim().toUpperCase()),
+      ),
+    ).sort();
+
     ApiResponse.success(
       res,
-      { divisions: divisions.sort() },
+      { divisions },
       "College divisions fetched successfully"
     );
   } catch (error) {

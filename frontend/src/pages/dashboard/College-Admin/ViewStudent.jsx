@@ -11,6 +11,7 @@ import useRole from "../../../hooks/useRole";
 import ApiError from "../../../components/ApiError";
 import Loading from "../../../components/Loading";
 import { logger } from "../../../utils/logger";
+import { extractDivisionsList } from "../../../utils/divisionParser";
 import {
   FaUniversity,
   FaBook,
@@ -1108,8 +1109,7 @@ export default function ViewStudent() {
     setLoadingDivisions(true);
     try {
       const res = await api.get(`/students/${studentId}/valid-divisions`);
-      const divisions = Array.isArray(res.data) ? res.data : [];
-      setValidDivisions(divisions);
+      setValidDivisions(extractDivisionsList(res.data));
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to load valid divisions");
       setValidDivisions([]);
