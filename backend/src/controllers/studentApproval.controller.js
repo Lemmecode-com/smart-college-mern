@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Student = require("../models/student.model");
 const Course = require("../models/course.model");
 const College = require("../models/college.model");
@@ -15,6 +16,119 @@ const auditLogService = require("../services/auditLog.service");
 const securityAuditService = require("../services/securityAudit.service");
 const parentCreationService = require("../services/parentCreation.service");
 const DocumentService = require("../services/document.service");
+
+const getAdmissionAcademicYear = (student) =>
+  student.currentAcademicYear ||
+  (student.admissionYear
+    ? `${student.admissionYear}-${student.admissionYear + 1}`
+    : null);
+
+/**
+ * Find the matching fee structure for an admission student.
+ */
+const findMatchingFeeStructure = async (student) => {
+  const feeCategory = student.category === "OTHER" ? "GEN" : student.category;
+
+  const targetYears = [];
+  if (student.admissionYear) {
+    targetYears.push(`${student.admissionYear}-${student.admissionYear + 1}`);
+  }
+  if (
+    student.currentAcademicYear &&
+    !targetYears.includes(student.currentAcademicYear)
+  ) {
+    targetYears.push(student.currentAcademicYear);
+  }
+
+  for (const year of targetYears) {
+    const feeStructure = await FeeStructure.findOne({
+      college_id: student.college_id,
+      course_id: student.course_id,
+      category: feeCategory,
+      academicYear: year,
+    });
+    if (feeStructure) return feeStructure;
+  }
+
+  const fallbackNullYear = await FeeStructure.findOne({
+    college_id: student.college_id,
+    course_id: student.course_id,
+    category: feeCategory,
+    $or: [{ academicYear: null }, { academicYear: { $exists: false } }],
+  });
+  if (fallbackNullYear) return fallbackNullYear;
+
+  return FeeStructure.findOne({
+    college_id: student.college_id,
+    course_id: student.course_id,
+    category: feeCategory,
+  }).sort({ createdAt: -1 });
+};
+
+/**
+ * Reuse an existing course-scoped StudentFee or create one from FeeStructure (#565).
+ */
+const ensureStudentFeeForApproval = async (student, notFoundMessage) => {
+  const existingStudentFee = await StudentFee.findOne({
+    student_id: student._id,
+    college_id: student.college_id,
+    course_id: student.course_id,
+  });
+  if (existingStudentFee) {
+    return existingStudentFee;
+  }
+
+  const feeStructure = await findMatchingFeeStructure(student);
+  if (!feeStructure) {
+    throw new AppError(notFoundMessage, 404, "FEE_STRUCTURE_NOT_FOUND");
+  }
+
+  const installments = feeStructure.installments.map((inst) => ({
+    name: inst.name,
+    amount: inst.amount,
+    dueDate: inst.dueDate,
+    order: inst.order,
+    status: "PENDING",
+    baseAmount: inst.baseAmount !== undefined ? inst.baseAmount : inst.amount,
+    gstAmount: inst.gstAmount !== undefined ? inst.gstAmount : 0,
+    taxBreakdown: inst.taxBreakdown ? { ...inst.taxBreakdown } : null,
+  }));
+
+  return StudentFee.create({
+    student_id: student._id,
+    college_id: student.college_id,
+    course_id: student.course_id,
+    academicYear: getAdmissionAcademicYear(student),
+    feeStructure_id: feeStructure._id,
+    totalFee: feeStructure.totalFee,
+    baseFee:
+      feeStructure.baseFee !== undefined
+        ? feeStructure.baseFee
+        : feeStructure.totalFee,
+    totalTax: feeStructure.totalTax !== undefined ? feeStructure.totalTax : 0,
+    paidAmount: 0,
+    installments,
+  });
+};
+
+/**
+ * Generate a unique enrollment number across students.
+ */
+const generateUniqueEnrollmentNumber = async (student) => {
+  const collegeData = await College.findById(student.college_id).select("code");
+  const courseData = await Course.findById(student.course_id).select("code");
+
+  const basePrefix = `${collegeData.code}-${courseData.code}${student.admissionYear}-`;
+  let sequence = 1;
+  let enrollmentNumber = `${basePrefix}${String(sequence).padStart(4, "0")}`;
+
+  while (await Student.findOne({ enrollmentNumber })) {
+    sequence += 1;
+    enrollmentNumber = `${basePrefix}${String(sequence).padStart(4, "0")}`;
+  }
+
+  return enrollmentNumber;
+};
 
 exports.approveStudent = async (req, res, next) => {
   try {
@@ -129,63 +243,14 @@ exports.approveStudent = async (req, res, next) => {
       );
     }
 
-    // 4️⃣ Prevent duplicate fee record
-    let studentFee = await StudentFee.findOne({
-      student_id: student._id,
-    });
+    // 4️⃣ Reuse existing course-scoped fee record or create from FeeStructure (#565)
+    const studentFee = await ensureStudentFeeForApproval(
+      student,
+      `No fee structure found for ${course.name} (${student.category} category). Please go to Fee Management → Create Fee Structure before approving this student.`,
+    );
 
-    if (!studentFee) {
-      // 5️⃣ Find fee structure (with OTHER category fallback to GEN)
-      let feeCategory = student.category;
-      if (feeCategory === "OTHER") {
-        feeCategory = "GEN";
-      }
-
-      const feeStructure = await FeeStructure.findOne({
-        college_id: student.college_id,
-        course_id: student.course_id,
-        category: feeCategory,
-      });
-
-      if (!feeStructure) {
-        throw new AppError(
-          `No fee structure found for ${course.name} (${student.category} category). Please go to Fee Management → Create Fee Structure before approving this student.`,
-          404,
-          "FEE_STRUCTURE_NOT_FOUND",
-        );
-      }
-
-      const installments = feeStructure.installments.map((inst) => ({
-        name: inst.name,
-        amount: inst.amount,
-        dueDate: inst.dueDate,
-        status: "PENDING",
-      }));
-
-      studentFee = await StudentFee.create({
-        student_id: student._id,
-        college_id: student.college_id,
-        course_id: student.course_id,
-        totalFee: feeStructure.totalFee,
-        paidAmount: 0,
-        installments,
-      });
-    }
-
-// 6️⃣ Generate enrollment number (ensure uniqueness)
-    const collegeData = await College.findById(student.college_id).select("code");
-    const courseData = await Course.findById(student.course_id).select("code");
-    
-    const basePrefix = `${collegeData.code}-${courseData.code}${student.admissionYear}-`;
-    let sequence = 1;
-    let enrollmentNumber = `${basePrefix}${String(sequence).padStart(4, "0")}`;
-    
-    while (await Student.findOne({ enrollmentNumber })) {
-      sequence += 1;
-      enrollmentNumber = `${basePrefix}${String(sequence).padStart(4, "0")}`;
-    }
-    
-    student.enrollmentNumber = enrollmentNumber;
+    // 5️⃣ Generate unique enrollment number
+    student.enrollmentNumber = await generateUniqueEnrollmentNumber(student);
 
     // 7️⃣ Approve student (set to APPROVED status)
     student.status = "APPROVED";
@@ -302,9 +367,10 @@ exports.bulkApproveStudents = async (req, res, next) => {
     const results = { approved: [], failed: [] };
 
     for (const studentId of studentIds) {
+      let student = null;
       try {
         // ── 1. Find pending student ──
-        const student = await Student.findOne({
+        student = await Student.findOne({
           _id: studentId,
           college_id: req.college_id,
           status: "PENDING",
@@ -403,75 +469,16 @@ exports.bulkApproveStudents = async (req, res, next) => {
           continue;
         }
 
-        // ── 6. Prevent duplicate fee record ──
-        const existingFee = await StudentFee.findOne({
-          student_id: student._id,
-        });
-
-        if (existingFee) {
-          results.failed.push({
-            studentId,
-            fullName: student.fullName,
-            reason: "Fee record already exists",
-          });
-          continue;
-}
-
-        // ── 6. Find fee structure (with OTHER category fallback to GEN) ──
-        let feeCategory = student.category;
-        if (feeCategory === "OTHER") {
-          feeCategory = "GEN";
-        }
-
-        const feeStructure = await FeeStructure.findOne({
-          college_id: student.college_id,
-          course_id: student.course_id,
-          category: feeCategory,
-        });
-
-        if (!feeStructure) {
-          results.failed.push({
-            studentId,
-            fullName: student.fullName,
-            reason: `No fee structure for ${course.name} (${student.category})`,
-          });
-          continue;
-        }
-
-        // ── 7. Generate enrollment number (FIX: Issue #6) ──
-        const collegeData = await College.findById(student.college_id).select(
-          "code",
-        );
-        const courseData = await Course.findById(student.course_id).select(
-          "code",
+        // ── 6. Reuse existing course-scoped fee record or create from FeeStructure (#565) ──
+        await ensureStudentFeeForApproval(
+          student,
+          `No fee structure for ${course.name} (${student.category})`,
         );
 
-        const existingCount = await Student.countDocuments({
-          course_id: student.course_id,
-          admissionYear: student.admissionYear,
-          status: { $in: ["APPROVED", "ALUMNI", "DEACTIVATED", "ENROLLED", "OFFER_MADE", "SEAT_CONFIRMED"] },
-        });
-        const sequence = String(existingCount + 1).padStart(4, "0");
-        student.enrollmentNumber = `${collegeData.code}-${courseData.code}${student.admissionYear}-${sequence}`;
+        // ── 7. Generate unique enrollment number (FIX: Issue #6) ──
+        student.enrollmentNumber = await generateUniqueEnrollmentNumber(student);
 
-        // ── 8. Create student fee ──
-        const installments = feeStructure.installments.map((inst) => ({
-          name: inst.name,
-          amount: inst.amount,
-          dueDate: inst.dueDate,
-          status: "PENDING",
-        }));
-
-        await StudentFee.create({
-          student_id: student._id,
-          college_id: student.college_id,
-          course_id: student.course_id,
-          totalFee: feeStructure.totalFee,
-          paidAmount: 0,
-          installments,
-        });
-
-        // ── 9. Approve student ──
+        // ── 8. Approve student ──
         student.status = "APPROVED";
         student.approvedAt = new Date();
         await student.save();
@@ -507,7 +514,11 @@ exports.bulkApproveStudents = async (req, res, next) => {
           email: student.email,
         });
       } catch (err) {
-        results.failed.push({ studentId, reason: err.message || "Unknown" });
+        results.failed.push({
+          studentId,
+          ...(student?.fullName ? { fullName: student.fullName } : {}),
+          reason: err.message || "Unknown",
+        });
       }
     }
 
@@ -824,8 +835,186 @@ exports.confirmEnrollment = async (req, res, next) => {
       parentAccounts: parentCreationResult ? {
         created: parentCreationResult.count,
         parents: parentCreationResult.parents,
+        warning: parentCreationResult.warning || null,
         error: parentCreationResult.error,
       } : null,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * BULK CONFIRM ENROLLMENT
+ * Transitions multiple students from APPROVED/OFFER_MADE/SEAT_CONFIRMED → ENROLLED.
+ * Enforces division assignment per student.
+ * Creates parent user accounts and sends confirmation emails.
+ */
+exports.bulkConfirmEnrollment = async (req, res, next) => {
+  try {
+    const { studentIds } = req.body;
+
+    if (!Array.isArray(studentIds) || studentIds.length === 0) {
+      throw new AppError("Provide studentIds array in request body", 400, "INVALID_INPUT");
+    }
+
+    if (studentIds.length > 200) {
+      throw new AppError("Cannot process more than 200 students at a time", 400, "BATCH_LIMIT_EXCEEDED");
+    }
+
+    const validStudentIds = studentIds.filter((id) => mongoose.Types.ObjectId.isValid(id));
+    if (validStudentIds.length === 0) {
+      throw new AppError("No valid student IDs provided", 400, "INVALID_INPUT");
+    }
+
+    const students = await Student.find({
+      _id: { $in: validStudentIds },
+      college_id: req.college_id,
+      status: { $ne: "DELETED" },
+    });
+
+    if (students.length === 0) {
+      throw new AppError("No matching students found", 404, "STUDENT_NOT_FOUND");
+    }
+
+    const ENROLLABLE_STATUSES = ["APPROVED", "OFFER_MADE", "SEAT_CONFIRMED"];
+    const results = { enrolled: [], failed: [] };
+    const allParentAccounts = [];
+
+    for (const student of students) {
+      try {
+        if (student.status === "ENROLLED") {
+          results.failed.push({
+            studentId: student._id,
+            fullName: student.fullName,
+            reason: "Student is already enrolled",
+          });
+          continue;
+        }
+
+        if (!ENROLLABLE_STATUSES.includes(student.status)) {
+          results.failed.push({
+            studentId: student._id,
+            fullName: student.fullName,
+            reason: `Student status must be approved before enrollment. Current status: ${student.status}`,
+          });
+          continue;
+        }
+
+        // Division must be assigned before enrollment
+        if (!student.division || student.division.toString().trim() === "") {
+          results.failed.push({
+            studentId: student._id,
+            fullName: student.fullName,
+            reason: "Division not assigned. Please assign division first.",
+          });
+          continue;
+        }
+
+        // Transition to ENROLLED
+        const now = new Date();
+        student.status = "ENROLLED";
+        student.seatConfirmedAt = student.seatConfirmedAt || now;
+        student.enrollmentConfirmedAt = now;
+        student.enrollmentDate = now;
+        student.approvedBy = req.user.id;
+        student.approvedAt = now;
+        await student.save();
+
+        // Create parent users
+        let parentCreationResult = null;
+        try {
+          parentCreationResult = await parentCreationService.createParentUsers(student);
+          if (parentCreationResult.count > 0 && Array.isArray(parentCreationResult.parents)) {
+            parentCreationResult.parents.forEach((parent) => {
+              allParentAccounts.push({
+                ...parent,
+                studentName: student.fullName,
+              });
+            });
+          }
+        } catch (parentErr) {
+          console.error(`Parent creation failed for ${student.fullName}:`, parentErr.message);
+        }
+
+        // Audit log (non-blocking)
+        auditLogService
+          .logStudentEnrollment(student, req.user, req)
+          .catch((err) => console.error("Audit log failed:", err));
+
+        // Send enrollment confirmation email (non-blocking)
+        (async () => {
+          try {
+            const college = await College.findById(student.college_id).select("name email");
+            const crs = await Course.findById(student.course_id).select("name");
+            const loginUrl = buildFrontendUrl("/login");
+
+            await sendAdmissionApprovalEmail({
+              to: student.email,
+              studentName: student.fullName,
+              courseName: crs?.name || "N/A",
+              collegeName: college?.name || "Our College",
+              admissionYear: student.admissionYear,
+              enrollmentNumber: student.enrollmentNumber,
+              loginUrl,
+              email: student.email,
+              collegeId: student.college_id,
+            });
+          } catch (e) {
+            console.error(`❌ Enrollment email failed for ${student.email}:`, e.message);
+          }
+        })();
+
+        results.enrolled.push({
+          id: student._id,
+          fullName: student.fullName,
+          email: student.email,
+          division: student.division,
+          enrollmentNumber: student.enrollmentNumber,
+          enrollmentDate: student.enrollmentDate,
+        });
+      } catch (studentErr) {
+        results.failed.push({
+          studentId: student._id,
+          fullName: student.fullName,
+          reason: studentErr.message || "Failed to enroll student",
+        });
+      }
+    }
+
+    // Security audit log for the batch action
+    securityAuditService
+      .logEvent({
+        eventType: "ADMIN_ACTION",
+        category: "DATA_MODIFICATION",
+        severity: "HIGH",
+        userId: req.user.id,
+        userEmail: req.user.email,
+        userRole: req.user.role,
+        collegeId: req.college_id,
+        ipAddress: req.ip,
+        userAgent: req.get("user-agent"),
+        endpoint: "/api/students/bulk-confirm-enrollment",
+        method: "POST",
+        statusCode: 200,
+        metadata: {
+          action: "BULK_CONFIRM_ENROLLMENT",
+          totalRequested: validStudentIds.length,
+          enrolledCount: results.enrolled.length,
+          failedCount: results.failed.length,
+          parentAccountsCount: allParentAccounts.length,
+        },
+      })
+      .catch((err) => console.error("Security audit log failed:", err.message));
+
+    res.json({
+      message: `Successfully confirmed enrollment for ${results.enrolled.length} student(s)`,
+      enrolled: results.enrolled,
+      failed: results.failed,
+      parentAccounts: {
+        created: allParentAccounts.length,
+        parents: allParentAccounts,
+      },
     });
   } catch (error) {
     next(error);

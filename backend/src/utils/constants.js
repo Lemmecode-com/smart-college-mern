@@ -76,6 +76,7 @@ exports.CATEGORY = {
   OBC: "OBC",
   SC: "SC",
   ST: "ST",
+  EWS: "EWS",
   OTHER: "OTHER",
 };
 
@@ -181,6 +182,24 @@ exports.ROLE = {
   PARENT_GUARDIAN: "PARENT_GUARDIAN",
   PLATFORM_SUPPORT: "PLATFORM_SUPPORT",
 };
+
+/**
+ * SemesterResult lifecycle status.
+ *
+ * NOTE: This is independent of the Exam.status (DRAFT|PUBLISHED) which only governs
+ * exam *configuration* visibility. RESULT_STATUS governs the generated result
+ * document lifecycle: DRAFT -> LOCKED -> PUBLISHED.
+ */
+exports.RESULT_STATUS = {
+  DRAFT: "DRAFT",
+  LOCKED: "LOCKED",
+  PUBLISHED: "PUBLISHED",
+};
+
+/**
+ * Default pass mark percentage threshold (40%) when not customized at program/subject level.
+ */
+exports.PASS_MARK_PERCENT = 40;
 
 // ==================== HELPER FUNCTIONS ====================
 
