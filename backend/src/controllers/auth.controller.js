@@ -159,6 +159,138 @@ const resetLoginAttempts = async (Model, id) => {
   await Model.findByIdAndUpdate(id, { $unset: { loginAttempts: 1, lockedUntil: 1 } });
 };
 
+const ALLOWED_STUDENT_LOGIN_STATUSES = new Set([
+  "APPROVED",
+  "OFFER_MADE",
+  "SEAT_CONFIRMED",
+  "ENROLLED",
+  "ALUMNI",
+]);
+
+const findLinkedStudentForUser = async (user) => {
+  if (!user?._id) return null;
+
+  const byUserId = await Student.findOne({ user_id: user._id });
+  if (byUserId) return byUserId;
+
+  if (!user.email) return null;
+  const emailQuery = { email: user.email };
+  if (user.college_id) {
+    emailQuery.college_id = user.college_id;
+  }
+  return Student.findOne(emailQuery);
+};
+
+const assertStudentLoginAllowed = (student, email, req) => {
+  if (!student) return;
+
+  const logBlockedAttempt = (reason) => {
+    if (email && req) {
+      securityAuditService
+        .logLoginFailed(email, req, reason)
+        .catch((err) => console.error("Audit log failed:", err));
+    }
+  };
+
+  if (student.status === "PENDING" || student.status === "PENDING_PAYMENT") {
+    logBlockedAttempt("ACCOUNT_PENDING_APPROVAL");
+    throw new AppError(
+      "Your account is awaiting admin approval. Please check your email for approval confirmation.",
+      403,
+      "ACCOUNT_PENDING_APPROVAL",
+    );
+  }
+
+  if (student.status === "REJECTED") {
+    logBlockedAttempt("ACCOUNT_REJECTED");
+    throw new AppError(
+      `Your account has been rejected. Reason: ${student.rejectionReason || "Contact admin for details"}`,
+      403,
+      "ACCOUNT_REJECTED",
+    );
+  }
+
+  if (["DEACTIVATED", "DELETED", "INACTIVE"].includes(student.status)) {
+    logBlockedAttempt("ACCOUNT_DEACTIVATED");
+    throw new AppError(
+      "Your account has been deactivated. Please contact the administrator to reactivate your account.",
+      403,
+      "ACCOUNT_DEACTIVATED",
+    );
+  }
+
+  if (!ALLOWED_STUDENT_LOGIN_STATUSES.has(student.status)) {
+    logBlockedAttempt("ACCOUNT_NOT_APPROVED");
+    throw new AppError(
+      "Your account is not approved for login yet.",
+      403,
+      "ACCOUNT_NOT_APPROVED",
+    );
+  }
+};
+
+const authenticateUserRecord = async ({ user, password, email, req, res, linkedStudentOverride = null }) => {
+  if (isAccountLocked(user)) {
+    throwAccountLockedError(user);
+  }
+
+  const authPolicy = await getCollegeAuthSettings(user.college_id);
+
+  const isMatch = await bcrypt.compare(password, user.password);
+  if (!isMatch) {
+    const nextAttempts = await incrementLoginAttempts(
+      User,
+      user._id,
+      authPolicy.maxLoginAttempts
+    );
+    securityAuditService
+      .logLoginFailed(email, req, "INVALID_CREDENTIALS")
+      .catch((err) => console.error("Audit log failed:", err));
+    throwInvalidCredentialsError(nextAttempts, authPolicy.maxLoginAttempts);
+  }
+
+  await resetLoginAttempts(User, user._id);
+
+  // 🔒 Check if account is deactivated
+  if (user.isActive === false) {
+    throw new AppError(
+      "Your account has been deactivated. Please contact the administrator to reactivate your account.",
+      403,
+      "ACCOUNT_DEACTIVATED",
+    );
+  }
+
+  // 🔒 Enforce Student admission lifecycle status even when a User record exists
+  if (user.role === "STUDENT") {
+    const linkedStudent = linkedStudentOverride || await findLinkedStudentForUser(user);
+    if (linkedStudent) {
+      assertStudentLoginAllowed(linkedStudent, email, req);
+    }
+  }
+
+  // 🔒 Check if password has expired (skip for SUPER_ADMIN)
+  if (isPasswordExpired(user, authPolicy.passwordExpiryDays)) {
+    return sendPasswordExpiredResponse(res, user, authPolicy.passwordExpiryDays);
+  }
+
+  // 🔒 Force password change on first login (skip for students)
+  if (user.role !== "STUDENT" && user.mustChangePassword === true) {
+    // Don't issue tokens — require password change first
+    return res.status(403).json({
+      success: false,
+      code: "MUST_CHANGE_PASSWORD",
+      message: "You must change your temporary password on first login",
+      user: { id: user._id },
+    });
+  }
+
+  // 🔒 SECURITY AUDIT: Log successful login
+  securityAuditService
+    .logLoginSuccess(user, req)
+    .catch((err) => console.error("Audit log failed:", err));
+  return sendTokens(res, user._id, user.role, user.college_id, user.tokenVersion || 0, req);
+};
+
 /**
  * COMMON LOGIN
  * Now generates both access token (short-lived) and refresh token (long-lived)
@@ -167,64 +299,14 @@ exports.login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
 
-    // 1️⃣ SUPER / COLLEGE ADMIN — check isActive
-    let user = await User.findOne({ email });
+    // 1️⃣ SUPER / COLLEGE ADMIN / STAFF / LINKED STUDENT USER
+    const user = await User.findOne({ email });
     if (user) {
-      if (isAccountLocked(user)) {
-        throwAccountLockedError(user);
-      }
-
-      const authPolicy = await getCollegeAuthSettings(user.college_id);
-
-      const isMatch = await bcrypt.compare(password, user.password);
-      if (!isMatch) {
-        const nextAttempts = await incrementLoginAttempts(
-          User,
-          user._id,
-          authPolicy.maxLoginAttempts
-        );
-        securityAuditService
-          .logLoginFailed(email, req, "INVALID_CREDENTIALS")
-          .catch((err) => console.error("Audit log failed:", err));
-        throwInvalidCredentialsError(nextAttempts, authPolicy.maxLoginAttempts);
-      }
-
-      await resetLoginAttempts(User, user._id);
-
-      // 🔒 Check if account is deactivated
-      if (user.isActive === false) {
-        throw new AppError(
-          "Your account has been deactivated. Please contact the administrator to reactivate your account.",
-          403,
-          "ACCOUNT_DEACTIVATED",
-        );
-      }
-
-      // 🔒 Check if password has expired (skip for SUPER_ADMIN)
-      if (isPasswordExpired(user, authPolicy.passwordExpiryDays)) {
-        return sendPasswordExpiredResponse(res, user, authPolicy.passwordExpiryDays);
-      }
-
-      // 🔒 Force password change on first login (skip for students)
-      if (user.role !== "STUDENT" && user.mustChangePassword === true) {
-        // Don't issue tokens — require password change first
-        return res.status(403).json({
-          success: false,
-          code: "MUST_CHANGE_PASSWORD",
-          message: "You must change your temporary password on first login",
-          user: { id: user._id },
-        });
-      }
-
-      // 🔒 SECURITY AUDIT: Log successful login
-      securityAuditService
-        .logLoginSuccess(user, req)
-        .catch((err) => console.error("Audit log failed:", err));
-      return sendTokens(res, user._id, user.role, user.college_id, user.tokenVersion || 0, req);
+      return await authenticateUserRecord({ user, password, email, req, res });
     }
 
     // 2️⃣ TEACHER
-    let teacher = await Teacher.findOne({ email, status: "ACTIVE" });
+    const teacher = await Teacher.findOne({ email, status: "ACTIVE" });
     if (teacher) {
       if (isAccountLocked(teacher)) {
         throwAccountLockedError(teacher);
@@ -268,122 +350,24 @@ exports.login = async (req, res, next) => {
       return sendTokens(res, teacher._id, "TEACHER", teacher.college_id, 0, req);
     }
 
-    // 3️⃣ STUDENT - Check status first
-    let student = await Student.findOne({ email });
-
-    // 🔒 NEW: Check if account is pending or rejected
-    if (student && student.status === "PENDING") {
-      throw new AppError(
-        "Your account is awaiting admin approval. Please check your email for approval confirmation.",
-        403,
-        "ACCOUNT_PENDING_APPROVAL",
-      );
-    }
-
-    if (student && student.status === "REJECTED") {
-      throw new AppError(
-        `Your account has been rejected. Reason: ${student.rejectionReason || "Contact admin for details"}`,
-        403,
-        "ACCOUNT_REJECTED",
-      );
-    }
-
-    // 🔒 NEW: Check if account is deactivated
-    if (student && student.status === "DEACTIVATED") {
-      throw new AppError(
-        "Your account has been deactivated. Please contact the administrator to reactivate your account.",
-        403,
-        "ACCOUNT_DEACTIVATED",
-      );
-    }
-
-    if (student && (student.status === "OFFER_MADE" || student.status === "ENROLLED")) {
-      const user = await User.findOne({ email, role: "STUDENT" });
-
-      if (user) {
-        if (isAccountLocked(user)) {
-          throwAccountLockedError(user);
-        }
-
-        const authPolicy = await getCollegeAuthSettings(student.college_id);
-
-        const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) {
-          const nextAttempts = await incrementLoginAttempts(
-            User,
-            user._id,
-            authPolicy.maxLoginAttempts
-          );
-          securityAuditService
-            .logLoginFailed(email, req, "INVALID_CREDENTIALS")
-            .catch((err) => console.error("Audit log failed:", err));
-          throwInvalidCredentialsError(nextAttempts, authPolicy.maxLoginAttempts);
-        }
-
-        await resetLoginAttempts(User, user._id);
-        if (isPasswordExpired(user, authPolicy.passwordExpiryDays)) {
-          return sendPasswordExpiredResponse(res, user, authPolicy.passwordExpiryDays);
-        }
-        securityAuditService
-          .logLoginSuccess(student, req)
-          .catch((err) => console.error("Audit log failed:", err));
-        return sendTokens(
-          res,
-          student.user_id,
-          "STUDENT",
-          student.college_id,
-          user.tokenVersion || 0,
-          req,
-        );
-      }
-    }
-
-    // APPROVED students can login
-    student = await Student.findOne({ email, status: "APPROVED" });
+    // 3️⃣ STUDENT fallback (when Student record exists without matching User email)
+    const student = await Student.findOne({ email });
     if (student) {
-      const user = await User.findOne({ email, role: "STUDENT" });
-
-      if (user) {
-        if (isAccountLocked(user)) {
-          throwAccountLockedError(user);
+      if (student.user_id) {
+        const linkedUser = await User.findById(student.user_id);
+        if (linkedUser) {
+          return await authenticateUserRecord({
+            user: linkedUser,
+            password,
+            email,
+            req,
+            res,
+            linkedStudentOverride: student,
+          });
         }
-
-        const authPolicy = await getCollegeAuthSettings(student.college_id);
-
-        const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) {
-          const nextAttempts = await incrementLoginAttempts(
-            User,
-            user._id,
-            authPolicy.maxLoginAttempts
-          );
-          securityAuditService
-            .logLoginFailed(email, req, "INVALID_CREDENTIALS")
-            .catch((err) => console.error("Audit log failed:", err));
-          throwInvalidCredentialsError(nextAttempts, authPolicy.maxLoginAttempts);
-        }
-
-        await resetLoginAttempts(User, user._id);
-        if (isPasswordExpired(user, authPolicy.passwordExpiryDays)) {
-          return sendPasswordExpiredResponse(res, user, authPolicy.passwordExpiryDays);
-        }
-        securityAuditService
-          .logLoginSuccess(student, req)
-          .catch((err) => console.error("Audit log failed:", err));
-        return sendTokens(
-          res,
-          student.user_id,
-          "STUDENT",
-          student.college_id,
-          user.tokenVersion || 0,
-          req,
-        );
-      } else {
-        securityAuditService
-          .logLoginFailed(email, req, "INVALID_CREDENTIALS")
-          .catch((err) => console.error("Audit log failed:", err));
-        throw new AppError("Invalid credentials", 401, "INVALID_CREDENTIALS");
       }
+
+      assertStudentLoginAllowed(student, email, req);
     }
 
     throw new AppError("User not found or not approved", 404, "USER_NOT_FOUND");
@@ -557,6 +541,25 @@ exports.refreshToken = async (req, res, next) => {
       });
     }
 
+    const tokenUser = await User.findById(tokenRecord.user_id)
+      .select("role college_id isActive tokenVersion email")
+      .lean();
+
+    if (tokenUser && tokenUser.isActive === false) {
+      throw new AppError(
+        "Your account has been deactivated. Please contact the administrator to reactivate your account.",
+        401,
+        "ACCOUNT_DEACTIVATED",
+      );
+    }
+
+    if (tokenUser && tokenUser.role === "STUDENT") {
+      const linkedStudent = await findLinkedStudentForUser(tokenUser);
+      if (linkedStudent) {
+        assertStudentLoginAllowed(linkedStudent);
+      }
+    }
+
     logger.logInfo("Token refreshed", {
       sessionId,
       userId: tokenRecord.user_id,
@@ -565,8 +568,9 @@ exports.refreshToken = async (req, res, next) => {
     const newAccessToken = jwt.sign(
       {
         id: tokenRecord.user_id,
-        role: req.user?.role || (await User.findById(tokenRecord.user_id).select("role").lean())?.role,
-        college_id: req.user?.college_id || (await User.findById(tokenRecord.user_id).select("college_id").lean())?.college_id,
+        role: req.user?.role || tokenUser?.role,
+        college_id: req.user?.college_id || tokenUser?.college_id,
+        tokenVersion: tokenUser?.tokenVersion || 0,
         sessionId,
       },
       process.env.JWT_SECRET,
