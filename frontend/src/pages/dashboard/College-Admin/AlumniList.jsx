@@ -439,8 +439,9 @@ export default function AlumniList({ admissionOfficerMode = false }) {
     return <Navigate to="/dashboard" />;
   }
   const isPremiumAlumniPortal =
-    !admissionOfficerMode &&
-    (user.role === "PRINCIPAL" || user.role === "COLLEGE_ADMIN");
+    user.role === "PRINCIPAL" ||
+    user.role === "COLLEGE_ADMIN" ||
+    admissionOfficerMode;
 
   const fetchAlumni = async () => {
     try {
@@ -875,7 +876,7 @@ if (loading) {
           description="Years represented"
         />
         <StatCard
-          icon={isPremiumAlumniPortal ? <FaBuilding /> : <FaAward />}
+          icon={admissionOfficerMode ? <FaAward /> : <FaBuilding />}
           label="Departments"
           value={getUniqueDepartments().length}
           accent={true}
@@ -884,7 +885,7 @@ if (loading) {
           description="With alumni"
         />
         <StatCard
-          icon={isPremiumAlumniPortal ? <FaAward /> : <FaCertificate />}
+          icon={admissionOfficerMode ? <FaCertificate /> : <FaAward />}
           label="Certificates Ready"
           value={alumni.length}
           accent={true}

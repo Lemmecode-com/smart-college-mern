@@ -3536,19 +3536,19 @@ if (error && !loading && students.length === 0) {
 
         .stats-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+          grid-template-columns: repeat(4, 1fr);
           gap: 20px;
           margin-bottom: 24px;
         }
 
         .stat-card {
           background: white;
-          padding: 24px;
-          border-radius: 16px;
+          padding: 18px 20px;
+          border-radius: 14px;
           box-shadow: 0 4px 16px rgba(15, 58, 74, 0.08);
           display: flex;
           align-items: center;
-          gap: 20px;
+          gap: 16px;
           transition: all 0.3s ease;
           border: 1px solid #e2e8f0;
         }
@@ -3560,23 +3560,55 @@ if (error && !loading && students.length === 0) {
         }
 
         .stat-icon {
-          width: 60px;
-          height: 60px;
+          width: 54px;
+          height: 54px;
           border-radius: 14px;
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: 28px;
+          font-size: 22px;
           flex-shrink: 0;
           transition: all 0.3s ease;
-          background: linear-gradient(135deg, rgba(61, 181, 230, 0.15) 0%, rgba(61, 181, 230, 0.08) 100%);
-          color: #3db5e6;
+        }
+
+        .stat-card:nth-child(1) .stat-icon {
+          background: #e0f7fa;
+          color: #00897b;
+        }
+
+        .stat-card:nth-child(2) .stat-icon {
+          background: #e8f5e9;
+          color: #2e7d32;
+        }
+
+        .stat-card:nth-child(3) .stat-icon {
+          background: #fff8e1;
+          color: #f9a825;
+        }
+
+        .stat-card:nth-child(4) .stat-icon {
+          background: #f3e5f5;
+          color: #7b1fa2;
         }
 
         .stat-card:hover .stat-icon {
-          transform: scale(1.1) rotate(5deg);
-          background: linear-gradient(135deg, #3db5e6 0%, #0f3a4a 100%);
-          color: white;
+          transform: scale(1.05);
+        }
+
+        .stat-card:nth-child(1):hover .stat-icon {
+          background: #b2ebf2;
+        }
+
+        .stat-card:nth-child(2):hover .stat-icon {
+          background: #c8e6c9;
+        }
+
+        .stat-card:nth-child(3):hover .stat-icon {
+          background: #ffecb3;
+        }
+
+        .stat-card:nth-child(4):hover .stat-icon {
+          background: #e1bee7;
         }
 
         .stat-label {
@@ -4649,7 +4681,7 @@ if (error && !loading && students.length === 0) {
           }
 
           .stats-grid {
-            grid-template-columns: 1fr;
+            grid-template-columns: repeat(2, 1fr);
           }
 
           .stat-card {

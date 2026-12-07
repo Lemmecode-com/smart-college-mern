@@ -294,12 +294,13 @@ const tableActions = {
       {/* STATS */}
       <div className="stats-grid animate-fade-in">
         <div className="stat-card">
-          <div className="stat-card-icon" style={{ background: "linear-gradient(135deg, #6b7280 0%, #4b5563 100%)" }}>
-            <FaUserTimes />
+          <div className="stat-card-icon" style={{ background: "#e5e7eb" }}>
+            <FaUserTimes style={{ color: "#6b7280" }} />
           </div>
           <div className="stat-card-content">
-            <div className="stat-card-label">Deactivated</div>
+            <div className="stat-card-label">Deactivated Students</div>
             <div className="stat-card-value">{students.length}</div>
+            <div className="stat-card-subtitle">Students currently deactivated</div>
           </div>
         </div>
       </div>
@@ -452,11 +453,12 @@ const tableActions = {
       {/* STYLES */}
       <style>{`
         .erp-container { padding: 1.5rem; background: #f5f7fa; min-height: 100vh; }
-        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1.5rem; margin-bottom: 1.5rem; }
+        .stats-grid { max-width: 7100px; width: 100%; display: grid; grid-template-columns: 1fr; gap: 0; margin-bottom: 1.5rem; }
         .stat-card { background: white; padding: 1.5rem; border-radius: 16px; box-shadow: 0 4px 16px rgba(0,0,0,0.08); display: flex; align-items: center; gap: 1.25rem; }
         .stat-card-icon { width: 52px; height: 52px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: white; font-size: 1.5rem; }
         .stat-card-label { font-size: 0.95rem; color: #666; font-weight: 600; }
         .stat-card-value { font-size: 2rem; font-weight: 800; color: #1a4b6d; }
+        .stat-card-subtitle { font-size: 0.85rem; color: #6b7280; margin-top: 0.25rem; }
         .erp-card { background: white; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); margin-bottom: 1.5rem; }
         .erp-card-header { padding: 1.5rem 1.75rem; background: #f8f9fa; border-bottom: 1px solid #e9ecef; display: flex; justify-content: space-between; align-items: center; }
         .erp-card-header h3 { margin: 0; font-size: 1.35rem; font-weight: 700; color: #1a4b6d; display: flex; align-items: center; gap: 0.75rem; }
