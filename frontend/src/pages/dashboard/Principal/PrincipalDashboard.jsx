@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
+import Loading from "../../../components/Loading";
 import { Container, Row, Col, Card, Badge } from "react-bootstrap";
 import { toast } from "react-toastify";
 import { motion, AnimatePresence } from "framer-motion";
@@ -121,10 +122,10 @@ const CHART_COLORS = ['#28a745', '#ffc107', '#dc3545', '#17a2b8', '#6f42c1'];
 
 const fadeInVariants = {
   hidden: { opacity: 0, y: 20 },
-  visible: () => ({
+  visible: (i) => ({
     opacity: 1,
     y: 0,
-    transition: { duration: 0.3, ease: "easeOut" }
+    transition: { delay: i * 0.08, duration: 0.6, ease: "easeOut" }
   })
 };
 
@@ -174,7 +175,7 @@ const formatRegistrationDate = (dateValue) => {
   return `${day} ${month} ${year}`;
 };
 
-function StatCard({ icon: Icon, label, value, iconBg, iconColor, subtitle, path, loading = false }) {
+function StatCard({ icon: Icon, label, value, iconBg, iconColor, subtitle, path }) {
   const navigate = useNavigate();
 
   const handleCardClick = () => {
@@ -187,8 +188,7 @@ function StatCard({ icon: Icon, label, value, iconBg, iconColor, subtitle, path,
       className="stat-card"
       role="button"
       tabIndex={0}
-      aria-label={`${label}: ${loading ? "Loading" : value}`}
-      aria-busy={loading}
+      aria-label={`${label}: ${value}`}
       onClick={handleCardClick}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -214,11 +214,7 @@ function StatCard({ icon: Icon, label, value, iconBg, iconColor, subtitle, path,
         </div>
         <LuArrowUpRight className="stat-card-arrow" />
       </div>
-      <div className="stat-card-value">
-        {loading ? (
-          <span className="principal-dashboard-skeleton principal-stat-value-skeleton" aria-hidden="true" />
-        ) : value}
-      </div>
+      <div className="stat-card-value">{value}</div>
       <div className="stat-card-label">{label}</div>
       <div className="stat-card-description">{subtitle}</div>
     </motion.div>
@@ -451,10 +447,7 @@ export default function PrincipalDashboard() {
   const [college, setCollege] = useState(null);
   const [recentStudents, setRecentStudents] = useState([]);
   const [departmentData, setDepartmentData] = useState([]);
-  const [dashboardLoading, setDashboardLoading] = useState(true);
-  const [admissionLoading, setAdmissionLoading] = useState(true);
-  const [departmentLoading, setDepartmentLoading] = useState(true);
-  const [collegeLoading, setCollegeLoading] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [copiedCode, setCopiedCode] = useState(false);
@@ -467,82 +460,85 @@ export default function PrincipalDashboard() {
   }, []);
 
   useEffect(() => {
-    const reportLoadError = (err) => {
-      const statusCode = err.response?.status;
-      const errorCode = err.response?.data?.code;
-      const backendMessage = err.response?.data?.message;
+    const fetchDashboardData = async () => {
+      try {
+        setLoading(true);
+        setError(null);
 
-      logger.error("Principal dashboard load error:", statusCode, errorCode, err);
-      setError((currentError) => currentError || {
-        message: backendMessage || "Failed to load dashboard data",
-        statusCode,
-        errorCode,
-      });
-    };
+        // Start college profile fetch early and trigger logo preload immediately
+        const collegePromise = api.get("/college/my-college").then((res) => {
+          if (res?.data) {
+            const docId = res.data.documentRefs?.logo?.documentId || res.data.logoDocumentId;
+            if (docId) preloadLogo(docId);
+            setCollege((prev) => ({ ...(prev || {}), ...res.data }));
+          }
+          return res;
+        });
 
-    api.get("/dashboard/principal")
-      .then((res) => {
-        const dData = res.data;
-        if (dData?.college) {
-          const docId = dData.college.logoDocumentId;
-          if (docId) preloadLogo(docId);
-          setCollege((prev) => ({ ...dData.college, ...(prev || {}) }));
-        }
+        const dashboardPromise = api.get("/dashboard/principal").then((res) => {
+          if (res?.data?.college) {
+            const docId = res.data.college.logoDocumentId;
+            if (docId) preloadLogo(docId);
+          }
+          return res;
+        });
 
-        setStats((currentStats) => ({
-          ...currentStats,
+        const [dashboardRes, admissionRes, deptRes, collegeRes] = await Promise.all([
+          dashboardPromise,
+          api.get("/reports/admissions/college-admin-summary"),
+          api.get("/departments"),
+          collegePromise,
+        ]);
+
+        const dData = dashboardRes.data;
+        const admData = admissionRes.data;
+        const collegeProfile = collegeRes.data;
+        const deptData = Array.isArray(deptRes.data) ? deptRes.data :
+                         Array.isArray(deptRes.data.departments) ? deptRes.data.departments :
+                         Array.isArray(deptRes.data.data) ? deptRes.data.data : [];
+
+        setStats({
           totalStudents: dData?.stats?.totalStudents || 0,
           totalTeachers: dData?.stats?.totalTeachers || 0,
           totalDepartments: dData?.stats?.totalDepartments || 0,
           totalCourses: dData?.stats?.totalCourses || 0,
           pendingAdmissions: dData?.stats?.pendingAdmissions || 0,
-        }));
-        setRecentStudents(dData?.recentStudents || []);
-      })
-      .catch(reportLoadError)
-      .finally(() => setDashboardLoading(false));
-
-    api.get("/reports/admissions/college-admin-summary")
-      .then((res) => {
-        const admData = res.data;
-        setStats((currentStats) => ({
-          ...currentStats,
           totalApproved: admData?.approved || 0,
           totalRejected: admData?.rejected || 0,
           totalApplications: admData?.totalApplications || 0,
           approvedPercentage: admData?.approvedPercentage || 0,
           pendingPercentage: admData?.pendingPercentage || 0,
           rejectedPercentage: admData?.rejectedPercentage || 0,
-        }));
-      })
-      .catch(reportLoadError)
-      .finally(() => setAdmissionLoading(false));
+        });
+       setCollege({
+            ...(dData?.college || {}),
+            ...(collegeProfile || {}),
+          });
+        setRecentStudents(dData?.recentStudents || []);
 
-    api.get("/departments")
-      .then((res) => {
-        const deptData = Array.isArray(res.data) ? res.data :
-                         Array.isArray(res.data?.departments) ? res.data.departments :
-                         Array.isArray(res.data?.data) ? res.data.data : [];
         const deptChart = deptData.slice(0, 6).map(dept => ({
           name: dept.name?.length > 12 ? dept.name.substring(0, 12) + '...' : dept.name,
           Teachers: (dept.sanctionedFacultyCount || 0),
           Capacity: (dept.sanctionedStudentIntake || 0) / 10
         }));
         setDepartmentData(deptChart);
-      })
-      .catch(reportLoadError)
-      .finally(() => setDepartmentLoading(false));
+      } catch (err) {
+        const statusCode = err.response?.status;
+        const errorCode = err.response?.data?.code;
+        const backendMessage = err.response?.data?.message;
 
-    api.get("/college/my-college")
-      .then((res) => {
-        if (res?.data) {
-          const docId = res.data.documentRefs?.logo?.documentId || res.data.logoDocumentId;
-          if (docId) preloadLogo(docId);
-          setCollege((prev) => ({ ...(prev || {}), ...res.data }));
-        }
-      })
-      .catch(reportLoadError)
-      .finally(() => setCollegeLoading(false));
+        logger.error("Principal dashboard load error:", statusCode, errorCode, err);
+
+        setError({
+          message: backendMessage || "Failed to load dashboard data",
+          statusCode,
+          errorCode,
+        });
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchDashboardData();
   }, []);
 
   // Copy institution code
@@ -558,6 +554,37 @@ export default function PrincipalDashboard() {
     }
   };
 
+  // Loading State
+if (loading) {
+  return (
+    <div className="parent-portal-wrapper">
+      <div
+        className="parent-portal-container parent-loading-container"
+        style={{ minHeight: "70vh" }}
+      >
+        <Loading
+          size="md"
+          color="primary"
+          text="Loading Dashboard..."
+        />
+      </div>
+    </div>
+  );
+}
+
+  if (error) {
+    return (
+      <ApiError
+        title="Dashboard Loading Error"
+        message={error.message}
+        statusCode={error.statusCode}
+        errorCode={error.errorCode}
+        onRetry={() => window.location.reload()}
+        onGoBack={() => navigate(-1)}
+      />
+    );
+  }
+
   const {
     totalStudents,
     totalTeachers,
@@ -572,8 +599,6 @@ export default function PrincipalDashboard() {
     rejectedPercentage,
   } = stats;
   const approvalRate = approvedPercentage;
-  const admissionsLoading = dashboardLoading || admissionLoading;
-  const collegeInfoLoading = dashboardLoading || collegeLoading;
 
   const quickActions = [
     { icon: FaBuilding, label: "Departments", path: "/departments", color: BRAND_COLORS.info, count: totalDepartments },
@@ -676,56 +701,112 @@ export default function PrincipalDashboard() {
             </div>
 
             {/* Institution Info Chips (inside the same gradient container) */}
-            {college ? (
-              <div className="dashboard-header-info" aria-label="Institution metadata">
-                <div className="dashboard-chip" title="Institution email">
-                  <FaEnvelope className="dashboard-chip-icon" aria-hidden="true" />
-                  <span>{college.email}</span>
-                </div>
-
-                <div className="dashboard-chip" title="Established year">
-                  <FaCalendarAlt className="dashboard-chip-icon" aria-hidden="true" />
-                  <span>Est. {college.establishedYear}</span>
-                </div>
-
-                <div className="dashboard-chip" title="Institution code">
-                  <FaBarcode className="dashboard-chip-icon" aria-hidden="true" />
-                  <span>Code: {college.code}</span>
-                  <button
-                    type="button"
-                    className="dashboard-chip-copy"
-                    onClick={handleCopyCode}
-                    title="Copy institution code"
-                    aria-label="Copy institution code"
-                  >
-                    {copiedCode ? <FaCheck style={{ color: "#86efac" }} /> : <FaCopy />}
-                  </button>
-                </div>
-
-                <div className="dashboard-chip dashboard-chip-badge">
-                  <FaCheckCircle aria-hidden="true" style={{ color: '#86efac' }} />
-                  <span>Active Institution</span>
-                </div>
+            <div className="dashboard-header-info" aria-label="Institution metadata">
+              {college && (
+                <>
+              <div className="dashboard-chip" title="Institution email">
+                <FaEnvelope className="dashboard-chip-icon" aria-hidden="true" />
+                <span>{college.email}</span>
               </div>
-            ) : collegeInfoLoading ? (
-              <div className="dashboard-header-info dashboard-header-info-loading" aria-label="Loading institution metadata" aria-busy="true">
-                {[1, 2, 3, 4].map((chip) => (
-                  <span
-                    key={chip}
-                    className={`principal-dashboard-skeleton dashboard-loading-chip dashboard-loading-chip-${chip}`}
-                    aria-hidden="true"
-                  />
-                ))}
+
+              <div className="dashboard-chip" title="Established year">
+                <FaCalendarAlt className="dashboard-chip-icon" aria-hidden="true" />
+                <span>Est. {college.establishedYear}</span>
               </div>
-            ) : null}
+
+              <div className="dashboard-chip" title="Institution code">
+                <FaBarcode className="dashboard-chip-icon" aria-hidden="true" />
+                <span>Code: {college.code}</span>
+                <button
+                  type="button"
+                  className="dashboard-chip-copy"
+                  onClick={handleCopyCode}
+                  title="Copy institution code"
+                  aria-label="Copy institution code"
+                >
+                  {copiedCode ? <FaCheck style={{ color: "#86efac" }} /> : <FaCopy />}
+                </button>
+              </div>
+
+              <div className="dashboard-chip dashboard-chip-badge">
+                <FaCheckCircle aria-hidden="true" style={{ color: '#86efac' }} />
+                <span>Active Institution</span>
+              </div>
+                </>
+              )}
+            </div>
           </motion.div>
 
-
-
+          {/* ================= STATISTICS GRID ================= */}
+          <motion.div
+            variants={fadeInVariants}
+            custom={0}
+            initial="hidden"
+            animate="visible"
+            className="dashboard-section"
+          >
+            <div className="stat-card-grid">
+              <StatCard
+                icon={GraduationCap}
+                label="Total Students"
+                value={totalStudents}
+                iconBg="#E8F5ED"
+                iconColor="#258B55"
+                subtitle="Enrolled students"
+                path="/students/pending-approvals"
+              />
+              <StatCard
+                icon={Presentation}
+                label="Total Teachers"
+                value={totalTeachers}
+                iconBg="#E6F5F5"
+                iconColor="#219AA0"
+                subtitle="Active faculty members"
+                path="/college/staff"
+              />
+              <StatCard
+                icon={Layers}
+                label="Total Departments"
+                value={totalDepartments}
+                iconBg="#FFF5DD"
+                iconColor="#D49B13"
+                subtitle="Academic departments"
+                path="/departments"
+              />
+              <StatCard
+                icon={BookOpen}
+                label="Total Courses"
+                value={totalCourses}
+                iconBg="#EAF1F7"
+                iconColor="#24566B"
+                subtitle="Active courses"
+                path="/courses"
+              />
+              <StatCard
+                icon={UserRoundCheck}
+                label="Pending Admissions"
+                value={pendingAdmissions}
+                iconBg="#FCEBED"
+                iconColor="#D64A5B"
+                subtitle="Awaiting approval"
+                path="/students/pending-approvals"
+              />
+              <StatCard
+                icon={CircleCheck}
+                label="Approval Rate"
+                value={`${approvalRate}%`}
+                iconBg="#E8F5ED"
+                iconColor="#258B55"
+                subtitle="Approved applications"
+                path="/college-admin/reports-dashboard"
+              />
+            </div>
+          </motion.div>
             {/* QUICK ACCESS */}
             <Col xs={12}>
               <motion.div
                 variants={fadeInVariants}
+                custom={7}
                 initial="hidden"
                 animate="visible"
               >
@@ -742,9 +823,9 @@ export default function PrincipalDashboard() {
                       {quickLinks.map((link, idx) => (
                         <motion.div
                           key={idx}
-                          initial={{ opacity: 0, y: 8 }}
+                          initial={{ opacity: 0, y: 20 }}
                           animate={{ opacity: 1, y: 0 }}
-                          transition={{ duration: 0.25 }}
+                          transition={{ delay: idx * 0.05, duration: 0.5 }}
                           whileHover={{ boxShadow: '0 10px 25px rgba(0, 0, 0, 0.15)', borderColor: link.bgColor || '#1689A3' }}
                           whileTap={{ scale: 0.98 }}
                           onClick={() => navigate(link.path)}
@@ -777,78 +858,6 @@ export default function PrincipalDashboard() {
                 </SectionCard>
               </motion.div>
             </Col>
-          {/* ================= STATISTICS GRID ================= */}
-          <motion.div
-            variants={fadeInVariants}
-            custom={0}
-            initial="hidden"
-            animate="visible"
-            className="dashboard-section"
-          >
-            <div className="stat-card-grid">
-              <StatCard
-                icon={GraduationCap}
-                label="Total Students"
-                value={totalStudents}
-                iconBg="#E8F5ED"
-                iconColor="#258B55"
-                subtitle="Enrolled students"
-                path="/students/pending-approvals"
-                loading={dashboardLoading}
-              />
-              <StatCard
-                icon={Presentation}
-                label="Total Teachers"
-                value={totalTeachers}
-                iconBg="#E6F5F5"
-                iconColor="#219AA0"
-                subtitle="Active faculty members"
-                path="/college/staff"
-                loading={dashboardLoading}
-              />
-              <StatCard
-                icon={Layers}
-                label="Total Departments"
-                value={totalDepartments}
-                iconBg="#FFF5DD"
-                iconColor="#D49B13"
-                subtitle="Academic departments"
-                path="/departments"
-                loading={dashboardLoading}
-              />
-              <StatCard
-                icon={BookOpen}
-                label="Total Courses"
-                value={totalCourses}
-                iconBg="#EAF1F7"
-                iconColor="#24566B"
-                subtitle="Active courses"
-                path="/courses"
-                loading={dashboardLoading}
-              />
-              <StatCard
-                icon={UserRoundCheck}
-                label="Pending Admissions"
-                value={pendingAdmissions}
-                iconBg="#FCEBED"
-                iconColor="#D64A5B"
-                subtitle="Awaiting approval"
-                path="/students/pending-approvals"
-                loading={dashboardLoading}
-              />
-              <StatCard
-                icon={CircleCheck}
-                label="Approval Rate"
-                value={`${approvalRate}%`}
-                iconBg="#E8F5ED"
-                iconColor="#258B55"
-                subtitle="Approved applications"
-                path="/college-admin/reports-dashboard"
-                loading={admissionLoading}
-              />
-            </div>
-          </motion.div>
-
           {/* ================= MAIN CONTENT GRID ================= */}
           <Row className="g-3 g-md-4 dashboard-main-content">
             {/* PENDING ADMISSIONS */}
@@ -867,24 +876,7 @@ export default function PrincipalDashboard() {
                     color="#D64A5B"
                   >
                     <div className="section-card-body principal-approval-body">
-                      {admissionsLoading ? (
-                        <div className="principal-approval-loading" role="status" aria-label="Loading admissions">
-                          <div className="principal-dashboard-skeleton principal-approval-loading-total" />
-                          <div className="principal-approval-status-grid">
-                            {[1, 2, 3].map((status) => (
-                              <div className="principal-approval-status principal-approval-loading-status" key={status}>
-                                <span className="principal-dashboard-skeleton principal-approval-loading-icon" />
-                                <span className="principal-dashboard-skeleton principal-approval-loading-copy" />
-                              </div>
-                            ))}
-                          </div>
-                          <div className="principal-approval-loading-distribution">
-                            <span className="principal-dashboard-skeleton principal-approval-loading-heading" />
-                            <span className="principal-dashboard-skeleton principal-approval-loading-bar" />
-                            <span className="principal-dashboard-skeleton principal-approval-loading-labels" />
-                          </div>
-                        </div>
-                      ) : totalApplications > 0 ? (
+                      {totalApplications > 0 ? (
                         <>
                           <div className="principal-approval-total">
                             <div className="principal-approval-total-value">{totalApplications}</div>
@@ -975,6 +967,7 @@ export default function PrincipalDashboard() {
               </motion.div>
             </Col>
 
+
             {/* COLLEGE OVERVIEW */}
             <Col xs={12} lg={6}>
               <motion.div
@@ -1025,23 +1018,6 @@ export default function PrincipalDashboard() {
                             </div>
                           </div>
                         </>
-                      ) : collegeInfoLoading ? (
-                        <div className="principal-college-loading" role="status" aria-label="Loading college information">
-                          {[1, 2, 3, 4].map((row, index) => (
-                            <React.Fragment key={row}>
-                              <div className="principal-college-detail-row">
-                                <span className="principal-college-detail-icon">
-                                  <span className="principal-dashboard-skeleton principal-college-loading-icon" />
-                                </span>
-                                <div className="principal-college-detail-info">
-                                  <span className="principal-dashboard-skeleton principal-college-loading-label" />
-                                  <span className="principal-dashboard-skeleton principal-college-loading-value" />
-                                </div>
-                              </div>
-                              {index < 3 && <div className="principal-college-divider" />}
-                            </React.Fragment>
-                          ))}
-                        </div>
                       ) : (
                         <p className="text-muted mb-0">College details not available</p>
                       )}
@@ -1083,14 +1059,6 @@ export default function PrincipalDashboard() {
                 >
                   <div className="section-card-body principal-admission-body">
                     <div className="principal-admission-grid">
-                      {admissionsLoading ? [1, 2, 3, 4].map((card) => (
-                        <div className="principal-admission-card principal-admission-loading-card" key={card}>
-                          <span className="principal-dashboard-skeleton principal-admission-loading-icon" />
-                          <span className="principal-dashboard-skeleton principal-admission-loading-value" />
-                          <span className="principal-dashboard-skeleton principal-admission-loading-label" />
-                          <span className="principal-dashboard-skeleton principal-admission-loading-description" />
-                        </div>
-                      )) : <>
                       <div className="principal-admission-card principal-card-approved">
                         <div className="principal-admission-icon principal-icon-approved">
                           <CircleCheck style={{ color: '#258B55' }} />
@@ -1131,7 +1099,6 @@ export default function PrincipalDashboard() {
                           Approved + Pending + Rejected
                         </div>
                       </div>
-                      </>}
                     </div>
                   </div>
                 </SectionCard>
@@ -1155,44 +1122,36 @@ export default function PrincipalDashboard() {
                   >
                     <div className="section-card-body chart-body">
                       <div className="principal-donut-wrapper">
-                        {admissionsLoading ? (
-                          <div className="principal-donut-loading" role="status" aria-label="Loading admission chart">
-                            <span className="principal-dashboard-skeleton principal-donut-loading-ring" />
-                          </div>
-                        ) : (
-                          <>
-                            <div className="principal-donut-chart">
-                              <ResponsiveContainer width="100%" height="100%">
-                                <PieChart>
-                                  <Pie
-                                    data={admissionBreakdown}
-                                    cx="50%"
-                                    cy="50%"
-                                    innerRadius={70}
-                                    outerRadius={95}
-                                    paddingAngle={4}
-                                    dataKey="value"
-                                  >
-                                    {admissionBreakdown.map((entry, index) => (
-                                      <Cell key={`cell-${index}`} fill={entry.color} />
-                                    ))}
-                                  </Pie>
-                                  <Tooltip
-                                    contentStyle={{
-                                      borderRadius: '8px',
-                                      border: 'none',
-                                      boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
-                                    }}
-                                  />
-                                </PieChart>
-                              </ResponsiveContainer>
-                            </div>
-                            <div className="principal-donut-center">
-                              <div className="principal-donut-center-value">{totalApplications}</div>
-                              <div className="principal-donut-center-label">Applications</div>
-                            </div>
-                          </>
-                        )}
+                        <div className="principal-donut-chart">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <PieChart>
+                              <Pie
+                                data={admissionBreakdown}
+                                cx="50%"
+                                cy="50%"
+                                innerRadius={70}
+                                outerRadius={95}
+                                paddingAngle={4}
+                                dataKey="value"
+                              >
+                                {admissionBreakdown.map((entry, index) => (
+                                  <Cell key={`cell-${index}`} fill={entry.color} />
+                                ))}
+                              </Pie>
+                              <Tooltip
+                                contentStyle={{
+                                  borderRadius: '8px',
+                                  border: 'none',
+                                  boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
+                                }}
+                              />
+                            </PieChart>
+                          </ResponsiveContainer>
+                        </div>
+                        <div className="principal-donut-center">
+                          <div className="principal-donut-center-value">{totalApplications}</div>
+                          <div className="principal-donut-center-label">Applications</div>
+                        </div>
                       </div>
                       <div className="principal-donut-legend">
                         {admissionBreakdown.map((entry) => (
@@ -1227,36 +1186,32 @@ export default function PrincipalDashboard() {
                   >
                     <div className="section-card-body chart-body">
                       <div className="principal-chart-content">
-                        {departmentLoading ? (
-                          <div className="principal-bar-chart principal-dashboard-skeleton principal-department-loading" role="status" aria-label="Loading department chart" />
-                        ) : (
-                          <div className="principal-bar-chart">
-                            <ResponsiveContainer width="100%" height={350}>
-                              <BarChart data={departmentData} margin={{ top: 20, right: 30, left: 0, bottom: 10 }}>
-                                <CartesianGrid strokeDasharray="3 3" stroke="#e9ecef" vertical={false} />
-                                <XAxis
-                                  dataKey="name"
-                                  fontSize={11}
-                                  tick={{ fill: '#6c757d', rotate: 0 }}
-                                  axisLine={false}
-                                  tickLine={false}
-                                  height={60}
-                                />
-                                <YAxis fontSize={12} tick={{ fill: '#6c757d' }} axisLine={false} tickLine={false} />
-                                <Tooltip
-                                  cursor={{ fill: 'rgba(0,0,0,0.03)' }}
-                                  contentStyle={{
-                                    borderRadius: '8px',
-                                    border: 'none',
-                                    boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
-                                  }}
-                                />
-                                <Bar dataKey="Teachers" fill="#239B59" radius={[4, 4, 0, 0]} />
-                                <Bar dataKey="Capacity" fill="#19A2B4" radius={[4, 4, 0, 0]} />
-                              </BarChart>
-                            </ResponsiveContainer>
-                          </div>
-                        )}
+                        <div className="principal-bar-chart">
+                          <ResponsiveContainer width="100%" height={350}>
+                            <BarChart data={departmentData} margin={{ top: 20, right: 30, left: 0, bottom: 10 }}>
+                              <CartesianGrid strokeDasharray="3 3" stroke="#e9ecef" vertical={false} />
+                              <XAxis
+                                dataKey="name"
+                                fontSize={11}
+                                tick={{ fill: '#6c757d', rotate: 0 }}
+                                axisLine={false}
+                                tickLine={false}
+                                height={60}
+                              />
+                              <YAxis fontSize={12} tick={{ fill: '#6c757d' }} axisLine={false} tickLine={false} />
+                              <Tooltip
+                                cursor={{ fill: 'rgba(0,0,0,0.03)' }}
+                                contentStyle={{
+                                  borderRadius: '8px',
+                                  border: 'none',
+                                  boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
+                                }}
+                              />
+                              <Bar dataKey="Teachers" fill="#239B59" radius={[4, 4, 0, 0]} />
+                              <Bar dataKey="Capacity" fill="#19A2B4" radius={[4, 4, 0, 0]} />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
                         <div className="principal-bar-legend">
                           <div className="principal-legend-item">
                             <span className="principal-legend-dot" style={{ backgroundColor: '#19A2B4' }} />
@@ -1290,17 +1245,7 @@ export default function PrincipalDashboard() {
                     color={BRAND_COLORS.primary.main}
                   >
                     <div className="section-card-body p-0">
-                      {dashboardLoading ? (
-                        <div className="principal-recent-loading" role="status" aria-label="Loading recent admissions">
-                          {Array.from({ length: 6 }, (_, row) => (
-                            <div className="principal-recent-loading-row" key={row}>
-                              {Array.from({ length: 6 }, (_, cell) => (
-                                <span className="principal-dashboard-skeleton principal-recent-loading-cell" key={cell} />
-                              ))}
-                            </div>
-                          ))}
-                        </div>
-                      ) : recentStudents && recentStudents.length > 0 ? (
+                      {recentStudents && recentStudents.length > 0 ? (
                         <div className="admissions-table-responsive">
                           <table className="admissions-table">
                             <thead>
@@ -1400,16 +1345,6 @@ export default function PrincipalDashboard() {
 
 
           </Row>
-          {error && (
-            <ApiError
-              title="Dashboard Loading Error"
-              message={error.message}
-              statusCode={error.statusCode}
-              errorCode={error.errorCode}
-              onRetry={() => window.location.reload()}
-              onGoBack={() => navigate(-1)}
-            />
-          )}
         </div>
       </motion.div>
     </AnimatePresence>

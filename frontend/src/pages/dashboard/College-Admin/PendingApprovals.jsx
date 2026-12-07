@@ -730,7 +730,7 @@ const tableActions = {
   const isDashboardRole =
     !admissionOfficerMode &&
     (user.role === "PRINCIPAL" || user.role === "COLLEGE_ADMIN");
-  const pageClassName = `erp-container pending-approvals-page${isDashboardRole ? " pending-approvals-dashboard-page" : ""}`;
+  const pageClassName = `erp-container pending-approvals-page${isDashboardRole || admissionOfficerMode ? " pending-approvals-dashboard-page" : ""}`;
   const breadcrumbItems = admissionOfficerMode
     ? [
         { label: "Dashboard", path: "/dashboard/admission" },
@@ -868,7 +868,7 @@ const tableActions = {
             <div className="stat-card-icon stat-card-icon--amber">
               <FaClock />
             </div>
-            <div className="stat-card-label">Pending Approval</div>
+            <div className="stat-card-label">Pending Approvals</div>
           </div>
           <div className="stat-card-content">
             <div className="stat-card-value">{stats.total}</div>

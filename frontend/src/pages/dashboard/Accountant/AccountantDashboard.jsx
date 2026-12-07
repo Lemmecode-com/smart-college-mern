@@ -7,23 +7,32 @@ import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
 import { Button } from "react-bootstrap";
 import { motion } from "framer-motion";
+import {
+  BadgeCheck,
+  Banknote,
+  ChartNoAxesCombined,
+  Clock,
+  FileText,
+  IndianRupee,
+  LayoutGrid,
+  ReceiptText,
+  TriangleAlert,
+  Users,
+  UserRoundX,
+  Wallet,
+} from "lucide-react";
 import "./AccountantDashboard.css";
 import {
    FaFileInvoiceDollar,
-   FaMoneyBillWave,
-   FaReceipt,
    FaChartLine,
    FaPlus,
    FaList,
    FaHistory,
    FaSyncAlt,
-   FaUsers,
    FaUser,
-   FaCheckCircle,
-   FaClock,
    FaTimesCircle,
    FaChartBar,
-   FaExclamationTriangle,
+   FaExternalLinkAlt,
 } from "react-icons/fa";
 
 // Brand Colors
@@ -183,6 +192,7 @@ export default function AccountantDashboard() {
       />
 
 <PageHeader
+  className="accountant-page-header"
   icon={FaFileInvoiceDollar}
   title="Accountant Dashboard"
   subtitle="Manage fee collection, payments, and financial records"
@@ -190,9 +200,10 @@ export default function AccountantDashboard() {
     <>
       {/* Date */}
       <div
+        className="accountant-header-meta"
         style={{
-          minWidth: "115px",
-          padding: "0.55rem 0.85rem",
+          minWidth: "94px",
+          padding: "0.4rem 0.65rem",
           borderRadius: "10px",
           background: "rgba(255, 255, 255, 0.12)",
           color: "#ffffff",
@@ -226,9 +237,10 @@ export default function AccountantDashboard() {
 
       {/* Time */}
       <div
+        className="accountant-header-meta"
         style={{
-          minWidth: "115px",
-          padding: "0.55rem 0.85rem",
+          minWidth: "94px",
+          padding: "0.4rem 0.65rem",
           borderRadius: "10px",
           background: "rgba(255, 255, 255, 0.12)",
           color: "#ffffff",
@@ -273,85 +285,121 @@ export default function AccountantDashboard() {
     </>
   }
 />
-      {/* ================= STATS CARDS ================= */}
-      <motion.div
-        variants={fadeInVariants}
-        initial="hidden"
-        animate="visible"
-        className="stats-grid"
-      >
-        <div className="stat-card collected">
-          <div className="stat-icon">
-            <FaMoneyBillWave />
+      <section className="financial-overview-section">
+        <div className="financial-overview-heading accountant-section-heading">
+          <div className="accountant-section-heading-icon"><ChartNoAxesCombined /></div>
+          <div className="accountant-section-heading-copy">
+            <h2 className="accountant-section-title">Financial Overview</h2>
+            <p>Your institution&apos;s fee collection snapshot</p>
           </div>
-          <div className="stat-content">
-            <div className="stat-label">Total Collected</div>
-            <div className="stat-value">{formatCurrency(stats?.totalCollected || 0)}</div>
+          <div className="financial-live-summary">
+            <span className="financial-live-dot" aria-hidden="true" />
+            Live Summary
           </div>
         </div>
-
-        <div className="stat-card students">
-          <div className="stat-icon">
-            <FaUsers />
+        <motion.div
+          variants={fadeInVariants}
+          initial="hidden"
+          animate="visible"
+          className="stats-grid"
+        >
+          <div className="stat-card collected">
+            <div className="stat-card-top">
+              <div className="financial-kpi-icon"><Wallet /></div>
+              <span className="stat-indicator" aria-hidden="true" />
+            </div>
+            <div className="stat-content">
+              <div className="stat-value">{formatCurrency(stats?.totalCollected || 0)}</div>
+              <div className="stat-label">Total Collected</div>
+              <p className="stat-description">Collected from fee payments</p>
+            </div>
           </div>
-          <div className="stat-content">
-            <div className="stat-label">Total Students</div>
-            <div className="stat-value">{stats?.totalStudents || 0}</div>
+
+          <div className="stat-card students">
+            <div className="stat-card-top">
+              <div className="financial-kpi-icon"><Users /></div>
+              <span className="stat-indicator" aria-hidden="true" />
+            </div>
+            <div className="stat-content">
+              <div className="stat-value">{stats?.totalStudents || 0}</div>
+              <div className="stat-label">Total Students</div>
+              <p className="stat-description">Students in fee records</p>
+            </div>
+          </div>
+
+          <div className="stat-card paid">
+            <div className="stat-card-top">
+              <div className="financial-kpi-icon"><BadgeCheck /></div>
+              <span className="stat-indicator" aria-hidden="true" />
+            </div>
+            <div className="stat-content">
+              <div className="stat-value">{paymentStats.paid}</div>
+              <div className="stat-label">Fully Paid</div>
+              <p className="stat-description">Paid in full</p>
+            </div>
+          </div>
+
+          <div className="stat-card partial">
+            <div className="stat-card-top">
+              <div className="financial-kpi-icon"><Clock /></div>
+              <span className="stat-indicator" aria-hidden="true" />
+            </div>
+            <div className="stat-content">
+              <div className="stat-value">{paymentStats.partial}</div>
+              <div className="stat-label">Partial Payment</div>
+              <p className="stat-description">Payment made toward balance</p>
+            </div>
+          </div>
+
+          <div className="stat-card due">
+            <div className="stat-card-top">
+              <div className="financial-kpi-icon"><UserRoundX /></div>
+              <span className="stat-indicator" aria-hidden="true" />
+            </div>
+            <div className="stat-content">
+              <div className="stat-value">{paymentStats.due}</div>
+              <div className="stat-label">Unpaid Students</div>
+              <p className="stat-description">No payment recorded</p>
+            </div>
+          </div>
+
+          <div className="stat-card overdue">
+            <div className="stat-card-top">
+              <div className="financial-kpi-icon"><TriangleAlert /></div>
+              <span className="stat-indicator" aria-hidden="true" />
+            </div>
+            <div className="stat-content">
+              <div className="stat-value">{stats?.criticalOverdueCount || 0}</div>
+              <div className="stat-label">Critical Overdue</div>
+              <p className="stat-description">Require follow-up</p>
+            </div>
+          </div>
+
+          <div className="stat-card pending">
+            <div className="stat-card-top">
+              <div className="financial-kpi-icon"><IndianRupee /></div>
+              <div className="stat-status">
+                <span className="stat-indicator" aria-hidden="true" />
+                <span className="stat-status-badge">Outstanding</span>
+              </div>
+            </div>
+            <div className="stat-content">
+              <div className="stat-value stat-value-highlight">{formatCurrency(stats?.pendingAmountFromDefaulters || 0)}</div>
+              <div className="stat-label">Total Overdue Dues</div>
+              <p className="stat-description">Outstanding dues from defaulters</p>
+            </div>
+          </div>
+        </motion.div>
+      </section>
+
+      <section className="financial-operations-section">
+        <div className="financial-operations-heading accountant-section-heading">
+          <div className="accountant-section-heading-icon"><LayoutGrid /></div>
+          <div className="accountant-section-heading-copy">
+            <h2 className="accountant-section-title">Financial Operations</h2>
+            <p>Access fee management, payments and reports</p>
           </div>
         </div>
-
-        <div className="stat-card paid">
-          <div className="stat-icon">
-            <FaCheckCircle />
-          </div>
-          <div className="stat-content">
-            <div className="stat-label">Fully Paid</div>
-            <div className="stat-value">{paymentStats.paid}</div>
-          </div>
-        </div>
-
-        <div className="stat-card partial">
-          <div className="stat-icon">
-            <FaClock />
-          </div>
-          <div className="stat-content">
-            <div className="stat-label">Partial Payment</div>
-            <div className="stat-value">{paymentStats.partial}</div>
-          </div>
-        </div>
-
-        <div className="stat-card due">
-          <div className="stat-icon">
-            <FaExclamationTriangle />
-          </div>
-          <div className="stat-content">
-            <div className="stat-label">Unpaid Students</div>
-            <div className="stat-value">{paymentStats.due}</div>
-          </div>
-        </div>
-
-        <div className="stat-card overdue">
-          <div className="stat-icon">
-            <FaTimesCircle />
-          </div>
-          <div className="stat-content">
-            <div className="stat-label">Critical Overdue</div>
-            <div className="stat-value">{stats?.criticalOverdueCount || 0}</div>
-          </div>
-        </div>
-
-        <div className="stat-card pending">
-          <div className="stat-icon">
-            <FaMoneyBillWave />
-          </div>
-          <div className="stat-content">
-            <div className="stat-label">Total Overdue Dues</div>
-            <div className="stat-value">{formatCurrency(stats?.pendingAmountFromDefaulters || 0)}</div>
-          </div>
-        </div>
-      </motion.div>
-
-{/* ================= ACTION CARDS ================= */}
        <motion.div
          variants={fadeInVariants}
          initial="hidden"
@@ -359,106 +407,119 @@ export default function AccountantDashboard() {
          custom={1}
          className="actions-grid"
        >
-         <div className="action-card">
-           <div className="action-header">
-             <h3>
-               <FaFileInvoiceDollar />
-               Fee Structure Management
-             </h3>
-           </div>
-           <div className="action-body">
-             <div className="action-buttons">
-               <button
-                 className="action-btn"
-                 onClick={() => handleNavigate("/fees/list")}
-               >
-                 <FaList /> View Fee Structures
-               </button>
-               <button
-                 className="action-btn"
-                 onClick={() => handleNavigate("/fees/create")}
-               >
-                 <FaPlus /> Create Fee Structure
-               </button>
-             </div>
-           </div>
-         </div>
+          <div className="action-card">
+            <div className="action-header">
+              <div className="action-icon"><FileText /></div>
+              <div className="action-header-copy">
+                <h3>Fee Structure Management</h3>
+                <p>Create and manage student fee structures</p>
+              </div>
+            </div>
+            <div className="action-body">
+              <div className="action-buttons">
+                <button
+                  className="action-btn"
+                  onClick={() => handleNavigate("/fees/list")}
+                >
+                  <span className="action-btn-label"><FaList /> View Fee Structures</span>
+                  <FaExternalLinkAlt className="action-btn-arrow" aria-hidden="true" />
+                </button>
+                <button
+                  className="action-btn"
+                  onClick={() => handleNavigate("/fees/create")}
+                >
+                  <span className="action-btn-label"><FaPlus /> Create Fee Structure</span>
+                  <FaExternalLinkAlt className="action-btn-arrow" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </div>
 
-         <div className="action-card">
-           <div className="action-header">
-             <h3>
-               <FaMoneyBillWave />
-               Offline Payments
-             </h3>
-           </div>
-           <div className="action-body">
-             <div className="action-buttons">
-               <button
-                 className="action-btn"
-                 onClick={() => handleNavigate("/accountant/record-offline-payment")}
-               >
-                 <FaPlus /> Record Offline Payment
-               </button>
-               <button
-                 className="action-btn secondary"
-                 onClick={() => handleNavigate("/accountant/defaulters")}
-               >
-                 <FaTimesCircle /> Pending Dues
-               </button>
-             </div>
-           </div>
-         </div>
+          <div className="action-card">
+            <div className="action-header">
+              <div className="action-icon"><Banknote /></div>
+              <div className="action-header-copy">
+                <h3>Offline Payments</h3>
+                <p>Record and review offline transactions</p>
+              </div>
+            </div>
+            <div className="action-body">
+              <div className="action-buttons">
+                <button
+                  className="action-btn"
+                  onClick={() => handleNavigate("/accountant/record-offline-payment")}
+                >
+                  <span className="action-btn-label"><FaPlus /> Record Offline Payment</span>
+                  <FaExternalLinkAlt className="action-btn-arrow" aria-hidden="true" />
+                </button>
+                <button
+                  className="action-btn secondary"
+                  onClick={() => handleNavigate("/accountant/defaulters")}
+                >
+                  <span className="action-btn-label"><FaTimesCircle /> Pending Dues</span>
+                  <FaExternalLinkAlt className="action-btn-arrow" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </div>
 
-         <div className="action-card">
-           <div className="action-header">
-             <h3>
-               <FaReceipt />
-               Payment Management
-             </h3>
-           </div>
-           <div className="action-body">
-             <div className="action-buttons">
-               <button
-                 className="action-btn"
-                 onClick={() => handleNavigate("/college-admin/payment-history")}
-               >
-                 <FaHistory /> Payment History
-               </button>
-               <button
-                 className="action-btn secondary"
-                 onClick={() => handleNavigate("/college-admin/reports/payment-summary")}
-               >
-                 <FaChartLine /> Financial Reports
-               </button>
-             </div>
-           </div>
-         </div>
+          <div className="action-card">
+            <div className="action-header">
+              <div className="action-icon"><ReceiptText /></div>
+              <div className="action-header-copy">
+                <h3>Payment Management</h3>
+                <p>Track payment history and records</p>
+              </div>
+            </div>
+            <div className="action-body">
+              <div className="action-buttons">
+                <button
+                  className="action-btn"
+                  onClick={() => handleNavigate("/college-admin/payment-history")}
+                >
+                  <span className="action-btn-label"><FaHistory /> Payment History</span>
+                  <FaExternalLinkAlt className="action-btn-arrow" aria-hidden="true" />
+                </button>
+                <button
+                  className="action-btn secondary"
+                  onClick={() => handleNavigate("/college-admin/reports/payment-summary")}
+                >
+                  <span className="action-btn-label"><FaChartLine /> Financial Reports</span>
+                  <FaExternalLinkAlt className="action-btn-arrow" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </div>
 
-         <div className="action-card">
-           <div className="action-header">
-             <h3>
-               <FaChartBar />
-               Analytics & Reports
-             </h3>
-           </div>
-           <div className="action-body">
-             <div className="action-buttons">
-               <button
-                 className="action-btn"
-                 onClick={() => handleNavigate("/college-admin/reports/payment-trends")}
-               >
-                 <FaChartBar /> Payment Trends
-               </button>
-               <button
-                 className="action-btn secondary"
-                 onClick={() => handleNavigate("/college-admin/student-reports")}
-               >
-                 <FaUser /> Student Reports
-               </button>
-             </div>
-           </div>
-         </div>
+          <div className="action-card">
+            <div className="action-header">
+              <div className="action-icon"><ChartNoAxesCombined /></div>
+              <div className="action-header-copy">
+                <h3>Analytics &amp; Reports</h3>
+                <p>Understand collection and student trends</p>
+              </div>
+            </div>
+            <div className="action-body">
+              <div className="action-buttons">
+                <button
+                  className="action-btn"
+                  onClick={() => handleNavigate("/college-admin/reports/payment-trends")}
+                >
+                  <span className="action-btn-label"><FaChartBar /> Payment Trends</span>
+                  <FaExternalLinkAlt className="action-btn-arrow" aria-hidden="true" />
+                </button>
+                <button
+                  className="action-btn secondary"
+                  onClick={() => handleNavigate("/college-admin/student-reports")}
+                >
+                  <span className="action-btn-label"><FaUser /> Student Reports</span>
+                  <FaExternalLinkAlt className="action-btn-arrow" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </div>
        </motion.div>
+      </section>
       </div>
   );
 }

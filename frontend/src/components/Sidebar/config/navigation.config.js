@@ -791,7 +791,7 @@ export const navigationConfig = {
           {
             path: "/students/alumni",
             icon: FaUserGraduate,
-            label: "Alumni",
+            label: "Alumni List",
             exact: true,
           },
         ],
@@ -941,7 +941,7 @@ export const navigationConfig = {
           {
             path: "/admission/applications",
             icon: FaClock,
-            label: "Pending Applications",
+            label: "Pending Approvals",
             exact: true,
           },
           {
@@ -959,7 +959,7 @@ export const navigationConfig = {
           {
             path: "/admission/alumni",
             icon: FaGraduationCap,
-            label: "Alumni",
+            label: "Alumni List",
             exact: true,
           },
           {

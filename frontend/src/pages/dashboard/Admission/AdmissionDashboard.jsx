@@ -12,7 +12,6 @@ import {
   FaListOl,
   FaGraduationCap,
   FaUserTimes,
-  FaExternalLinkAlt,
   FaArrowUp,
   FaUserGraduate,
   FaTachometerAlt,
@@ -24,6 +23,7 @@ import {
   FaSyncAlt,
   FaExclamationTriangle
 } from "react-icons/fa";
+import { ArrowUpRight, CircleCheck, CircleX, Clock3 } from "lucide-react";
 
 // Brand Color Palette - Matching Application Theme
 const BRAND_COLORS = {
@@ -169,6 +169,10 @@ export default function AdmissionDashboard() {
 
   const { pendingCount, approvalsThisWeek, rejectionsThisWeek } = stats;
 
+  const sortedRecent = [...recent].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+
   return (
     <AnimatePresence mode="wait">
       <motion.div
@@ -233,16 +237,16 @@ export default function AdmissionDashboard() {
                         e.target.style.outline = 'none';
                       }}
                     >
-                      <motion.div variants={spinVariants} animate="animate">
+                      <motion.div  animate="animate">
                         <FaSyncAlt />
                       </motion.div>
                       <span className="btn-text">Refresh</span>
                     </motion.button>
-                  </div>
                 </div>
               </div>
             </div>
-          </motion.div>
+          </div>
+        </motion.div>
 
           {/* ================= STATISTICS GRID ================= */}
           <motion.div
@@ -255,98 +259,42 @@ export default function AdmissionDashboard() {
             <div className="row g-3 g-md-4">
               <div className="col-12 col-sm-6 col-lg-4">
                 <StatCard
-                  icon={FaClock}
+                  icon={Clock3}
                   label="Pending Applications"
                   value={pendingCount}
-                  color={BRAND_COLORS.warning.main}
+                  color="#C58A00"
                   gradient={BRAND_COLORS.warning.gradient}
                   subtitle="Awaiting review"
+                  path="/admission/applications"
                 />
               </div>
               <div className="col-12 col-sm-6 col-lg-4">
                 <StatCard
-                  icon={FaCheckCircle}
+                  icon={CircleCheck}
                   label="Approvals This Week"
                   value={approvalsThisWeek}
-                  color={BRAND_COLORS.success.main}
+                  color="#219653"
                   gradient={BRAND_COLORS.success.gradient}
                   subtitle="Students approved"
+                  path="/admission/approved"
                 />
               </div>
               <div className="col-12 col-sm-6 col-lg-4">
                 <StatCard
-                  icon={FaTimesCircle}
+                  icon={CircleX}
                   label="Rejections This Week"
                   value={rejectionsThisWeek}
-                  color={BRAND_COLORS.danger.main}
+                  color="#D9364C"
                   gradient={BRAND_COLORS.danger.gradient}
                   subtitle="Applications rejected"
                 />
               </div>
             </div>
-          </motion.div>
-
-          {/* ================= MAIN CONTENT GRID ================= */}
-          <div className="row g-3 g-md-4 dashboard-main-content">
-            {/* RECENT PENDING APPLICATIONS - Full width on mobile, 8/12 on desktop */}
-            <div className="col-12 col-lg-8">
-              <motion.div
-                variants={fadeInVariants}
-                custom={1}
-                initial="hidden"
-                animate="visible"
-              >
-                <SectionCard
-                  title="Recent Pending Applications"
-                  icon={<FaClock />}
-                  subtitle={`${recent.length} application${recent.length !== 1 ? 's' : ''} requiring attention`}
-                  color={BRAND_COLORS.warning.main}
-                >
-                  <div className="section-card-body">
-                    {recent.length > 0 ? (
-                      <div className="d-flex flex-column gap-3">
-                        {recent.slice(0, 5).map((app, idx) => (
-                          <ApplicationItem
-                            key={app._id}
-                            application={app}
-                            delay={idx * 0.05}
-                            onClick={() => navigate(`/college/view-student/${app._id}`)}
-                          />
-                        ))}
-                      </div>
-                    ) : (
-                      <EmptyState
-                        icon={<FaCheckCircle style={{ color: BRAND_COLORS.success.main }} />}
-                        title="No pending applications"
-                        message="All student applications have been processed."
-                        success={true}
-                      />
-                    )}
-                    {recent.length > 5 && (
-                      <motion.button
-                        whileHover={{ scale: 1.02 }}
-                        whileTap={{ scale: 0.98 }}
-                        onClick={() => navigate("/admission/applications")}
-                        className="dashboard-btn btn-view-all btn-warning w-100 mt-3"
-                        onFocus={(e) => {
-                          e.target.style.outline = '2px solid #1a4b6d';
-                          e.target.style.outlineOffset = '2px';
-                        }}
-                        onBlur={(e) => {
-                          e.target.style.outline = 'none';
-                        }}
-                      >
-                        <FaEye className="me-2" /> View All Applications ({recent.length})
-                      </motion.button>
-                    )}
-                  </div>
-                </SectionCard>
-              </motion.div>
-            </div>
-
+        </motion.div>
             {/* QUICK ACTIONS - Below Recent Pending Applications, horizontal layout */}
             <div className="col-12">
               <motion.div
+                className="quick-actions-section"
                 variants={fadeInVariants}
                 custom={2}
                 initial="hidden"
@@ -364,42 +312,119 @@ export default function AdmissionDashboard() {
                         icon={FaClock}
                         label="Pending Applications"
                         path="/admission/applications"
-                        color={BRAND_COLORS.warning.main}
-                        gradient={BRAND_COLORS.warning.gradient}
                       />
                       <QuickActionCard
                         icon={FaCheckCircle}
                         label="Approved Students"
                         path="/admission/approved"
-                        color={BRAND_COLORS.success.main}
-                        gradient={BRAND_COLORS.success.gradient}
                       />
                       <QuickActionCard
                         icon={FaArrowUp}
                         label="Student Promotion"
                         path="/admission/promotion"
-                        color={BRAND_COLORS.info.main}
-                        gradient={BRAND_COLORS.info.gradient}
                       />
                       <QuickActionCard
                         icon={FaGraduationCap}
                         label="View Alumni"
                         path="/admission/alumni"
-                        color={BRAND_COLORS.secondary.main}
-                        gradient={BRAND_COLORS.secondary.gradient}
                       />
                       <QuickActionCard
                         icon={FaUserTimes}
                         label="Deactivated Students"
                         path="/admission/deactivated"
-                        color={BRAND_COLORS.danger.main}
-                        gradient={BRAND_COLORS.danger.gradient}
                       />
                     </div>
                   </div>
                 </SectionCard>
               </motion.div>
             </div>
+          {/* ================= MAIN CONTENT GRID ================= */}
+          <div className="row g-3 g-md-4 dashboard-main-content">
+            {/* RECENT PENDING APPLICATIONS - Full width */}
+            <div className="col-12">
+              <motion.div
+                variants={fadeInVariants}
+                custom={1}
+                initial="hidden"
+                animate="visible"
+              >
+                <SectionCard
+                  title="Recent Pending Applications"
+                  icon={<FaClock />}
+                  subtitle="Latest applications awaiting review"
+                  color={BRAND_COLORS.warning.main}
+                  badge={`${pendingCount} Pending`}
+                >
+                  <div className="section-card-body">
+                    <div className="recent-apps-grid">
+                      {sortedRecent.length > 0 ? (
+                        sortedRecent.slice(0, 3).map((app) => (
+                          <div key={app._id} className="recent-app-card">
+                            <div className="app-card-top">
+                              <div className="app-lead">
+                                <div className="app-avatar">{app.fullName.charAt(0).toUpperCase()}</div>
+                                <div className="app-info">
+                                  <div className="app-name">{app.fullName}</div>
+                                  <div className="app-id">{app._id.slice(-6).toUpperCase()}</div>
+                                </div>
+                              </div>
+                            </div>
+                            <div className="app-card-body">
+                              <div className="app-meta-row">
+                                <div className="app-status">
+                                  <span className="status-badge status-pending">Pending</span>
+                                </div>
+                                <div className="app-date">Applied: {new Date(app.createdAt).toLocaleDateString()}</div>
+                              </div>
+                              <div className="app-email-group">
+                                <span className="app-email-label">Email</span>
+                                <a className="app-email" href={`mailto:${app.email}`}>
+                                  {app.email}
+                                </a>
+                              </div>
+                            </div>
+                            <button className="app-review-btn" onClick={() => navigate(`/college/view-student/${app._id}`)}>
+                              <FaEye className="me-1" /> Review
+                            </button>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="recent-apps-empty">
+                          <EmptyState
+                            icon={<FaCheckCircle style={{ color: BRAND_COLORS.success.main }} />}
+                            title="No pending applications"
+                            message="All student applications have been processed."
+                            success={true}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    {pendingCount > 0 && (
+                      <div className="recent-apps-view-all">
+                        <a
+                          onClick={() => navigate("/admission/applications")}
+                          className="view-all-link"
+                          role="link"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              navigate("/admission/applications");
+                            }
+                          }}
+                        >
+                          View All Applications
+                          <span className="view-all-count">{pendingCount}</span>
+                          <FaArrowRight className="view-all-arrow" aria-hidden="true" />
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                </SectionCard>
+              </motion.div>
+            </div>
+
+
           </div>
         </div>
       </motion.div>
@@ -489,45 +514,57 @@ function ErrorDisplay({ message, onRetry }) {
 }
 
 /* ================= STAT CARD ================= */
-function StatCard({ icon: Icon, label, value, color, gradient, subtitle }) {
+function StatCard({ icon: Icon, label, value, color, gradient, subtitle, path }) {
+  const navigate = useNavigate();
+  const isClickable = !!path;
+  const iconBg = {
+    '#C58A00': '#FFF4D6',
+    '#219653': '#E5F5EA',
+    '#D9364C': '#FCE8EA',
+  }[color] || '#F3F4F6';
   return (
     <motion.div
-      whileHover={{ y: -3, boxShadow: '0 6px 16px rgba(0, 0, 0, 0.08)' }}
-      whileTap={{ scale: 0.98 }}
-      className="stat-card"
+      className={`stat-card${isClickable ? ' stat-card--clickable' : ''}`}
+      style={{ "--stat-card-color": color }}
       tabIndex={0}
       role="region"
       aria-label={`${label}: ${value}`}
-      onFocus={(e) => {
-        e.currentTarget.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.08)';
-        e.currentTarget.style.outline = '2px solid #1a4b6d';
-        e.currentTarget.style.outlineOffset = '2px';
-      }}
-      onBlur={(e) => {
-        e.currentTarget.style.boxShadow = '0 2px 6px rgba(0, 0, 0, 0.04)';
-        e.currentTarget.style.outline = 'none';
+      aria-current={isClickable ? 'page' : undefined}
+      onClick={isClickable ? () => navigate(path) : undefined}
+      onKeyDown={(e) => {
+        if (isClickable && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          navigate(path);
+        }
       }}
     >
-      <div className="stat-card-icon" style={{ background: gradient }}>
-        <Icon />
+      <div className="stat-card-icon" style={{ background: iconBg }}>
+        <Icon style={{ color }} />
       </div>
+      {isClickable && (
+        <div className="stat-card-arrow">
+          <ArrowUpRight />
+        </div>
+      )}
       <div className="stat-card-content">
-        <div className="card-label">{label}</div>
         <div className="card-value">{value}</div>
+        <div className="card-label">{label}</div>
         {subtitle && <div className="card-subtitle">{subtitle}</div>}
       </div>
+      <div className="stat-card-accent" style={{ backgroundColor: color }}></div>
     </motion.div>
   );
 }
 
 /* ================= SECTION CARD ================= */
-function SectionCard({ title, icon, subtitle, color, children }) {
+function SectionCard({ title, icon, subtitle, color, badge, children }) {
   return (
     <div className="section-card">
       <div className="section-card-header">
         <h3 className="section-card-title">
           <span className="section-card-icon" style={{ color }}>{icon}</span>
           {title}
+          {badge && <span className="section-card-badge">{badge}</span>}
         </h3>
         {subtitle && (
           <span className="section-card-subtitle">
@@ -541,7 +578,7 @@ function SectionCard({ title, icon, subtitle, color, children }) {
 }
 
 /* ================= QUICK ACTION CARD ================= */
-function QuickActionCard({ icon: Icon, label, color, gradient, path }) {
+function QuickActionCard({ icon: Icon, label, path }) {
   const navigate = useNavigate();
 
   return (
@@ -549,8 +586,7 @@ function QuickActionCard({ icon: Icon, label, color, gradient, path }) {
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5 }}
-      whileHover={{ y: -5, boxShadow: '0 10px 25px rgba(0, 0, 0, 0.15)', borderColor: color }}
-      whileTap={{ scale: 0.98 }}
+      whileHover={{ y: -3, transition: { duration: 0.2 } }}
       onClick={() => navigate(path)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -562,20 +598,13 @@ function QuickActionCard({ icon: Icon, label, color, gradient, path }) {
       tabIndex={0}
       role="button"
       aria-label={label}
-      onFocus={(e) => {
-        e.currentTarget.style.outline = '2px solid #1a4b6d';
-        e.currentTarget.style.outlineOffset = '2px';
-      }}
-      onBlur={(e) => {
-        e.currentTarget.style.outline = 'none';
-      }}
     >
-      <div className="quick-action-icon" style={{ background: gradient }}>
+      <div className="quick-action-icon">
         <Icon />
       </div>
       <div className="quick-action-label">{label}</div>
       <div className="quick-action-arrow">
-        <FaArrowRight />
+        <ArrowUpRight />
       </div>
     </motion.div>
   );

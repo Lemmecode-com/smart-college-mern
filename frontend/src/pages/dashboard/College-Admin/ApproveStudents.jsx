@@ -751,7 +751,7 @@ const executeToggleActive = async () => {
   }
 
   return (
-    <div className="erp-container" style={{ paddingTop: "0.5rem" }}>
+    <div className="erp-container approved-students-page" style={{ paddingTop: "0.5rem" }}>
         {/* BREADCRUMBS */}
         <Breadcrumb
           items={principalMode
@@ -790,9 +790,6 @@ const executeToggleActive = async () => {
           <div className="stat-card">
             <div
               className="stat-card-icon"
-              style={{
-                background: "linear-gradient(135deg, #4CAF50 0%, #43A047 100%)",
-              }}
             >
               <FaUserCheck />
             </div>
@@ -801,15 +798,11 @@ const executeToggleActive = async () => {
                 {principalMode ? "Total Students" : "Total Approved"}
               </div>
               <div className="stat-card-value">{stats.total}</div>
+              {!principalMode && <small>Students approved</small>}
             </div>
           </div>
         <div className="stat-card">
-          <div
-            className="stat-card-icon"
-            style={{
-              background: "linear-gradient(135deg, #2196F3 0%, #1976D2 100%)",
-            }}
-          >
+          <div className="stat-card-icon">
             <FaBuilding />
           </div>
           <div className="stat-card-content">
@@ -817,15 +810,11 @@ const executeToggleActive = async () => {
             <div className="stat-card-value">
               {Object.keys(stats.byDepartment).length}
             </div>
+            {!principalMode && <small>Departments represented</small>}
           </div>
         </div>
         <div className="stat-card">
-          <div
-            className="stat-card-icon"
-            style={{
-              background: "linear-gradient(135deg, #9C27B0 0%, #7B1FA2 100%)",
-            }}
-          >
+          <div className="stat-card-icon">
             <FaBookOpen />
           </div>
           <div className="stat-card-content">
@@ -833,6 +822,7 @@ const executeToggleActive = async () => {
             <div className="stat-card-value">
               {Object.keys(stats.byCourse).length}
             </div>
+            {!principalMode && <small>Courses represented</small>}
           </div>
         </div>
       </div>
@@ -1272,63 +1262,92 @@ const executeToggleActive = async () => {
   }
 }
         /* ================= STATS GRID ================= */
-        .stats-grid {
+        .approved-students-page .stats-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-          gap: 1.5rem;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 0.85rem;
           margin-bottom: 1.5rem;
         }
 
-        .stat-card {
-          background: white;
-          padding: 1.75rem;
-          border-radius: 16px;
-          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+        .approved-students-page .stat-card {
+          box-sizing: border-box;
+          min-width: 0;
+          min-height: 112px;
+          padding: 1rem 1.1rem;
+          background: #fff;
+          border: 1px solid #e2e8f0;
+          border-radius: 14px;
+          box-shadow: 0 2px 8px rgba(15, 58, 74, 0.06);
           display: flex;
           align-items: center;
-          gap: 1.25rem;
-          border: 1px solid #e2e8f0;
-          border-left: 4px solid #3db5e6;
-          transition: all 0.3s ease;
-          height: 100px;
+          gap: 0.9rem;
+          transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
         }
 
-        .stat-card:hover {
-          transform: translateY(-5px);
-          box-shadow: 0 12px 28px rgba(15, 58, 74, 0.15);
-          border-color: #3db5e6;
+        .approved-students-page .stat-card:hover {
+          transform: translateY(-2px);
+          box-shadow: 0 5px 14px rgba(15, 58, 74, 0.1);
+          border-color: #cbd9e3;
         }
 
-        .stat-card-icon {
-          width: 56px;
-          height: 56px;
-          border-radius: 14px;
+        .approved-students-page .stat-card-icon {
+          width: 42px;
+          height: 42px;
+          border-radius: 12px;
           display: flex;
           align-items: center;
           justify-content: center;
-          color: white;
           flex-shrink: 0;
-          font-size: 1.5rem;
+          font-size: 1.1rem;
+          background: #f1f5f9;
+          color: #475569;
         }
 
-        .stat-card-content {
+        .approved-students-page .stat-card:nth-child(1) .stat-card-icon {
+          background: #e8f5e9;
+          color: #2e7d32;
+        }
+
+        .approved-students-page .stat-card:nth-child(2) .stat-card-icon {
+          background: #e0f7fa;
+          color: #00838f;
+        }
+
+        .approved-students-page .stat-card:nth-child(3) .stat-card-icon {
+          background: #f3e8ff;
+          color: #7e22ce;
+        }
+
+        .approved-students-page .stat-card-content {
           flex: 1;
+          min-width: 0;
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
         }
 
-        .stat-card-label {
-          font-size: 0.9rem;
-          color: #64748b;
+        .approved-students-page .stat-card-label {
+          margin-bottom: 0.15rem;
+          color: #475569;
+          font-size: 0.84rem;
           font-weight: 600;
-          margin-bottom: 0.375rem;
           font-family: 'Inter', sans-serif;
+          line-height: 1.25;
         }
 
-        .stat-card-value {
-          font-size: 2rem;
+        .approved-students-page .stat-card-value {
+          color: #123b49;
+          font-size: 1.65rem;
           font-weight: 700;
-          color: #0f3a4a;
-          line-height: 1;
+          line-height: 1.1;
           font-family: 'Poppins', sans-serif;
+        }
+
+        .approved-students-page .stat-card-content small {
+          margin-top: 0.2rem;
+          color: #84919b;
+          font-size: 0.72rem;
+          line-height: 1.25;
         }
         
         /* ================= CONTROLS CARD ================= */
@@ -1892,24 +1911,25 @@ const executeToggleActive = async () => {
             font-size: 1.5rem;
           }
 
-          .stats-grid {
-            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-            gap: 1rem;
+          .approved-students-page .stats-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.75rem;
           }
 
-          .stat-card {
-            padding: 1.25rem;
-            height: auto;
+          .approved-students-page .stat-card {
+            min-height: 104px;
+            padding: 0.85rem;
+            gap: 0.7rem;
           }
 
-          .stat-card-icon {
-            width: 48px;
-            height: 48px;
-            font-size: 1.25rem;
+          .approved-students-page .stat-card-icon {
+            width: 40px;
+            height: 40px;
+            font-size: 1rem;
           }
 
-          .stat-card-value {
-            font-size: 1.75rem;
+          .approved-students-page .stat-card-value {
+            font-size: 1.55rem;
           }
 
           .erp-card-header {
@@ -2000,12 +2020,20 @@ const executeToggleActive = async () => {
             padding: 6px 12px;
           }
 
-          .stat-card-label {
-            font-size: 0.85rem;
+          .approved-students-page .stat-card-label {
+            font-size: 0.8rem;
           }
 
-          .stat-card-value {
-            font-size: 1.5rem;
+          .approved-students-page .stat-card-value {
+            font-size: 1.45rem;
+          }
+
+          .approved-students-page .stats-grid {
+            grid-template-columns: 1fr;
+          }
+
+          .approved-students-page .stat-card {
+            min-height: 96px;
           }
 
           .erp-page-title {

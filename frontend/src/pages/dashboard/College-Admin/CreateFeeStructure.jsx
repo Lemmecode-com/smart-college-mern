@@ -258,6 +258,8 @@ export default function CreateFeeStructure() {
 
   /* ================= SUBMIT ================= */
   const handleSubmit = async () => {
+    if (loading) return;
+
     setError("");
     setSuccess("");
     setFormErrorSummary(null);
@@ -302,6 +304,7 @@ export default function CreateFeeStructure() {
       });
 
       setSuccess("Fee structure created successfully");
+      window.scrollTo({ top: 0, behavior: "smooth" });
       setDepartmentId("");
       setCourseId("");
       setCategory("");
