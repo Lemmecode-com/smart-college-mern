@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useParams, Link } from "react-router-dom";
-import api from "../../api/axios";
+import axios from "axios";
 import { toast } from "react-toastify";
 import useCountdown from "../../hooks/useCountdown";
 import {
@@ -17,6 +17,33 @@ import {
   FaSpinner,
   FaArrowLeft,
 } from "react-icons/fa";
+
+// Dedicated unauthenticated client for token-based public re-upload so existing
+// browser cookies or global 401 session-expiry broadcasts never interfere.
+const publicApi = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL,
+  withCredentials: false,
+});
+
+publicApi.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.data?.error) {
+      const { error: errorObj } = error.response.data;
+      error.response.data.message = errorObj.message;
+      error.response.data.code = errorObj.code;
+      error.response.data.details = errorObj.details;
+      error.response.data.data = errorObj.data;
+      if (errorObj.attemptsRemaining !== undefined) {
+        error.response.data.attemptsRemaining = errorObj.attemptsRemaining;
+      }
+      if (errorObj.retryAfter !== undefined) {
+        error.response.data.retryAfter = errorObj.retryAfter;
+      }
+    }
+    return Promise.reject(error);
+  },
+);
 
 export default function ReuploadDocument() {
   const { token } = useParams();
@@ -61,7 +88,7 @@ export default function ReuploadDocument() {
       try {
         setLoading(true);
         setError(null);
-        const res = await api.get(`/public/documents/reupload/${token}`);
+        const res = await publicApi.get(`/public/documents/reupload/${token}`);
         if (isMounted) {
           const data = res.data?.data || res.data;
           setDocInfo(data);
@@ -176,7 +203,7 @@ export default function ReuploadDocument() {
       const formData = new FormData();
       formData.append("file", selectedFile);
 
-      const res = await api.post(`/public/documents/reupload/${token}`, formData, {
+      const res = await publicApi.post(`/public/documents/reupload/${token}`, formData, {
         headers: {
           "Content-Type": "multipart/form-data",
         },

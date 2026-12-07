@@ -7,6 +7,27 @@ import { clearStudentDashboardCache } from "../utils/studentDashboardCache";
 const ACCESS_TOKEN_EXPIRY_MS = 2 * 60 * 60 * 1000;
 const TOKEN_EXPIRY_BUFFER_MS = 30 * 1000;
 
+const PUBLIC_EXACT_ROUTES = new Set([
+  "/",
+  "/login",
+  "/forgot-password",
+  "/verify-otp",
+  "/register",
+]);
+const PUBLIC_PREFIX_ROUTES = ["/register/", "/reupload-document/"];
+
+/**
+ * Determine whether a pathname belongs to a standalone public route that should
+ * not trigger /auth/me session restoration or redirect to /login on 401.
+ */
+export function isPublicRoutePath(pathname) {
+  if (!pathname || typeof pathname !== "string") return false;
+  return (
+    PUBLIC_EXACT_ROUTES.has(pathname) ||
+    PUBLIC_PREFIX_ROUTES.some((prefix) => pathname.startsWith(prefix))
+  );
+}
+
 /**
  * Safely wipe sessionStorage and app-specific localStorage caches on logout/invalidation
  * to prevent cross-user data leakage on shared devices.
@@ -105,13 +126,13 @@ const performSessionInvalidation = useCallback(async (reason = "TOKEN_EXPIRED", 
             resetAuthInvalidationGuard();
             setUser(null);
             clearClientStorageCaches();
-            const publicRoutes = ["/", "/login", "/forgot-password", "/verify-otp", "/register"];
-          const onPublicRoute = currentPathname && publicRoutes.some(route =>
-            currentPathname === route || currentPathname.startsWith("/register/")
-          );
-          if (!onPublicRoute) {
-            window.location.href = `/login?session=expired&reason=${encodeURIComponent(reason)}`;
-          }
+            const activePathname =
+              currentPathname ??
+              (typeof window !== "undefined" ? window.location.pathname : null);
+            const onPublicRoute = isPublicRoutePath(activePathname);
+            if (!onPublicRoute) {
+              window.location.href = `/login?session=expired&reason=${encodeURIComponent(reason)}`;
+            }
         }
       }, [clearTokenExpiryTimer]);
 
@@ -352,16 +373,12 @@ const logoutDueToSessionInvalidation = async () => {
       let isCancelled = false;
 
       const run = async () => {
-        if (typeof window !== "undefined") {
-          const publicRoutes = ["/", "/login", "/forgot-password", "/verify-otp", "/register"];
-          const isPublicRoute = publicRoutes.some((route) =>
-            window.location.pathname === route || window.location.pathname.startsWith("/register/")
-          );
-
-           if (isPublicRoute) {
-             setLoading(false);
-             return;
-           }
+        if (
+          typeof window !== "undefined" &&
+          isPublicRoutePath(window.location.pathname)
+        ) {
+          setLoading(false);
+          return;
         }
 
         await checkAuthStatus(() => isCancelled);
