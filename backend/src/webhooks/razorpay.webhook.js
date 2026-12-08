@@ -2,10 +2,65 @@ const crypto = require("crypto");
 const StudentFee = require("../models/studentFee.model");
 const Student = require("../models/student.model");
 const College = require("../models/college.model");
+const RegistrationPayment = require("../models/registrationPayment.model");
 const CollegePaymentConfig = require("../models/collegePaymentConfig.model");
 const emailService = require("../services/email.service");
+const { REGISTRATION_PAYMENT_STATUS } = require("../utils/constants");
+const {
+  settleRegistrationPaymentSuccess,
+  updateNonSettledPaymentState,
+  processRegistrationRefund,
+  processRegistrationDispute,
+} = require("../services/registrationPayment.service");
 const { decryptRazorpayKey, decrypt } = require("../utils/encryption.util");
 const logger = require("../utils/logger");
+
+async function findRegistrationPaymentForRazorpayPayload(payload = {}, collegeId = null) {
+  const orderEntity = payload.order?.entity;
+  const paymentEntity = payload.payment?.entity;
+  const refundEntity = payload.refund?.entity;
+  const disputeEntity = payload.dispute?.entity;
+
+  const regPayId =
+    orderEntity?.notes?.registrationPaymentId ||
+    paymentEntity?.notes?.registrationPaymentId ||
+    refundEntity?.notes?.registrationPaymentId ||
+    disputeEntity?.notes?.registrationPaymentId ||
+    null;
+
+  if (regPayId) {
+    const byId = await RegistrationPayment.findOne({
+      _id: regPayId,
+      ...(collegeId ? { college_id: collegeId } : {}),
+    });
+    if (byId) return byId;
+  }
+
+  const orderId = orderEntity?.id || paymentEntity?.order_id || null;
+  const rzpPaymentId =
+    paymentEntity?.id || refundEntity?.payment_id || disputeEntity?.payment_id || null;
+
+  const orClauses = [];
+  if (orderId) {
+    orClauses.push(
+      { activeOrderId: orderId },
+      { razorpayOrderId: orderId },
+      { "attempts.orderId": orderId },
+    );
+  }
+  if (rzpPaymentId) {
+    orClauses.push(
+      { razorpayPaymentId: rzpPaymentId },
+      { transactionId: rzpPaymentId },
+    );
+  }
+
+  if (orClauses.length === 0) return null;
+  return RegistrationPayment.findOne({
+    ...(collegeId ? { college_id: collegeId } : {}),
+    $or: orClauses,
+  });
+}
 
 /**
  * Get Razorpay instance and webhook secret for a specific college
@@ -131,31 +186,45 @@ exports.handleRazorpayWebhook = async (req, res) => {
   event = req.body;
 
   try {
-    // ✅ Step 1: Extract college ID from order/payment metadata
+    // ✅ Step 1: Extract college ID from order/payment/refund/dispute metadata or linked records
     if (event.payload?.order?.entity?.notes?.collegeId) {
       collegeId = event.payload.order.entity.notes.collegeId;
       logger.logInfo("College ID extracted from order metadata", { collegeId });
     } else if (event.payload?.payment?.entity?.notes?.collegeId) {
       collegeId = event.payload.payment.entity.notes.collegeId;
       logger.logInfo("College ID extracted from payment notes", { collegeId });
-    } else if (event.payload?.payment?.entity?.order_id) {
-      const orderId = event.payload.payment.entity.order_id;
-      const studentFee = await StudentFee.findOne({
-        "installments.razorpayOrderId": orderId,
-      });
-
-      if (studentFee) {
-        if (studentFee.college_id) {
-          collegeId = studentFee.college_id.toString();
-        } else {
-          const student = await Student.findById(studentFee.student_id);
-          if (student) {
-            collegeId = student.college_id.toString();
-          }
-        }
-        logger.logInfo("College ID resolved from fee/student record", {
-          collegeId,
+    } else if (event.payload?.refund?.entity?.notes?.collegeId) {
+      collegeId = event.payload.refund.entity.notes.collegeId;
+    } else if (event.payload?.dispute?.entity?.notes?.collegeId) {
+      collegeId = event.payload.dispute.entity.notes.collegeId;
+    } else {
+      const rp = await findRegistrationPaymentForRazorpayPayload(event.payload, null);
+      if (rp) {
+        collegeId = rp.college_id?.toString();
+      } else if (
+        event.payload?.payment?.entity?.order_id ||
+        event.payload?.order?.entity?.id
+      ) {
+        const orderId =
+          event.payload?.payment?.entity?.order_id ||
+          event.payload?.order?.entity?.id;
+        const studentFee = await StudentFee.findOne({
+          "installments.razorpayOrderId": orderId,
         });
+
+        if (studentFee) {
+          if (studentFee.college_id) {
+            collegeId = studentFee.college_id.toString();
+          } else {
+            const student = await Student.findById(studentFee.student_id);
+            if (student) {
+              collegeId = student.college_id.toString();
+            }
+          }
+          logger.logInfo("College ID resolved from fee/student record", {
+            collegeId,
+          });
+        }
       }
     }
 
@@ -197,19 +266,109 @@ exports.handleRazorpayWebhook = async (req, res) => {
 
     logger.logInfo("Webhook signature verified successfully", { collegeId });
 
+    const webhookEventId =
+      req.headers["x-razorpay-event-id"] ||
+      event.id ||
+      `${event.event}:${
+        event.payload?.payment?.entity?.id ||
+        event.payload?.order?.entity?.id ||
+        event.payload?.refund?.entity?.id ||
+        event.payload?.dispute?.entity?.id ||
+        Date.now()
+      }`;
+
     // ✅ Step 4: Process event based on type
     switch (event.event) {
+      case "payment.authorized": {
+        const regPayment = await findRegistrationPaymentForRazorpayPayload(
+          event.payload,
+          collegeId,
+        );
+        if (regPayment) {
+          const payEntity = event.payload?.payment?.entity;
+          await updateNonSettledPaymentState({
+            paymentId: regPayment._id,
+            targetStatus: REGISTRATION_PAYMENT_STATUS.PROCESSING,
+            gateway: "RAZORPAY",
+            orderId: payEntity?.order_id || regPayment.activeOrderId,
+            source: "WEBHOOK",
+            webhookEventId,
+          });
+        }
+        break;
+      }
+
       case "payment.captured":
-        await handlePaymentCaptured(event.payload, collegeId);
+        await handlePaymentCaptured(event.payload, collegeId, webhookEventId);
         break;
 
       case "order.paid":
-        await handleOrderPaid(event.payload, collegeId);
+        await handleOrderPaid(event.payload, collegeId, webhookEventId);
         break;
 
       case "payment.failed":
-        await handlePaymentFailed(event.payload, collegeId);
+        await handlePaymentFailed(event.payload, collegeId, webhookEventId);
         break;
+
+      case "refund.processed":
+      case "refund.created": {
+        const regPayment = await findRegistrationPaymentForRazorpayPayload(
+          event.payload,
+          collegeId,
+        );
+        if (regPayment) {
+          const refundEntity = event.payload?.refund?.entity;
+          await processRegistrationRefund({
+            paymentId: regPayment._id,
+            collegeId,
+            refundId: refundEntity?.id || `RFD-${webhookEventId}`,
+            gateway: "RAZORPAY",
+            refundAmount: refundEntity?.amount
+              ? refundEntity.amount / 100
+              : regPayment.paidAmount || regPayment.amount,
+            reason:
+              refundEntity?.notes?.reason || "Razorpay registration fee refund",
+            webhookEventId,
+          });
+        }
+        break;
+      }
+
+      case "payment.dispute.created":
+      case "payment.dispute.won":
+      case "payment.dispute.lost":
+      case "payment.dispute.under_review": {
+        const regPayment = await findRegistrationPaymentForRazorpayPayload(
+          event.payload,
+          collegeId,
+        );
+        if (regPayment) {
+          const disputeEntity = event.payload?.dispute?.entity;
+          const outcomeMap = {
+            "payment.dispute.created": "OPEN",
+            "payment.dispute.won": "WON",
+            "payment.dispute.lost": "LOST",
+            "payment.dispute.under_review": "UNDER_REVIEW",
+          };
+          await processRegistrationDispute({
+            paymentId: regPayment._id,
+            collegeId,
+            disputeId: disputeEntity?.id || `DISP-${webhookEventId}`,
+            gateway: "RAZORPAY",
+            reason:
+              disputeEntity?.reason_description ||
+              disputeEntity?.reason_code ||
+              null,
+            amount: disputeEntity?.amount
+              ? disputeEntity.amount / 100
+              : regPayment.amount,
+            outcome: outcomeMap[event.event] || "OPEN",
+            notes: `Razorpay dispute webhook ${event.event}`,
+            webhookEventId,
+          });
+        }
+        break;
+      }
 
       default:
         logger.logWarning(`Event type not handled: ${event.event}`);
@@ -251,8 +410,34 @@ exports.handleRazorpayWebhook = async (req, res) => {
  * 7. Recalculate paidAmount from all PAID installments (source of truth)
  * 8. Atomic claim and dispatch for receipt email
  */
-async function handlePaymentCaptured(payload, collegeId) {
+async function handlePaymentCaptured(payload, collegeId, webhookEventId = null) {
   const { payment, order } = payload;
+
+  const regPayment = await findRegistrationPaymentForRazorpayPayload(payload, collegeId);
+  if (regPayment) {
+    const payEntity = payment?.entity;
+    const orderEntity = order?.entity;
+    const actualCurrency = String(
+      payEntity?.currency || regPayment.currency || "INR",
+    ).toUpperCase();
+
+    await settleRegistrationPaymentSuccess({
+      paymentId: regPayment._id,
+      collegeId,
+      gateway: "RAZORPAY",
+      razorpayOrderId: payEntity?.order_id || orderEntity?.id || regPayment.activeOrderId,
+      razorpayPaymentId: payEntity?.id || null,
+      transactionId: payEntity?.id || orderEntity?.id,
+      paidAmount:
+        payEntity?.amount !== undefined && payEntity?.amount !== null
+          ? payEntity.amount / 100
+          : regPayment.amount,
+      currency: actualCurrency,
+      webhookEventId,
+      source: "WEBHOOK",
+    });
+    return;
+  }
 
   logger.logInfo("[Webhook] payment.captured", {
     paymentId: payment.entity.id,
@@ -521,8 +706,29 @@ async function handlePaymentCaptured(payload, collegeId) {
  * NOTE: This event typically fires after payment.captured.
  * We process it with idempotency guards and atomic email claim.
  */
-async function handleOrderPaid(payload, collegeId) {
+async function handleOrderPaid(payload, collegeId, webhookEventId = null) {
   const { order } = payload;
+
+  const regPayment = await findRegistrationPaymentForRazorpayPayload(payload, collegeId);
+  if (regPayment) {
+    const orderEntity = order?.entity;
+    const payEntity = payload?.payment?.entity;
+    await settleRegistrationPaymentSuccess({
+      paymentId: regPayment._id,
+      collegeId,
+      gateway: "RAZORPAY",
+      razorpayOrderId: orderEntity?.id || regPayment.activeOrderId,
+      razorpayPaymentId: payEntity?.id || null,
+      transactionId: payEntity?.id || orderEntity?.id,
+      paidAmount: orderEntity?.amount_paid
+        ? orderEntity.amount_paid / 100
+        : regPayment.amount,
+      currency: (orderEntity?.currency || regPayment.currency || "INR").toUpperCase(),
+      webhookEventId,
+      source: "WEBHOOK",
+    });
+    return;
+  }
 
   logger.logInfo("[Webhook] order.paid", {
     orderId: order.entity.id,
@@ -746,8 +952,25 @@ async function handleOrderPaid(payload, collegeId) {
  * Records failure information and keeps status as PENDING for retry.
  * Prevents reverting an installment that is already PAID.
  */
-async function handlePaymentFailed(payload, collegeId) {
+async function handlePaymentFailed(payload, collegeId, webhookEventId = null) {
   const { payment } = payload;
+
+  const regPayment = await findRegistrationPaymentForRazorpayPayload(payload, collegeId);
+  if (regPayment) {
+    const payEntity = payment?.entity;
+    await updateNonSettledPaymentState({
+      paymentId: regPayment._id,
+      targetStatus: REGISTRATION_PAYMENT_STATUS.FAILED,
+      gateway: "RAZORPAY",
+      orderId: payEntity?.order_id || regPayment.activeOrderId,
+      failureReason: `${payEntity?.error_code || "PAYMENT_FAILED"}: ${
+        payEntity?.error_description || "Payment failed at Razorpay"
+      }`,
+      source: "WEBHOOK",
+      webhookEventId,
+    });
+    return;
+  }
 
   logger.logError("[Webhook] payment.failed", {
     paymentId: payment.entity.id,

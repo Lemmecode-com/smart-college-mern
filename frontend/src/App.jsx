@@ -56,6 +56,8 @@ import LandingPage from "./pages/LandingPage";
 /* ================= AUTH ================= */
 import Login from "./pages/auth/Login";
 import StudentRegister from "./pages/auth/StudentRegister";
+import RegistrationPaymentSuccess from "./pages/auth/RegistrationPaymentSuccess";
+import RegistrationPaymentCancel from "./pages/auth/RegistrationPaymentCancel";
 import ReuploadDocument from "./pages/auth/ReuploadDocument";
 import ForgotPassword from "./pages/auth/ForgotPassword";
 import VerifyOTP from "./pages/auth/VerifyOTP";
@@ -223,6 +225,12 @@ const EditParent = lazy(
 );
 const FeeSetting = lazy(
   () => import("./pages/dashboard/College-Admin/SystemSetting/FeeSetting"),
+);
+const RegistrationWaivers = lazy(
+  () => import("./pages/dashboard/College-Admin/RegistrationWaivers"),
+);
+const RegistrationReconciliation = lazy(
+  () => import("./pages/dashboard/College-Admin/RegistrationReconciliation"),
 );
 const GeneralSetting = lazy(
   () => import("./pages/dashboard/College-Admin/SystemSetting/GeneralSetting"),
@@ -659,6 +667,14 @@ function AppContent({
                   <StudentRegister />
                 </GuestRoute>
               }
+            />
+            <Route
+              path="/registration-payment/success"
+              element={<RegistrationPaymentSuccess />}
+            />
+            <Route
+              path="/registration-payment/cancel"
+              element={<RegistrationPaymentCancel />}
             />
             <Route
               path="/reupload-document/:token"
@@ -1789,6 +1805,33 @@ function AppContent({
                 element={
                   <ProtectedRoute allowedRoles={["COLLEGE_ADMIN", "PRINCIPAL"]}>
                     <PendingApprovals />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/admissions/registration-waivers"
+                element={
+                  <ProtectedRoute
+                    allowedRoles={[
+                      "COLLEGE_ADMIN",
+                      "PRINCIPAL",
+                      "ADMISSION_OFFICER",
+                      "ACCOUNTANT",
+                    ]}
+                  >
+                    <RegistrationWaivers />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/finance/registration-reconciliation"
+                element={
+                  <ProtectedRoute
+                    allowedRoles={["COLLEGE_ADMIN", "ACCOUNTANT"]}
+                  >
+                    <RegistrationReconciliation />
                   </ProtectedRoute>
                 }
               />

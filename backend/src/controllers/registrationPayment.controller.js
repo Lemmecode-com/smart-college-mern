@@ -1,0 +1,923 @@
+const bcrypt = require("bcryptjs");
+const crypto = require("crypto");
+const College = require("../models/college.model");
+const Student = require("../models/student.model");
+const User = require("../models/user.model");
+const Course = require("../models/course.model");
+const Department = require("../models/department.model");
+const RegistrationPayment = require("../models/registrationPayment.model");
+const AppError = require("../utils/AppError");
+const ApiResponse = require("../utils/ApiResponse");
+const {
+  STUDENT_STATUS,
+  REGISTRATION_PAYMENT_STATUS,
+  WAIVER_STATUS,
+} = require("../utils/constants");
+const collegeRazorpayService = require("../services/collegeRazorpay.service");
+const collegeStripeService = require("../services/collegeStripe.service");
+const { generateRegistrationReceiptPdf } = require("../utils/pdfReceipt");
+const {
+  SETTLED_STATUSES,
+  generatePaymentTokenPair,
+  buildTransactionEvent,
+  getCollegePublicPaymentOptions,
+  sanitizePublicRegistrationPayment,
+  verifyScopedPaymentToken,
+  settleRegistrationPaymentSuccess,
+  updateNonSettledPaymentState,
+  probeGatewayAndReconcileIfPaid,
+} = require("../services/registrationPayment.service");
+
+function extractPaymentToken(req) {
+  return (
+    req.body?.token ||
+    req.query?.token ||
+    req.headers["x-registration-payment-token"] ||
+    null
+  );
+}
+
+async function authorizePublicPaymentRequest(req, paymentId) {
+  const rawToken = extractPaymentToken(req);
+  const payment = await verifyScopedPaymentToken({ rawToken });
+  if (String(payment._id) !== String(paymentId)) {
+    throw new AppError(
+      "Payment token does not match the requested payment record",
+      403,
+      "PAYMENT_TOKEN_SCOPE_MISMATCH",
+    );
+  }
+  return payment;
+}
+
+/**
+ * POST /api/public/registration-fee/resume
+ * Resume unpaid PENDING_PAYMENT registration (or check settled status) using email + password.
+ */
+exports.resumeRegistrationPayment = async (req, res, next) => {
+  try {
+    const { collegeCode, email, password } = req.body || {};
+    if (!collegeCode || !email || !password) {
+      throw new AppError(
+        "College code, email, and password are required",
+        400,
+        "VALIDATION_ERROR",
+      );
+    }
+
+    const college = await College.findOne({
+      code: String(collegeCode).trim().toUpperCase(),
+    }).select("name code registrationFeeConfig");
+    if (!college) {
+      throw new AppError("College not found", 404, "COLLEGE_NOT_FOUND");
+    }
+
+    const student = await Student.findOne({
+      college_id: college._id,
+      email: String(email).trim().toLowerCase(),
+    });
+    if (!student) {
+      throw new AppError("Invalid registration credentials", 401, "INVALID_CREDENTIALS");
+    }
+
+    const user = await User.findById(student.user_id);
+    const passwordValid =
+      user && (await bcrypt.compare(String(password), user.password));
+    if (!passwordValid) {
+      throw new AppError("Invalid registration credentials", 401, "INVALID_CREDENTIALS");
+    }
+
+    const payment = await RegistrationPayment.findOne({
+      college_id: college._id,
+      student_id: student._id,
+    });
+    if (!payment) {
+      throw new AppError(
+        "No registration fee payment record exists for this application",
+        404,
+        "PAYMENT_NOT_FOUND",
+      );
+    }
+
+    if (!SETTLED_STATUSES.has(payment.status)) {
+      await probeGatewayAndReconcileIfPaid(payment, { source: "CHECKOUT_API", req });
+    }
+
+    const refreshedPayment = await RegistrationPayment.findById(payment._id);
+    const refreshedStudent = await Student.findById(student._id);
+    const tokenPair = generatePaymentTokenPair();
+
+    refreshedPayment.paymentTokenHash = tokenPair.tokenHash;
+    refreshedPayment.paymentTokenExpiresAt = tokenPair.expiresAt;
+    await refreshedPayment.save();
+
+    const paymentOptions = await getCollegePublicPaymentOptions(college._id);
+
+    return ApiResponse.success(
+      res,
+      {
+        student: {
+          _id: refreshedStudent._id,
+          fullName: refreshedStudent.fullName,
+          email: refreshedStudent.email,
+          status: refreshedStudent.status,
+          registrationFeeStatus: refreshedStudent.registrationFeeStatus,
+          disputeHold: refreshedStudent.disputeHold,
+        },
+        college: {
+          _id: college._id,
+          name: college.name,
+          code: college.code,
+        },
+        registrationPayment: sanitizePublicRegistrationPayment(refreshedPayment),
+        paymentToken: tokenPair.rawToken,
+        paymentTokenExpiresAt: tokenPair.expiresAt,
+        paymentOptions,
+      },
+      SETTLED_STATUSES.has(refreshedPayment.status)
+        ? "Registration fee already settled. Application submitted to approval queue."
+        : "Registration payment session resumed.",
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /api/public/registration-fee/:paymentId/status
+ * Fetch current payment status, snapshotted fee details, event timeline, and gateway options.
+ * Optional `?sync=true` polls Stripe/Razorpay APIs for missed callbacks.
+ */
+exports.getCheckoutSessionDetails = async (req, res, next) => {
+  try {
+    const payment = await authorizePublicPaymentRequest(req, req.params.paymentId);
+
+    if (req.query.sync === "true" && !SETTLED_STATUSES.has(payment.status)) {
+      await probeGatewayAndReconcileIfPaid(payment, { source: "VERIFY_API", req });
+    }
+
+    const refreshed = await RegistrationPayment.findById(payment._id);
+    const [student, college, paymentOptions] = await Promise.all([
+      Student.findById(refreshed.student_id)
+        .populate("department_id", "name")
+        .populate("course_id", "name")
+        .select("fullName email status registrationFeeStatus disputeHold department_id course_id college_id"),
+      College.findById(refreshed.college_id).select("name code"),
+      getCollegePublicPaymentOptions(refreshed.college_id),
+    ]);
+
+    return ApiResponse.success(
+      res,
+      {
+        payment: sanitizePublicRegistrationPayment(refreshed),
+        student,
+        college,
+        paymentOptions,
+      },
+      "Registration payment status retrieved",
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/public/registration-fee/:paymentId/checkout
+ * Initialize a Razorpay order or Stripe Checkout Session using snapshotted fee amount.
+ */
+exports.createCheckoutOrder = async (req, res, next) => {
+  try {
+    const authPayment = await authorizePublicPaymentRequest(req, req.params.paymentId);
+
+    // Layer-2 pre-flight probe: prevent double charging if a prior attempt already settled!
+    if (!SETTLED_STATUSES.has(authPayment.status)) {
+      await probeGatewayAndReconcileIfPaid(authPayment, { source: "CHECKOUT_API", req });
+    }
+
+    const payment = await RegistrationPayment.findById(authPayment._id);
+    const student = await Student.findById(payment.student_id).populate("course_id", "name");
+
+    if (
+      payment.status === REGISTRATION_PAYMENT_STATUS.WAIVED ||
+      payment.waiver?.status === WAIVER_STATUS.APPROVED
+    ) {
+      throw new AppError(
+        "Registration fee has already been waived.",
+        409,
+        "FEE_ALREADY_WAIVED",
+      );
+    }
+
+    if (SETTLED_STATUSES.has(payment.status)) {
+      throw new AppError(
+        "Registration fee has already been paid. No additional payment is required.",
+        409,
+        "ALREADY_PAID",
+      );
+    }
+
+    if (
+      [
+        REGISTRATION_PAYMENT_STATUS.DISPUTED,
+        REGISTRATION_PAYMENT_STATUS.CHARGED_BACK,
+        REGISTRATION_PAYMENT_STATUS.REFUNDED,
+      ].includes(payment.status)
+    ) {
+      throw new AppError(
+        `Checkout blocked because payment is in ${payment.status} state. Please contact college finance.`,
+        409,
+        "PAYMENT_STATE_LOCKED",
+      );
+    }
+
+    const now = new Date();
+    const isProcessingActive =
+      payment.status === REGISTRATION_PAYMENT_STATUS.PROCESSING &&
+      ((payment.checkoutLockExpiresAt &&
+        new Date(payment.checkoutLockExpiresAt) > now) ||
+        !payment.activeAttemptExpiresAt ||
+        new Date(payment.activeAttemptExpiresAt) > now);
+
+    if (isProcessingActive) {
+      throw new AppError(
+        "A payment attempt is already in progress. Please wait or refresh payment status.",
+        409,
+        "PAYMENT_IN_PROGRESS",
+      );
+    }
+
+    const paymentOptions = await getCollegePublicPaymentOptions(payment.college_id);
+    if (!paymentOptions.hasActiveGateway) {
+      throw new AppError(
+        "No active payment gateway is configured for this college.",
+        503,
+        "PAYMENT_GATEWAY_UNAVAILABLE",
+      );
+    }
+
+    const requestedGateway = req.body?.gateway
+      ? String(req.body.gateway).trim().toLowerCase()
+      : paymentOptions.defaultGateway;
+
+    if (!requestedGateway || !["razorpay", "stripe"].includes(requestedGateway)) {
+      throw new AppError(
+        "Please select a supported payment gateway (razorpay or stripe).",
+        400,
+        "INVALID_GATEWAY",
+      );
+    }
+
+    const isGatewayActive = paymentOptions.gateways.some(
+      (g) => g.code === requestedGateway,
+    );
+    if (!isGatewayActive) {
+      throw new AppError(
+        `${requestedGateway} is not enabled for this college.`,
+        400,
+        "GATEWAY_NOT_ACTIVE",
+      );
+    }
+
+    const gatewayUpper = requestedGateway.toUpperCase();
+    const lockedAmount = Number(payment.amount);
+    const lockedCurrency = (payment.currency || "INR").toUpperCase();
+
+    // If an active unexpired gateway order/session already exists for INITIATED state & same gateway, reuse it cleanly
+    const hasReusableActiveOrder =
+      payment.status === REGISTRATION_PAYMENT_STATUS.INITIATED &&
+      payment.paymentGateway === gatewayUpper &&
+      payment.activeAttemptExpiresAt &&
+      new Date(payment.activeAttemptExpiresAt) > now &&
+      ((gatewayUpper === "RAZORPAY" && payment.activeOrderId) ||
+        (gatewayUpper === "STRIPE" &&
+          payment.activeSessionId &&
+          payment.activeCheckoutUrl));
+
+    if (hasReusableActiveOrder) {
+      if (gatewayUpper === "RAZORPAY") {
+        const rzpCfg = await collegeRazorpayService.getCollegeRazorpayConfig(
+          payment.college_id,
+        );
+        return ApiResponse.success(
+          res,
+          {
+            alreadyPaid: false,
+            reused: true,
+            gateway: "RAZORPAY",
+            keyId: rzpCfg.config?.credentials?.keyId || null,
+            orderId: payment.activeOrderId,
+            amount: Math.round(lockedAmount * 100),
+            currency: lockedCurrency,
+            prefill: {
+              name: student?.fullName || "",
+              email: student?.email || "",
+              contact: student?.mobileNumber || "",
+            },
+            registrationPayment: sanitizePublicRegistrationPayment(payment),
+          },
+          "Active Razorpay registration checkout order reused",
+        );
+      }
+
+      return ApiResponse.success(
+        res,
+        {
+          alreadyPaid: false,
+          reused: true,
+          gateway: "STRIPE",
+          sessionId: payment.activeSessionId,
+          checkoutUrl: payment.activeCheckoutUrl,
+          amount: lockedAmount,
+          currency: lockedCurrency,
+          registrationPayment: sanitizePublicRegistrationPayment(payment),
+        },
+        "Active Stripe registration checkout session reused",
+      );
+    }
+
+    // Atomic concurrency lock: only ONE concurrent checkout call can reserve slot and invoke gateway SDK
+    const lockToken = crypto.randomBytes(16).toString("hex");
+    const lockUntil = new Date(now.getTime() + 60 * 1000);
+    const previousStatus = payment.status;
+
+    const lockedDoc = await RegistrationPayment.findOneAndUpdate(
+      {
+        _id: payment._id,
+        status: {
+          $in: [
+            REGISTRATION_PAYMENT_STATUS.INITIATED,
+            REGISTRATION_PAYMENT_STATUS.FAILED,
+            REGISTRATION_PAYMENT_STATUS.CANCELLED,
+            REGISTRATION_PAYMENT_STATUS.EXPIRED,
+            ...(payment.status === REGISTRATION_PAYMENT_STATUS.PROCESSING &&
+            !isProcessingActive
+              ? [REGISTRATION_PAYMENT_STATUS.PROCESSING]
+              : []),
+          ],
+        },
+        $or: [
+          { checkoutLockExpiresAt: null },
+          { checkoutLockExpiresAt: { $lte: now } },
+        ],
+      },
+      {
+        $set: {
+          status: REGISTRATION_PAYMENT_STATUS.PROCESSING,
+          paymentGateway: gatewayUpper,
+          checkoutLockToken: lockToken,
+          checkoutLockExpiresAt: lockUntil,
+        },
+      },
+      { new: true },
+    );
+
+    if (!lockedDoc) {
+      throw new AppError(
+        "A payment attempt is already in progress. Please wait or refresh payment status.",
+        409,
+        "PAYMENT_IN_PROGRESS",
+      );
+    }
+
+    const college = await College.findById(payment.college_id).select("name code");
+    const metadataPayload = {
+      paymentPurpose: "REGISTRATION_FEE",
+      collegeId: String(payment.college_id),
+      studentId: String(payment.student_id),
+      registrationPaymentId: String(payment._id),
+    };
+
+    try {
+      if (requestedGateway === "razorpay") {
+        const [razorpay, rzpCfg] = await Promise.all([
+          collegeRazorpayService.getRazorpayInstance(payment.college_id),
+          collegeRazorpayService.getCollegeRazorpayConfig(payment.college_id),
+        ]);
+
+        const order = await razorpay.orders.create({
+          amount: Math.round(lockedAmount * 100),
+          currency: lockedCurrency,
+          receipt: `REG_${String(payment._id).slice(-12)}`,
+          notes: metadataPayload,
+        });
+
+        const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+        const attemptEntry = {
+          attemptId: `ATT-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          gateway: "RAZORPAY",
+          orderId: order.id,
+          amount: lockedAmount,
+          status: REGISTRATION_PAYMENT_STATUS.INITIATED,
+          initiatedAt: new Date(),
+          expiresAt,
+        };
+
+        const updated = await RegistrationPayment.findOneAndUpdate(
+          { _id: payment._id, checkoutLockToken: lockToken },
+          {
+            $set: {
+              status: REGISTRATION_PAYMENT_STATUS.INITIATED,
+              paymentGateway: "RAZORPAY",
+              razorpayOrderId: order.id,
+              activeOrderId: order.id,
+              activeSessionId: null,
+              activeCheckoutUrl: null,
+              activeAttemptExpiresAt: expiresAt,
+              checkoutLockToken: null,
+              checkoutLockExpiresAt: null,
+            },
+            $push: {
+              attempts: attemptEntry,
+              events: buildTransactionEvent({
+                eventType: `STATE_${REGISTRATION_PAYMENT_STATUS.INITIATED}`,
+                source: "CHECKOUT_API",
+                previousStatus,
+                newStatus: REGISTRATION_PAYMENT_STATUS.INITIATED,
+                gateway: "RAZORPAY",
+                gatewayRefId: order.id,
+              }),
+            },
+          },
+          { new: true },
+        );
+
+        return ApiResponse.success(
+          res,
+          {
+            alreadyPaid: false,
+            gateway: "RAZORPAY",
+            keyId: rzpCfg.config?.credentials?.keyId || null,
+            orderId: order.id,
+            amount: order.amount,
+            currency: order.currency || lockedCurrency,
+            prefill: {
+              name: student?.fullName || "",
+              email: student?.email || "",
+              contact: student?.mobileNumber || "",
+            },
+            registrationPayment: sanitizePublicRegistrationPayment(updated),
+          },
+          "Razorpay registration checkout order created",
+        );
+      }
+
+      // Stripe Checkout Session
+      const stripe = await collegeStripeService.getStripeInstance(payment.college_id);
+      const frontendOrigin = (process.env.FRONTEND_URL || "http://localhost:5173").replace(
+        /\/$/,
+        "",
+      );
+
+      const session = await stripe.checkout.sessions.create({
+        mode: "payment",
+        payment_method_types: ["card"],
+        customer_email: student?.email,
+        client_reference_id: String(payment._id),
+        line_items: [
+          {
+            price_data: {
+              currency: lockedCurrency.toLowerCase(),
+              product_data: {
+                name: `Registration Fee — ${college?.name || "NOVAA College"}`,
+                description: `Application for ${student?.course_id?.name || "Admission"}`,
+              },
+              unit_amount: Math.round(lockedAmount * 100),
+            },
+            quantity: 1,
+          },
+        ],
+        metadata: metadataPayload,
+        payment_intent_data: {
+          metadata: metadataPayload,
+        },
+        success_url: `${frontendOrigin}/registration-payment/success?paymentId=${payment._id}&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${frontendOrigin}/registration-payment/cancel?paymentId=${payment._id}`,
+      });
+
+      const expiresAt = session.expires_at
+        ? new Date(session.expires_at * 1000)
+        : new Date(Date.now() + 30 * 60 * 1000);
+      const attemptEntry = {
+        attemptId: `ATT-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        gateway: "STRIPE",
+        sessionId: session.id,
+        amount: lockedAmount,
+        status: REGISTRATION_PAYMENT_STATUS.INITIATED,
+        initiatedAt: new Date(),
+        expiresAt,
+      };
+
+      const updated = await RegistrationPayment.findOneAndUpdate(
+        { _id: payment._id, checkoutLockToken: lockToken },
+        {
+          $set: {
+            status: REGISTRATION_PAYMENT_STATUS.INITIATED,
+            paymentGateway: "STRIPE",
+            stripeSessionId: session.id,
+            activeSessionId: session.id,
+            activeOrderId: null,
+            activeCheckoutUrl: session.url || null,
+            activeAttemptExpiresAt: expiresAt,
+            checkoutLockToken: null,
+            checkoutLockExpiresAt: null,
+          },
+          $push: {
+            attempts: attemptEntry,
+            events: buildTransactionEvent({
+              eventType: `STATE_${REGISTRATION_PAYMENT_STATUS.INITIATED}`,
+              source: "CHECKOUT_API",
+              previousStatus,
+              newStatus: REGISTRATION_PAYMENT_STATUS.INITIATED,
+              gateway: "STRIPE",
+              gatewayRefId: session.id,
+            }),
+          },
+        },
+        { new: true },
+      );
+
+      return ApiResponse.success(
+        res,
+        {
+          alreadyPaid: false,
+          gateway: "STRIPE",
+          sessionId: session.id,
+          checkoutUrl: session.url,
+          amount: lockedAmount,
+          currency: lockedCurrency,
+          registrationPayment: sanitizePublicRegistrationPayment(updated),
+        },
+        "Stripe registration checkout session created",
+      );
+    } catch (gatewayErr) {
+      await RegistrationPayment.updateOne(
+        { _id: payment._id, checkoutLockToken: lockToken },
+        {
+          $set: {
+            status:
+              previousStatus === REGISTRATION_PAYMENT_STATUS.PROCESSING
+                ? REGISTRATION_PAYMENT_STATUS.FAILED
+                : previousStatus,
+            checkoutLockToken: null,
+            checkoutLockExpiresAt: null,
+          },
+        },
+      );
+      throw gatewayErr;
+    }
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/public/registration-fee/:paymentId/verify/razorpay
+ * Verify Razorpay signature and settle payment idempotently.
+ */
+exports.verifyRazorpayRegistrationPayment = async (req, res, next) => {
+  try {
+    const payment = await authorizePublicPaymentRequest(req, req.params.paymentId);
+    const {
+      razorpay_order_id,
+      razorpay_payment_id,
+      razorpay_signature,
+    } = req.body || {};
+
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+      throw new AppError(
+        "Razorpay order ID, payment ID, and signature are required",
+        400,
+        "VALIDATION_ERROR",
+      );
+    }
+
+    if (SETTLED_STATUSES.has(payment.status)) {
+      const student = await Student.findById(payment.student_id);
+      return ApiResponse.success(
+        res,
+        {
+          alreadyPaid: true,
+          payment: sanitizePublicRegistrationPayment(payment),
+          student,
+        },
+        "Registration payment already verified",
+      );
+    }
+
+    const orderMatches =
+      payment.razorpayOrderId === razorpay_order_id ||
+      payment.activeOrderId === razorpay_order_id ||
+      (payment.attempts || []).some((a) => a.orderId === razorpay_order_id);
+
+    if (!orderMatches) {
+      throw new AppError(
+        "Razorpay order does not belong to this registration payment",
+        400,
+        "ORDER_MISMATCH",
+      );
+    }
+
+    const { keySecret } = await collegeRazorpayService.getCollegeRazorpayConfig(
+      payment.college_id,
+    );
+    const expectedSig = crypto
+      .createHmac("sha256", keySecret)
+      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+      .digest("hex");
+
+    const sigBuf = Buffer.from(String(razorpay_signature), "utf8");
+    const expBuf = Buffer.from(expectedSig, "utf8");
+    const valid =
+      sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
+
+    if (!valid) {
+      await updateNonSettledPaymentState({
+        paymentId: payment._id,
+        targetStatus: REGISTRATION_PAYMENT_STATUS.FAILED,
+        gateway: "RAZORPAY",
+        orderId: razorpay_order_id,
+        failureReason: "Invalid Razorpay payment signature",
+        source: "VERIFY_API",
+      });
+      throw new AppError("Invalid payment signature", 400, "INVALID_SIGNATURE");
+    }
+
+    const settled = await settleRegistrationPaymentSuccess({
+      paymentId: payment._id,
+      collegeId: payment.college_id,
+      gateway: "RAZORPAY",
+      razorpayOrderId: razorpay_order_id,
+      razorpayPaymentId: razorpay_payment_id,
+      transactionId: razorpay_payment_id,
+      paidAmount: payment.amount,
+      currency: payment.currency || "INR",
+      req,
+      source: "VERIFY_API",
+    });
+
+    return ApiResponse.success(
+      res,
+      {
+        alreadyPaid: settled.alreadyPaid,
+        payment: sanitizePublicRegistrationPayment(settled.payment),
+        student: settled.student,
+      },
+      "Registration fee verified. Application is now in the college approval queue.",
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/public/registration-fee/:paymentId/verify/stripe
+ * Retrieve Stripe Checkout session from gateway API and settle idempotently.
+ */
+exports.verifyStripeRegistrationSession = async (req, res, next) => {
+  try {
+    const rawToken = extractPaymentToken(req);
+    const { sessionId } = req.body || {};
+
+    let payment;
+    if (rawToken) {
+      payment = await authorizePublicPaymentRequest(req, req.params.paymentId);
+    } else if (sessionId) {
+      payment = await RegistrationPayment.findById(req.params.paymentId);
+      if (!payment) {
+        throw new AppError("Registration payment record not found", 404, "PAYMENT_NOT_FOUND");
+      }
+      const sessionMatched =
+        payment.activeSessionId === sessionId ||
+        payment.stripeSessionId === sessionId ||
+        (payment.attempts || []).some((a) => a.sessionId === sessionId);
+      if (!sessionMatched) {
+        throw new AppError(
+          "Invalid session for this registration payment",
+          403,
+          "SESSION_MISMATCH",
+        );
+      }
+    } else {
+      throw new AppError(
+        "Registration payment token or Stripe session ID is required",
+        401,
+        "PAYMENT_TOKEN_MISSING",
+      );
+    }
+
+    if (SETTLED_STATUSES.has(payment.status)) {
+      const student = await Student.findById(payment.student_id);
+      return ApiResponse.success(
+        res,
+        {
+          alreadyPaid: true,
+          payment: sanitizePublicRegistrationPayment(payment),
+          student,
+        },
+        "Registration payment already verified",
+      );
+    }
+
+    const effectiveSessionId =
+      sessionId || payment.activeSessionId || payment.stripeSessionId;
+    if (!effectiveSessionId) {
+      throw new AppError("Stripe session ID is required", 400, "SESSION_ID_MISSING");
+    }
+
+    const stripe = await collegeStripeService.getStripeInstance(payment.college_id);
+    const session = await stripe.checkout.sessions.retrieve(effectiveSessionId, {
+      expand: ["payment_intent"],
+    });
+
+    if (
+      session.metadata?.registrationPaymentId &&
+      String(session.metadata.registrationPaymentId) !== String(payment._id)
+    ) {
+      throw new AppError(
+        "Stripe session metadata mismatch",
+        403,
+        "SESSION_MISMATCH",
+      );
+    }
+
+    if (session.payment_status === "paid") {
+      const piObj =
+        typeof session.payment_intent === "object" ? session.payment_intent : null;
+      const stripePiId =
+        typeof session.payment_intent === "string"
+          ? session.payment_intent
+          : piObj?.id || null;
+      const settled = await settleRegistrationPaymentSuccess({
+        paymentId: payment._id,
+        collegeId: payment.college_id,
+        gateway: "STRIPE",
+        stripeSessionId: session.id,
+        stripePaymentIntentId: stripePiId,
+        transactionId: stripePiId || session.id,
+        paidAmount: session.amount_total ? session.amount_total / 100 : payment.amount,
+        currency: (session.currency || payment.currency || "INR").toUpperCase(),
+        req,
+        source: "VERIFY_API",
+      });
+
+      return ApiResponse.success(
+        res,
+        {
+          alreadyPaid: settled.alreadyPaid,
+          payment: sanitizePublicRegistrationPayment(settled.payment),
+          student: settled.student,
+        },
+        "Stripe registration payment verified. Application submitted for approval.",
+      );
+    }
+
+    if (session.status === "expired") {
+      const updated = await updateNonSettledPaymentState({
+        paymentId: payment._id,
+        targetStatus: REGISTRATION_PAYMENT_STATUS.EXPIRED,
+        gateway: "STRIPE",
+        sessionId: session.id,
+        failureReason: "Stripe Checkout session expired",
+        source: "VERIFY_API",
+      });
+      return ApiResponse.success(
+        res,
+        {
+          alreadyPaid: false,
+          settled: false,
+          payment: sanitizePublicRegistrationPayment(updated),
+        },
+        "Payment session expired. You may retry payment.",
+      );
+    }
+
+    const piStatus =
+      typeof session.payment_intent === "object"
+        ? session.payment_intent?.status
+        : null;
+    if (piStatus === "processing") {
+      const updated = await updateNonSettledPaymentState({
+        paymentId: payment._id,
+        targetStatus: REGISTRATION_PAYMENT_STATUS.PROCESSING,
+        gateway: "STRIPE",
+        sessionId: session.id,
+        source: "VERIFY_API",
+      });
+      return ApiResponse.success(
+        res,
+        {
+          alreadyPaid: false,
+          settled: false,
+          payment: sanitizePublicRegistrationPayment(updated),
+        },
+        "Payment is currently processing.",
+      );
+    }
+
+    return ApiResponse.success(
+      res,
+      {
+        alreadyPaid: false,
+        settled: false,
+        payment: sanitizePublicRegistrationPayment(payment),
+      },
+      "Payment is not completed yet.",
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/public/registration-fee/:paymentId/mark-client-state
+ * Record PROCESSING / CANCELLED / FAILED client telemetry safely without regressing settled records.
+ */
+exports.markClientPaymentState = async (req, res, next) => {
+  try {
+    const payment = await authorizePublicPaymentRequest(req, req.params.paymentId);
+    const { targetState, gateway, orderId, sessionId, reason } = req.body || {};
+
+    const allowed = [
+      REGISTRATION_PAYMENT_STATUS.PROCESSING,
+      REGISTRATION_PAYMENT_STATUS.CANCELLED,
+      REGISTRATION_PAYMENT_STATUS.FAILED,
+    ];
+    if (!allowed.includes(targetState)) {
+      throw new AppError("Invalid client state transition", 400, "INVALID_STATE");
+    }
+
+    const updated = await updateNonSettledPaymentState({
+      paymentId: payment._id,
+      targetStatus: targetState,
+      gateway: gateway ? String(gateway).toUpperCase() : payment.paymentGateway,
+      orderId: orderId || null,
+      sessionId: sessionId || null,
+      failureReason: reason || null,
+      source: "CHECKOUT_API",
+    });
+
+    return ApiResponse.success(
+      res,
+      { payment: sanitizePublicRegistrationPayment(updated) },
+      "Registration payment state updated",
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /api/public/registration-fee/:paymentId/receipt
+ * Download Phase-1 non-GST Registration Fee PDF Receipt for settled/waived payment.
+ */
+exports.downloadPublicRegistrationReceipt = async (req, res, next) => {
+  try {
+    const payment = await authorizePublicPaymentRequest(req, req.params.paymentId);
+
+    if (!SETTLED_STATUSES.has(payment.status)) {
+      throw new AppError(
+        "Receipt is available only after payment is settled or waived",
+        409,
+        "RECEIPT_NOT_AVAILABLE",
+      );
+    }
+
+    const [student, college] = await Promise.all([
+      Student.findById(payment.student_id)
+        .populate("department_id", "name")
+        .populate("course_id", "name")
+        .lean(),
+      College.findById(payment.college_id).select("name code").lean(),
+    ]);
+
+    const pdfBuffer = await generateRegistrationReceiptPdf({
+      collegeName: college?.name,
+      collegeCode: college?.code,
+      studentName: student?.fullName,
+      applicantEmail: student?.email,
+      departmentName: student?.department_id?.name,
+      courseName: student?.course_id?.name,
+      receiptNumber: payment.receiptNumber,
+      transactionId: payment.transactionId,
+      paymentGateway: payment.paymentGateway,
+      paidAmount:
+        payment.status === REGISTRATION_PAYMENT_STATUS.WAIVED
+          ? payment.amount
+          : payment.paidAmount || payment.amount,
+      currency: payment.currency || "INR",
+      paidAt: payment.paidAt || payment.updatedAt,
+      waived: payment.status === REGISTRATION_PAYMENT_STATUS.WAIVED,
+      waiverRemarks: payment.waiver?.reviewRemarks || payment.waiver?.reasonDetails || null,
+    });
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="registration-receipt-${payment.receiptNumber || payment._id}.pdf"`,
+    );
+    return res.send(pdfBuffer);
+  } catch (error) {
+    next(error);
+  }
+};
+

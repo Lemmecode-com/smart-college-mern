@@ -1,0 +1,477 @@
+import { useContext, useEffect, useState, useCallback } from "react";
+import { AuthContext } from "../../../auth/AuthContext";
+import api from "../../../api/axios";
+import Breadcrumb from "../../../components/Breadcrumb";
+import PageHeader from "../../../components/PageHeader";
+import { toast } from "react-toastify";
+import {
+  FaCheckCircle,
+  FaTimesCircle,
+  FaClock,
+  FaShieldAlt,
+  FaSearch,
+  FaSyncAlt,
+  FaExclamationCircle,
+} from "react-icons/fa";
+
+const WAIVER_STATUS_BADGE = {
+  PENDING_APPROVAL: { label: "Pending Checker", bg: "#fef3c7", color: "#92400e" },
+  REQUESTED: { label: "Pending Checker", bg: "#fef3c7", color: "#92400e" },
+  APPROVED: { label: "Approved", bg: "#d1fae5", color: "#065f46" },
+  REJECTED: { label: "Rejected", bg: "#fee2e2", color: "#991b1b" },
+};
+
+export default function RegistrationWaivers() {
+  const { user } = useContext(AuthContext);
+  const isCheckerRole = ["PRINCIPAL", "COLLEGE_ADMIN"].includes(user?.role);
+
+  const [statusFilter, setStatusFilter] = useState("PENDING_APPROVAL");
+  const [search, setSearch] = useState("");
+  const [waivers, setWaivers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  // Checker review modal state
+  const [reviewTarget, setReviewTarget] = useState(null);
+  const [decision, setDecision] = useState("APPROVE");
+  const [remarks, setRemarks] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const fetchWaivers = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await api.get("/admin/payments/registration-waivers", {
+        params: {
+          status: statusFilter,
+          ...(search.trim() ? { search: search.trim() } : {}),
+        },
+      });
+      const list = res.data?.data?.waivers || res.data?.waivers || [];
+      setWaivers(list);
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "Failed to load registration fee waiver requests.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [statusFilter, search]);
+
+  useEffect(() => {
+    fetchWaivers();
+  }, [fetchWaivers]);
+
+  const handleOpenReview = (row, chosenDecision) => {
+    setReviewTarget(row);
+    setDecision(chosenDecision);
+    setRemarks("");
+  };
+
+  const handleSubmitReview = async (e) => {
+    e.preventDefault();
+    if (!reviewTarget?.student_id?._id) return;
+
+    if (decision === "REJECT" && remarks.trim().length < 5) {
+      toast.error("Please provide rejection remarks (minimum 5 characters).");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await api.put(
+        `/students/${reviewTarget.student_id._id}/registration-waiver/review`,
+        {
+          decision,
+          reviewRemarks: remarks.trim() || undefined,
+        },
+      );
+      toast.success(
+        decision === "APPROVE"
+          ? "Fee waiver approved. Student moved to Admin Approval Queue."
+          : "Fee waiver request rejected.",
+      );
+      setReviewTarget(null);
+      setRemarks("");
+      fetchWaivers();
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || "Unable to submit waiver decision.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div style={{ padding: "1.25rem" }}>
+      <Breadcrumb
+        items={[
+          { label: "Dashboard", path: "/dashboard" },
+          { label: "Registration Fee Waivers" },
+        ]}
+      />
+
+      <PageHeader
+        icon={FaShieldAlt}
+        title="Registration Fee Waivers (Maker-Checker)"
+        subtitle="Audit-logged fee waiver queue. Only Principal or another College Admin can approve or reject submitted requests."
+        actions={
+          <button
+            type="button"
+            className="btn btn-outline-primary"
+            onClick={fetchWaivers}
+            disabled={loading}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.4rem",
+              padding: "0.55rem 0.9rem",
+              borderRadius: "8px",
+              border: "1px solid #cbd5e1",
+              background: "#ffffff",
+              cursor: "pointer",
+            }}
+          >
+            <FaSyncAlt />
+            <span>Refresh</span>
+          </button>
+        }
+      />
+
+      {/* Filter Tabs + Search */}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "1rem",
+          flexWrap: "wrap",
+          margin: "1rem 0",
+        }}
+      >
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          {["PENDING_APPROVAL", "APPROVED", "REJECTED", "ALL"].map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setStatusFilter(tab)}
+              style={{
+                padding: "0.45rem 0.95rem",
+                borderRadius: "8px",
+                border:
+                  statusFilter === tab
+                    ? "1px solid #0284c7"
+                    : "1px solid #cbd5e1",
+                background: statusFilter === tab ? "#0284c7" : "#ffffff",
+                color: statusFilter === tab ? "#ffffff" : "#334155",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              {tab === "PENDING_APPROVAL"
+                ? "Pending Checker Review"
+                : tab.charAt(0) + tab.slice(1).toLowerCase()}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ position: "relative", minWidth: "240px" }}>
+          <FaSearch
+            style={{
+              position: "absolute",
+              left: "0.75rem",
+              top: "50%",
+              transform: "translateY(-50%)",
+              color: "#64748b",
+            }}
+          />
+          <input
+            type="text"
+            placeholder="Search student name or email..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{
+              width: "100%",
+              padding: "0.5rem 0.75rem 0.5rem 2.2rem",
+              borderRadius: "8px",
+              border: "1px solid #cbd5e1",
+            }}
+          />
+        </div>
+      </div>
+
+      {error && (
+        <div
+          style={{
+            padding: "0.85rem 1rem",
+            borderRadius: "8px",
+            background: "#fef2f2",
+            border: "1px solid #fecaca",
+            color: "#991b1b",
+            marginBottom: "1rem",
+          }}
+        >
+          <FaExclamationCircle style={{ marginRight: "0.4rem" }} />
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div style={{ padding: "2rem", textAlign: "center", color: "#64748b" }}>
+          Loading waiver requests...
+        </div>
+      ) : waivers.length === 0 ? (
+        <div
+          style={{
+            padding: "2.5rem",
+            textAlign: "center",
+            background: "#ffffff",
+            borderRadius: "12px",
+            border: "1px solid #e2e8f0",
+            color: "#64748b",
+          }}
+        >
+          No fee waiver requests found in this view.
+        </div>
+      ) : (
+        <div
+          style={{
+            background: "#ffffff",
+            borderRadius: "12px",
+            border: "1px solid #e2e8f0",
+            overflowX: "auto",
+          }}
+        >
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
+            <thead>
+              <tr style={{ background: "#f8fafc", textAlign: "left", borderBottom: "1px solid #e2e8f0" }}>
+                <th style={{ padding: "0.85rem 1rem" }}>Applicant</th>
+                <th style={{ padding: "0.85rem 1rem" }}>Course & Snapshot Fee</th>
+                <th style={{ padding: "0.85rem 1rem" }}>Maker Request</th>
+                <th style={{ padding: "0.85rem 1rem" }}>Status & Reviewer</th>
+                <th style={{ padding: "0.85rem 1rem" }}>Checker Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {waivers.map((w) => {
+                const badge =
+                  WAIVER_STATUS_BADGE[w.waiver?.status] ||
+                  WAIVER_STATUS_BADGE.PENDING_APPROVAL;
+                const requestedById =
+                  w.waiver?.requestedBy?._id || w.waiver?.requestedBy;
+                const isSelfMaker =
+                  requestedById &&
+                  user?.id &&
+                  String(requestedById) === String(user.id);
+                const canReview =
+                  isCheckerRole &&
+                  ["PENDING_APPROVAL", "REQUESTED"].includes(w.waiver?.status) &&
+                  !isSelfMaker;
+
+                return (
+                  <tr key={w._id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                    <td style={{ padding: "0.85rem 1rem" }}>
+                      <strong>{w.student_id?.fullName || "N/A"}</strong>
+                      <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
+                        {w.student_id?.email}
+                      </div>
+                    </td>
+                    <td style={{ padding: "0.85rem 1rem" }}>
+                      <div>{w.student_id?.course_id?.name || "—"}</div>
+                      <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "#0f172a" }}>
+                        {w.currency || "INR"} {w.amount}
+                      </div>
+                    </td>
+                    <td style={{ padding: "0.85rem 1rem", maxWidth: "300px" }}>
+                      <div style={{ fontWeight: 700, color: "#1e293b" }}>
+                        {w.waiver?.reasonCategory}
+                      </div>
+                      <div style={{ fontSize: "0.8rem", color: "#475569", margin: "0.2rem 0" }}>
+                        {w.waiver?.reasonDetails}
+                      </div>
+                      <div style={{ fontSize: "0.74rem", color: "#64748b" }}>
+                        Requested by: {w.waiver?.requestedBy?.name || "Staff"} (
+                        {w.waiver?.requestedByRole || "STAFF"})
+                      </div>
+                    </td>
+                    <td style={{ padding: "0.85rem 1rem" }}>
+                      <span
+                        style={{
+                          display: "inline-block",
+                          padding: "0.25rem 0.6rem",
+                          borderRadius: "999px",
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          background: badge.bg,
+                          color: badge.color,
+                        }}
+                      >
+                        {badge.label}
+                      </span>
+                      {w.waiver?.reviewedBy && (
+                        <div style={{ fontSize: "0.75rem", color: "#475569", marginTop: "0.3rem" }}>
+                          By: {w.waiver.reviewedBy.name} ({w.waiver.reviewedByRole})
+                          {w.waiver.reviewRemarks && (
+                            <div>Notes: {w.waiver.reviewRemarks}</div>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ padding: "0.85rem 1rem" }}>
+                      {canReview ? (
+                        <div style={{ display: "flex", gap: "0.45rem" }}>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenReview(w, "APPROVE")}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.3rem",
+                              padding: "0.4rem 0.7rem",
+                              borderRadius: "7px",
+                              border: "none",
+                              background: "#059669",
+                              color: "#ffffff",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <FaCheckCircle /> Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenReview(w, "REJECT")}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.3rem",
+                              padding: "0.4rem 0.7rem",
+                              borderRadius: "7px",
+                              border: "none",
+                              background: "#dc2626",
+                              color: "#ffffff",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <FaTimesCircle /> Reject
+                          </button>
+                        </div>
+                      ) : ["PENDING_APPROVAL", "REQUESTED"].includes(w.waiver?.status) && isSelfMaker ? (
+                        <span style={{ fontSize: "0.78rem", color: "#b45309", fontWeight: 600 }}>
+                          <FaClock style={{ marginRight: "0.3rem" }} />
+                          Awaiting another Checker (Maker-Checker)
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: "0.78rem", color: "#64748b" }}>
+                          {isCheckerRole ? "Completed" : "Checker Review Only"}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {reviewTarget && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.55)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1200,
+            padding: "1rem",
+          }}
+          onClick={() => setReviewTarget(null)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSubmitReview}
+            style={{
+              maxWidth: "460px",
+              width: "100%",
+              background: "#ffffff",
+              borderRadius: "12px",
+              padding: "1.5rem",
+              boxShadow: "0 16px 40px rgba(15, 23, 42, 0.25)",
+            }}
+          >
+            <h4 style={{ marginTop: 0, color: "#0f172a" }}>
+              {decision === "APPROVE"
+                ? "Approve Registration Fee Waiver"
+                : "Reject Registration Fee Waiver"}
+            </h4>
+            <p style={{ fontSize: "0.875rem", color: "#475569" }}>
+              Applicant: <strong>{reviewTarget.student_id?.fullName}</strong> (
+              {reviewTarget.currency} {reviewTarget.amount})
+            </p>
+            <div style={{ marginBottom: "1rem" }}>
+              <label style={{ display: "block", fontSize: "0.84rem", fontWeight: 600, marginBottom: "0.35rem" }}>
+                Review Remarks {decision === "REJECT" ? "*" : "(Optional)"}
+              </label>
+              <textarea
+                rows={3}
+                value={remarks}
+                onChange={(e) => setRemarks(e.target.value)}
+                required={decision === "REJECT"}
+                placeholder={
+                  decision === "APPROVE"
+                    ? "Enter approval note..."
+                    : "Reason for rejecting waiver request (min 5 chars)..."
+                }
+                style={{
+                  width: "100%",
+                  padding: "0.6rem",
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                }}
+              />
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.6rem" }}>
+              <button
+                type="button"
+                onClick={() => setReviewTarget(null)}
+                style={{
+                  padding: "0.5rem 0.9rem",
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                  background: "#ffffff",
+                  cursor: "pointer",
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                style={{
+                  padding: "0.5rem 1rem",
+                  borderRadius: "8px",
+                  border: "none",
+                  background: decision === "APPROVE" ? "#059669" : "#dc2626",
+                  color: "#ffffff",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                {submitting
+                  ? "Submitting..."
+                  : decision === "APPROVE"
+                    ? "Confirm Approval"
+                    : "Confirm Rejection"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

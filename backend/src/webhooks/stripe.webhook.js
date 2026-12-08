@@ -2,10 +2,57 @@ const Stripe = require("stripe");
 const StudentFee = require("../models/studentFee.model");
 const Student = require("../models/student.model");
 const College = require("../models/college.model");
+const RegistrationPayment = require("../models/registrationPayment.model");
 const CollegePaymentConfig = require("../models/collegePaymentConfig.model");
 const { sendPaymentReceiptEmail } = require("../services/email.service");
+const { REGISTRATION_PAYMENT_STATUS } = require("../utils/constants");
+const {
+  settleRegistrationPaymentSuccess,
+  updateNonSettledPaymentState,
+  processRegistrationRefund,
+  processRegistrationDispute,
+} = require("../services/registrationPayment.service");
 const { decryptStripeKey } = require("../utils/encryption.util");
 const logger = require("../utils/logger");
+
+const extractStripeId = (val) =>
+  typeof val === "string" ? val : val?.id || null;
+
+async function resolveRegistrationPaymentFromStripeObject(obj, collegeId) {
+  if (!obj) return null;
+  const meta = obj.metadata || {};
+
+  if (meta.registrationPaymentId) {
+    const byId = await RegistrationPayment.findOne({
+      _id: meta.registrationPaymentId,
+      ...(collegeId ? { college_id: collegeId } : {}),
+    });
+    if (byId) return byId;
+  }
+
+  const piId =
+    extractStripeId(obj.payment_intent) ||
+    (String(obj.id || "").startsWith("pi_") ? obj.id : null);
+  const sessId = String(obj.id || "").startsWith("cs_") ? obj.id : null;
+
+  const orClauses = [];
+  if (sessId) {
+    orClauses.push(
+      { activeSessionId: sessId },
+      { stripeSessionId: sessId },
+      { "attempts.sessionId": sessId },
+    );
+  }
+  if (piId) {
+    orClauses.push({ stripePaymentIntentId: piId }, { transactionId: piId });
+  }
+
+  if (orClauses.length === 0) return null;
+  return RegistrationPayment.findOne({
+    ...(collegeId ? { college_id: collegeId } : {}),
+    $or: orClauses,
+  });
+}
 
 /**
  * Get Stripe instance and webhook secret for a specific college
@@ -67,22 +114,42 @@ exports.handleStripeWebhook = async (req, res) => {
       return res.status(400).send("Invalid JSON body");
     }
   } else {
-    rawBody = Buffer.from(JSON.stringify(req.body));
+    rawBody = Buffer.from(
+      typeof req.body === "string" ? req.body : JSON.stringify(req.body || {}),
+    );
   }
 
   try {
-    // First, try to extract college ID from the payload
-    if (req.body && req.body.type === "checkout.session.completed") {
-      const session = req.body.data?.object;
-      collegeId = session?.metadata?.collegeId;
+    // First, extract college ID from payload metadata or linked RegistrationPayment / Student / StudentFee
+    const payloadObj = req.body?.data?.object;
+    const payloadMeta = payloadObj?.metadata || {};
 
-      // If no collegeId in metadata, try to resolve from studentId
-      if (!collegeId && session?.metadata?.studentId) {
-        const student = await Student.findById(session.metadata.studentId);
-        if (student) {
-          collegeId = student.college_id?.toString();
-        }
+    collegeId = payloadMeta.collegeId || null;
+
+    if (!collegeId && payloadMeta.registrationPaymentId) {
+      const rp = await RegistrationPayment.findById(
+        payloadMeta.registrationPaymentId,
+      ).select("college_id");
+      if (rp) collegeId = rp.college_id?.toString();
+    }
+
+    if (!collegeId && payloadObj) {
+      const rp = await resolveRegistrationPaymentFromStripeObject(payloadObj, null);
+      if (rp) collegeId = rp.college_id?.toString();
+    }
+
+    if (!collegeId && payloadMeta.studentId) {
+      const student = await Student.findById(payloadMeta.studentId).select("college_id");
+      if (student) {
+        collegeId = student.college_id?.toString();
       }
+    }
+
+    if (!collegeId && payloadObj?.payment_intent) {
+      const feeByTx = await StudentFee.findOne({
+        "installments.transactionId": payloadObj.payment_intent,
+      }).select("college_id");
+      if (feeByTx) collegeId = feeByTx.college_id?.toString();
     }
 
     // ✅ Step 1: Validate college ID is present (multi-tenant requirement)
@@ -144,7 +211,53 @@ exports.handleStripeWebhook = async (req, res) => {
         });
 
         const session = event.data.object;
-        const { studentId, installmentName } = session.metadata;
+        const { studentId, installmentName, paymentPurpose } = session.metadata || {};
+
+        const regPayment =
+          paymentPurpose === "REGISTRATION_FEE" ||
+          Boolean(session.metadata?.registrationPaymentId)
+            ? await resolveRegistrationPaymentFromStripeObject(session, collegeId)
+            : !installmentName
+              ? await resolveRegistrationPaymentFromStripeObject(session, collegeId)
+              : null;
+
+        if (regPayment) {
+          const stripePiId = extractStripeId(session.payment_intent);
+          try {
+            await settleRegistrationPaymentSuccess({
+              paymentId: regPayment._id,
+              collegeId,
+              gateway: "STRIPE",
+              stripeSessionId: session.id,
+              stripePaymentIntentId: stripePiId,
+              transactionId: stripePiId || session.id,
+              paidAmount: session.amount_total
+                ? session.amount_total / 100
+                : regPayment.amount,
+              currency: (
+                session.currency ||
+                regPayment.currency ||
+                "INR"
+              ).toUpperCase(),
+              webhookEventId: event.id,
+              source: "WEBHOOK",
+            });
+          } catch (regErr) {
+            if (
+              ["PAYMENT_DISPUTED_LOCKED", "PAYMENT_STATE_CONFLICT"].includes(
+                regErr.code,
+              )
+            ) {
+              logger.logWarning("Registration webhook ignored due to terminal/disputed state", {
+                paymentId: regPayment._id,
+                code: regErr.code,
+              });
+            } else {
+              throw regErr;
+            }
+          }
+          break;
+        }
 
         if (!studentId || !installmentName) {
           logger.logError("Missing metadata in session", {
@@ -364,9 +477,68 @@ exports.handleStripeWebhook = async (req, res) => {
          Payment confirmed by Stripe
       ======================================== */
       case "payment_intent.succeeded": {
+        const paymentIntent = event.data.object;
         logger.logInfo("Processing payment_intent.succeeded", {
-          paymentIntentId: event.data.object?.id,
+          paymentIntentId: paymentIntent?.id,
         });
+
+        const { paymentPurpose, installmentName } = paymentIntent?.metadata || {};
+        const regPayment =
+          paymentPurpose === "REGISTRATION_FEE" ||
+          Boolean(paymentIntent?.metadata?.registrationPaymentId) ||
+          !installmentName
+            ? await resolveRegistrationPaymentFromStripeObject(
+                paymentIntent,
+                collegeId,
+              )
+            : null;
+
+        if (regPayment) {
+          try {
+            const rawSmallest =
+              paymentIntent.amount_received !== undefined &&
+              paymentIntent.amount_received !== null
+                ? paymentIntent.amount_received
+                : paymentIntent.amount;
+            const paidAmount =
+              rawSmallest !== undefined && rawSmallest !== null
+                ? rawSmallest / 100
+                : regPayment.amount;
+            await settleRegistrationPaymentSuccess({
+              paymentId: regPayment._id,
+              collegeId,
+              gateway: "STRIPE",
+              stripeSessionId:
+                regPayment.activeSessionId || regPayment.stripeSessionId || null,
+              stripePaymentIntentId: paymentIntent.id,
+              transactionId: paymentIntent.id,
+              paidAmount,
+              currency: (
+                paymentIntent.currency ||
+                regPayment.currency ||
+                "INR"
+              ).toUpperCase(),
+              webhookEventId: event.id,
+              source: "WEBHOOK",
+            });
+          } catch (regErr) {
+            if (
+              ["PAYMENT_DISPUTED_LOCKED", "PAYMENT_STATE_CONFLICT", "PAYMENT_TERMINAL_OR_DISPUTED"].includes(
+                regErr.code,
+              )
+            ) {
+              logger.logWarning(
+                "Registration payment_intent.succeeded ignored due to terminal/disputed state",
+                {
+                  paymentId: regPayment._id,
+                  code: regErr.code,
+                },
+              );
+            } else {
+              throw regErr;
+            }
+          }
+        }
         break;
       }
 
@@ -380,7 +552,33 @@ exports.handleStripeWebhook = async (req, res) => {
         });
 
         const paymentIntent = event.data.object;
-        const { studentId, installmentName } = paymentIntent.metadata;
+        const { studentId, installmentName, paymentPurpose } =
+          paymentIntent.metadata || {};
+
+        const regPayment =
+          paymentPurpose === "REGISTRATION_FEE" ||
+          Boolean(paymentIntent.metadata?.registrationPaymentId) ||
+          !installmentName
+            ? await resolveRegistrationPaymentFromStripeObject(
+                paymentIntent,
+                collegeId,
+              )
+            : null;
+
+        if (regPayment) {
+          await updateNonSettledPaymentState({
+            paymentId: regPayment._id,
+            targetStatus: REGISTRATION_PAYMENT_STATUS.FAILED,
+            gateway: "STRIPE",
+            sessionId: regPayment.activeSessionId || regPayment.stripeSessionId,
+            failureReason:
+              paymentIntent.last_payment_error?.message ||
+              "Stripe payment failed",
+            source: "WEBHOOK",
+            webhookEventId: event.id,
+          });
+          break;
+        }
 
         // Update installment status to FAILED if we have metadata
         if (studentId && installmentName) {
@@ -415,6 +613,102 @@ exports.handleStripeWebhook = async (req, res) => {
           }
         }
 
+        break;
+      }
+
+      case "checkout.session.expired": {
+        const session = event.data.object;
+        const regPayment = await resolveRegistrationPaymentFromStripeObject(
+          session,
+          collegeId,
+        );
+        if (regPayment) {
+          await updateNonSettledPaymentState({
+            paymentId: regPayment._id,
+            targetStatus: REGISTRATION_PAYMENT_STATUS.EXPIRED,
+            gateway: "STRIPE",
+            sessionId: session.id,
+            failureReason: "Stripe checkout session expired",
+            source: "WEBHOOK",
+            webhookEventId: event.id,
+          });
+        }
+        break;
+      }
+
+      case "payment_intent.processing": {
+        const paymentIntent = event.data.object;
+        const regPayment = await resolveRegistrationPaymentFromStripeObject(
+          paymentIntent,
+          collegeId,
+        );
+        if (regPayment) {
+          await updateNonSettledPaymentState({
+            paymentId: regPayment._id,
+            targetStatus: REGISTRATION_PAYMENT_STATUS.PROCESSING,
+            gateway: "STRIPE",
+            sessionId: regPayment.activeSessionId || regPayment.stripeSessionId,
+            source: "WEBHOOK",
+            webhookEventId: event.id,
+          });
+        }
+        break;
+      }
+
+      case "charge.refunded": {
+        const charge = event.data.object;
+        const regPayment = await resolveRegistrationPaymentFromStripeObject(
+          charge,
+          collegeId,
+        );
+        if (regPayment) {
+          const latestRefund = charge.refunds?.data?.[0];
+          const refundAmount = latestRefund?.amount
+            ? latestRefund.amount / 100
+            : Math.max(
+                0,
+                (charge.amount_refunded || charge.amount || 0) / 100 -
+                  (regPayment.refundedAmount || 0),
+              );
+          await processRegistrationRefund({
+            paymentId: regPayment._id,
+            collegeId,
+            refundId: latestRefund?.id || `RFD-${charge.id}-${event.id}`,
+            gateway: "STRIPE",
+            refundAmount,
+            reason: latestRefund?.reason || "Stripe charge refunded",
+            webhookEventId: event.id,
+          });
+        }
+        break;
+      }
+
+      case "charge.dispute.created":
+      case "charge.dispute.closed": {
+        const dispute = event.data.object;
+        const regPayment = await resolveRegistrationPaymentFromStripeObject(
+          dispute,
+          collegeId,
+        );
+        if (regPayment) {
+          let outcome = "OPEN";
+          if (event.type === "charge.dispute.closed") {
+            if (dispute.status === "won") outcome = "WON";
+            else if (dispute.status === "lost") outcome = "LOST";
+            else outcome = "UNDER_REVIEW";
+          }
+          await processRegistrationDispute({
+            paymentId: regPayment._id,
+            collegeId,
+            disputeId: dispute.id,
+            gateway: "STRIPE",
+            reason: dispute.reason || null,
+            amount: dispute.amount ? dispute.amount / 100 : regPayment.amount,
+            outcome,
+            notes: `Stripe dispute event ${event.type} (${dispute.status || "open"})`,
+            webhookEventId: event.id,
+          });
+        }
         break;
       }
 

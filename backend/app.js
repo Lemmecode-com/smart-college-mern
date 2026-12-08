@@ -85,6 +85,7 @@ app.use(
 // Rate limiting applied to prevent webhook abuse
 app.use(
   "/api/stripe/webhook",
+  express.raw({ type: "application/json" }),
   webhookLimiter,
   require("./src/webhooks/stripe.webhook").handleStripeWebhook,
 );
@@ -222,6 +223,12 @@ app.use("/api/public", require("./src/routes/public.department.course.routes"));
 
 /* ================= PUBLIC RE-UPLOAD DOCUMENT ROUTES ================= */
 app.use("/api/public/documents", require("./src/routes/publicDocument.routes"));
+
+/* ================= PUBLIC REGISTRATION FEE PAYMENT ROUTES ================= */
+app.use(
+  "/api/public/registration-fee",
+  require("./src/routes/publicRegistrationPayment.routes"),
+);
 
 /* ================= DOCUMENT CONFIGURATION ================= */
 app.use("/api/document-config", require("./src/routes/documentConfig.routes"));

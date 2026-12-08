@@ -5,6 +5,12 @@ const College = require("../models/college.model");
 const User = require("../models/user.model");
 const FeeStructure = require("../models/feeStructure.model");
 const StudentFee = require("../models/studentFee.model");
+const RegistrationPayment = require("../models/registrationPayment.model");
+const {
+  STUDENT_STATUS,
+  REGISTRATION_PAYMENT_STATUS,
+  STUDENT_REGISTRATION_FEE_STATUS,
+} = require("../utils/constants");
 const {
   sendAdmissionApprovalEmail,
   sendAdmissionOfferEmail,
@@ -22,6 +28,65 @@ const getAdmissionAcademicYear = (student) =>
   (student.admissionYear
     ? `${student.admissionYear}-${student.admissionYear + 1}`
     : null);
+
+/**
+ * Guard admission approval and enrollment against unpaid, refunded, or disputed
+ * registration fee payments (#608 Safeguard #4 & #5).
+ */
+const assertRegistrationFeeClearedForApproval = async (student) => {
+  const regPayment = student.registrationPaymentId
+    ? await RegistrationPayment.findOne({
+        _id: student.registrationPaymentId,
+        college_id: student.college_id,
+      }).select("status waiver.status")
+    : await RegistrationPayment.findOne({
+        college_id: student.college_id,
+        student_id: student._id,
+      }).select("status waiver.status");
+
+  const unpaidPaymentStatuses = [
+    REGISTRATION_PAYMENT_STATUS.INITIATED,
+    REGISTRATION_PAYMENT_STATUS.PROCESSING,
+    REGISTRATION_PAYMENT_STATUS.FAILED,
+    REGISTRATION_PAYMENT_STATUS.CANCELLED,
+    REGISTRATION_PAYMENT_STATUS.EXPIRED,
+  ];
+  const blockedDisputeOrRefundStatuses = [
+    REGISTRATION_PAYMENT_STATUS.DISPUTED,
+    REGISTRATION_PAYMENT_STATUS.CHARGED_BACK,
+    REGISTRATION_PAYMENT_STATUS.REFUNDED,
+  ];
+
+  if (
+    student.disputeHold ||
+    [
+      STUDENT_REGISTRATION_FEE_STATUS.DISPUTE_HOLD,
+      STUDENT_REGISTRATION_FEE_STATUS.CHARGED_BACK,
+      STUDENT_REGISTRATION_FEE_STATUS.REFUNDED,
+    ].includes(student.registrationFeeStatus) ||
+    (regPayment && blockedDisputeOrRefundStatuses.includes(regPayment.status))
+  ) {
+    throw new AppError(
+      "Applicant admission is locked because the registration payment is disputed, charged back, or refunded.",
+      409,
+      "REGISTRATION_FEE_DISPUTED",
+    );
+  }
+
+  if (
+    student.status === STUDENT_STATUS.PENDING_PAYMENT ||
+    student.registrationFeeStatus === STUDENT_REGISTRATION_FEE_STATUS.PENDING ||
+    student.registrationFeeStatus === STUDENT_REGISTRATION_FEE_STATUS.WAIVER_PENDING ||
+    student.registrationFeeStatus === STUDENT_REGISTRATION_FEE_STATUS.WAIVER_REJECTED ||
+    (regPayment && unpaidPaymentStatuses.includes(regPayment.status))
+  ) {
+    throw new AppError(
+      "Applicant cannot be approved until the required registration fee is paid or formally waived.",
+      409,
+      "REGISTRATION_FEE_UNPAID",
+    );
+  }
+};
 
 /**
  * Find the matching fee structure for an admission student.
@@ -136,11 +201,11 @@ exports.approveStudent = async (req, res, next) => {
     let tempPassword = null;
     let emailResult = { success: false };
 
-    // 1️⃣ Find pending student
+    // 1️⃣ Find pending (or pending payment to return clear 409) student
     const student = await Student.findOne({
       _id: studentId,
       college_id: req.college_id,
-      status: "PENDING",
+      status: { $in: [STUDENT_STATUS.PENDING, STUDENT_STATUS.PENDING_PAYMENT] },
     });
 
     if (!student) {
@@ -150,6 +215,8 @@ exports.approveStudent = async (req, res, next) => {
         "STUDENT_NOT_FOUND",
       );
     }
+
+    await assertRegistrationFeeClearedForApproval(student);
 
     // ✅ FIX: Issue #1 - Ensure student has user_id (create User if missing)
     if (!student.user_id) {
@@ -373,7 +440,7 @@ exports.bulkApproveStudents = async (req, res, next) => {
         student = await Student.findOne({
           _id: studentId,
           college_id: req.college_id,
-          status: "PENDING",
+          status: { $in: [STUDENT_STATUS.PENDING, STUDENT_STATUS.PENDING_PAYMENT] },
         });
 
         if (!student) {
@@ -383,6 +450,8 @@ exports.bulkApproveStudents = async (req, res, next) => {
           });
           continue;
         }
+
+        await assertRegistrationFeeClearedForApproval(student);
 
         // ── 3. Ensure student has user_id ──
         if (!student.user_id) {
@@ -725,6 +794,8 @@ exports.confirmEnrollment = async (req, res, next) => {
       );
     }
 
+    await assertRegistrationFeeClearedForApproval(student);
+
     // ✅ Business Rule: Division must be assigned before enrollment
     if (!student.division || student.division.toString().trim() === "") {
       throw new AppError(
@@ -900,6 +971,8 @@ exports.bulkConfirmEnrollment = async (req, res, next) => {
           });
           continue;
         }
+
+        await assertRegistrationFeeClearedForApproval(student);
 
         // Division must be assigned before enrollment
         if (!student.division || student.division.toString().trim() === "") {

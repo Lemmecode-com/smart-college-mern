@@ -6,6 +6,7 @@ const Course = require("../models/course.model");
 const Student = require("../models/student.model");
 const User = require("../models/user.model");
 const College = require("../models/college.model");
+const RegistrationPayment = require("../models/registrationPayment.model");
 const AttendanceSession = require("../models/attendanceSession.model");
 const AttendanceRecord = require("../models/attendanceRecord.model");
 const Timetable = require("../models/timetable.model");
@@ -14,8 +15,22 @@ const StudentFee = require("../models/studentFee.model");
 const DocumentConfig = require("../models/documentConfig.model");
 const AppError = require("../utils/AppError");
 const ApiResponse = require("../utils/ApiResponse");
-const { STUDENT_STATUS } = require("../utils/constants");
-const { sendRegistrationSuccessEmail } = require("../services/email.service");
+const {
+  STUDENT_STATUS,
+  REGISTRATION_PAYMENT_STATUS,
+  STUDENT_REGISTRATION_FEE_STATUS,
+} = require("../utils/constants");
+const emailService = require("../services/email.service");
+const {
+  SETTLED_STATUSES,
+  generatePaymentTokenPair,
+  resolveCollegeRegistrationFeePolicy,
+  buildFeeConfigSnapshot,
+  buildTransactionEvent,
+  getCollegePublicPaymentOptions,
+  sanitizePublicRegistrationPayment,
+  probeGatewayAndReconcileIfPaid,
+} = require("../services/registrationPayment.service");
 const collegeService = require("../services/college.service");
 const logger = require("../utils/logger");
 const auditLogService = require("../services/auditLog.service");
@@ -226,17 +241,125 @@ exports.registerStudent = async (req, res, next) => {
       throw new AppError("Course is inactive and not accepting registrations", 400, "COURSE_INACTIVE");
     }
 
-    // 3️⃣ Prevent duplicate email BEFORE touching storage
-    const existingUser = await User.findOne({ email });
+    // 3️⃣ Prevent duplicate email BEFORE touching storage, OR resume PENDING_PAYMENT draft with password proof
+    const normalizedEmail = String(email || "").trim().toLowerCase();
+    const existingUser = await User.findOne({ email: normalizedEmail });
     const exists = await Student.findOne({
-      email,
+      email: normalizedEmail,
       college_id: college._id,
     });
+
+    if (exists && exists.status === STUDENT_STATUS.PENDING_PAYMENT) {
+      const passwordMatches =
+        existingUser &&
+        password &&
+        String(existingUser._id) === String(exists.user_id) &&
+        (await bcrypt.compare(String(password), existingUser.password));
+
+      if (!passwordMatches) {
+        throw new AppError(
+          "A registration draft with this email already awaits payment. Enter your registration email and password to resume payment.",
+          409,
+          "DUPLICATE_EMAIL",
+        );
+      }
+
+      let existingPayment = await RegistrationPayment.findOne({
+        college_id: college._id,
+        student_id: exists._id,
+      });
+
+      if (!existingPayment) {
+        const snapshot = buildFeeConfigSnapshot(college);
+        const tokenPair = generatePaymentTokenPair();
+        existingPayment = await RegistrationPayment.create({
+          college_id: college._id,
+          student_id: exists._id,
+          feeConfigSnapshot: snapshot,
+          amount: snapshot.amount,
+          currency: snapshot.currency,
+          status: REGISTRATION_PAYMENT_STATUS.INITIATED,
+          paymentTokenHash: tokenPair.tokenHash,
+          paymentTokenExpiresAt: tokenPair.expiresAt,
+          events: [
+            buildTransactionEvent({
+              eventType: "REGISTRATION_PAYMENT_INITIATED",
+              source: "REGISTRATION_INIT",
+              previousStatus: null,
+              newStatus: REGISTRATION_PAYMENT_STATUS.INITIATED,
+              notes: "Created missing registration fee ledger during draft resume",
+              metadata: { feeConfigSnapshot: snapshot },
+            }),
+          ],
+        });
+        await Student.updateOne(
+          { _id: exists._id },
+          {
+            $set: {
+              registrationPaymentId: existingPayment._id,
+              registrationFeeStatus: STUDENT_REGISTRATION_FEE_STATUS.PENDING,
+            },
+          },
+        );
+      }
+
+      // Layer-2 gateway check: if student already paid at gateway before DB sync, recover cleanly
+      if (!SETTLED_STATUSES.has(existingPayment.status)) {
+        await probeGatewayAndReconcileIfPaid(existingPayment, {
+          source: "CHECKOUT_API",
+          req,
+        });
+      }
+
+      const refreshedStudent = await Student.findById(exists._id);
+      const refreshedPayment = await RegistrationPayment.findById(existingPayment._id);
+      const paymentOptions = await getCollegePublicPaymentOptions(college._id);
+      const tokenPair = generatePaymentTokenPair();
+
+      refreshedPayment.paymentTokenHash = tokenPair.tokenHash;
+      refreshedPayment.paymentTokenExpiresAt = tokenPair.expiresAt;
+      await refreshedPayment.save();
+
+      const alreadySettled =
+        SETTLED_STATUSES.has(refreshedPayment.status) ||
+        refreshedStudent.status !== STUDENT_STATUS.PENDING_PAYMENT;
+
+      return ApiResponse.success(
+        res,
+        {
+          resumed: true,
+          alreadySettled,
+          requiresPayment: !alreadySettled,
+          student: refreshedStudent,
+          registrationPayment: sanitizePublicRegistrationPayment(refreshedPayment),
+          paymentToken: tokenPair.rawToken,
+          paymentTokenExpiresAt: tokenPair.expiresAt,
+          paymentOptions,
+        },
+        alreadySettled
+          ? "Your registration fee payment was verified. Your application is in the college approval queue."
+          : "Resumed pending registration draft. Complete fee payment to submit your application.",
+      );
+    }
+
     if (exists || existingUser) {
       throw new AppError(
         "Student already registered with this email",
         409,
         "DUPLICATE_EMAIL",
+      );
+    }
+
+    // Check Phase-1 registration fee policy BEFORE touching GridFS storage
+    const feePolicy = resolveCollegeRegistrationFeePolicy(college);
+    const paymentOptions = await getCollegePublicPaymentOptions(college._id);
+    const requiresPayment = feePolicy.enabled;
+
+    if (requiresPayment && !paymentOptions.hasActiveGateway) {
+      throw new AppError(
+        "Online registration fee payment is currently unavailable because no payment gateway is active for this college.",
+        503,
+        "PAYMENT_GATEWAY_UNAVAILABLE",
       );
     }
 
@@ -447,7 +570,12 @@ exports.registerStudent = async (req, res, next) => {
          hscPercentage,
          hscRollNumber,
           // Document records created below — no legacy path fields written
-          status: "PENDING",
+          status: requiresPayment
+            ? STUDENT_STATUS.PENDING_PAYMENT
+            : STUDENT_STATUS.PENDING,
+          registrationFeeStatus: requiresPayment
+            ? STUDENT_REGISTRATION_FEE_STATUS.PENDING
+            : STUDENT_REGISTRATION_FEE_STATUS.NOT_REQUIRED,
        });
       } catch (studentError) {
         // 🧹 Rollback: Delete orphaned User if Student creation fails
@@ -515,48 +643,128 @@ exports.registerStudent = async (req, res, next) => {
         }
       }
 
-      // 📧 Send registration success email (non-blocking)
-     (async () => {
-       try {
-         const college = await College.findById(
-           registeredStud.college_id,
-         ).select("name");
-         const course = await Course.findById(registeredStud.course_id).select(
-           "name",
-         );
+      let registrationPaymentRecord = null;
+      let rawPaymentToken = null;
+      let paymentTokenExpiresAt = null;
 
-         await sendRegistrationSuccessEmail({
-           to: registeredStud.email,
-           studentName: registeredStud.fullName,
-           collegeName: college?.name || "Our College",
-           courseName: course?.name,
-           admissionYear: registeredStud.admissionYear,
-           collegeId: registeredStud.college_id,
-         });
-       } catch (emailError) {
-         logger.logError("Failed to send registration success email", {
-           controller: "student.controller",
-           action: "registerStudent",
-           error: emailError.message,
-           stack: emailError.stack,
-           studentEmail: registeredStud.email,
-           collegeId: registeredStud.college_id,
-         });
-       }
-     })();
+      if (requiresPayment) {
+        const feeSnapshot = buildFeeConfigSnapshot(college);
+        const tokenPair = generatePaymentTokenPair();
+        rawPaymentToken = tokenPair.rawToken;
+        paymentTokenExpiresAt = tokenPair.expiresAt;
+
+        try {
+          registrationPaymentRecord = await RegistrationPayment.create({
+            college_id: college._id,
+            student_id: registeredStud._id,
+            feeConfigSnapshot: feeSnapshot,
+            amount: feeSnapshot.amount,
+            currency: feeSnapshot.currency,
+            status: REGISTRATION_PAYMENT_STATUS.INITIATED,
+            paymentTokenHash: tokenPair.tokenHash,
+            paymentTokenExpiresAt: tokenPair.expiresAt,
+            events: [
+              buildTransactionEvent({
+                eventType: "REGISTRATION_PAYMENT_INITIATED",
+                source: "REGISTRATION_INIT",
+                previousStatus: null,
+                newStatus: REGISTRATION_PAYMENT_STATUS.INITIATED,
+                notes: `Snapshotted Phase-1 flat registration fee ${feeSnapshot.amount} ${feeSnapshot.currency}`,
+                metadata: { feeConfigSnapshot: feeSnapshot },
+              }),
+            ],
+          });
+
+          registeredStud.registrationPaymentId = registrationPaymentRecord._id;
+          await registeredStud.save();
+        } catch (regPayError) {
+          await Student.deleteOne({ _id: registeredStud._id });
+          await User.deleteOne({ _id: user._id });
+          throw regPayError;
+        }
+
+        try {
+          await auditLogService.logRegistrationFeeEvent({
+            collegeId: college._id,
+            user: { id: user._id, email: user.email, role: "STUDENT" },
+            req,
+            action: "REGISTRATION_PAYMENT_INITIATED",
+            resourceType: "RegistrationPayment",
+            resourceId: registrationPaymentRecord._id,
+            newValues: {
+              amount: registrationPaymentRecord.amount,
+              currency: registrationPaymentRecord.currency,
+              status: registrationPaymentRecord.status,
+              feeConfigSnapshot: registrationPaymentRecord.feeConfigSnapshot,
+            },
+          });
+        } catch (auditErr) {
+          console.error("Failed to audit REGISTRATION_PAYMENT_INITIATED:", auditErr.message);
+        }
+      }
+
+      // 📧 Send registration success email immediately ONLY when no fee is required;
+      // fee-enabled applications send confirmation + receipt once payment is settled or waived.
+      if (!requiresPayment) {
+        (async () => {
+          try {
+            const collegeDoc = await College.findById(
+              registeredStud.college_id,
+            ).select("name");
+            const courseDoc = await Course.findById(registeredStud.course_id).select(
+              "name",
+            );
+
+            await emailService.sendRegistrationSuccessEmail({
+              to: registeredStud.email,
+              studentName: registeredStud.fullName,
+              collegeName: collegeDoc?.name || "Our College",
+              courseName: courseDoc?.name,
+              admissionYear: registeredStud.admissionYear,
+              collegeId: registeredStud.college_id,
+            });
+          } catch (emailError) {
+            logger.logError("Failed to send registration success email", {
+              controller: "student.controller",
+              action: "registerStudent",
+              error: emailError.message,
+              stack: emailError.stack,
+              studentEmail: registeredStud.email,
+              collegeId: registeredStud.college_id,
+            });
+          }
+        })();
+      }
 
     logger.logInfo("Student registration successful", {
       controller: "student.controller",
       action: "registerStudent",
       collegeCode,
+      requiresPayment,
     });
+
+    const responsePayload = requiresPayment
+      ? {
+          student: registeredStud,
+          requiresPayment: true,
+          registrationPayment: sanitizePublicRegistrationPayment(
+            registrationPaymentRecord,
+          ),
+          paymentToken: rawPaymentToken,
+          paymentTokenExpiresAt,
+          paymentOptions,
+        }
+      : {
+          student: registeredStud,
+          requiresPayment: false,
+        };
 
     ApiResponse.created(
       res,
-      {
-        student: registeredStud,
-      },
-      "Registration successful. Await college approval.",
+      responsePayload,
+      requiresPayment
+        ? "Registration saved. Please complete the registration fee payment to submit your application."
+        : "Registration successful. Await college approval.",
     );
   } catch (error) {
     await cleanupUploadedStorageFiles(uploadedStorageKeys);
@@ -1331,16 +1539,48 @@ exports.getRegisteredStudents = async (req, res, next) => {
     const skip = (page - 1) * limit;
 
     // 🔍 Filter options
-    const { department_id, course_id, search } = req.query;
+    const {
+      department_id,
+      course_id,
+      search,
+      status,
+      waiverStatus,
+      disputeHold,
+    } = req.query;
 
-    // Build filter
+    // Build filter (default stays PENDING so unpaid/abandoned drafts stay isolated from Approval Queue)
+    const allowedStatuses = [
+      STUDENT_STATUS.PENDING,
+      STUDENT_STATUS.PENDING_PAYMENT,
+    ];
+    let statusFilter = STUDENT_STATUS.PENDING;
+    if (status === "ALL") {
+      statusFilter = { $in: allowedStatuses };
+    } else if (status && allowedStatuses.includes(status)) {
+      statusFilter = status;
+    }
+
     const filter = {
       college_id: req.college_id,
-      status: "PENDING",
+      status: statusFilter,
     };
 
     if (department_id) filter.department_id = department_id;
     if (course_id) filter.course_id = course_id;
+    if (disputeHold === "true") filter.disputeHold = true;
+
+    if (waiverStatus) {
+      const normalizedWaiverStatus =
+        String(waiverStatus).toUpperCase() === "REQUESTED"
+          ? "PENDING_APPROVAL"
+          : String(waiverStatus).toUpperCase();
+      const matchedStudentIds = await RegistrationPayment.find({
+        college_id: req.college_id,
+        "waiver.status": normalizedWaiverStatus,
+      }).distinct("student_id");
+      filter._id = { $in: matchedStudentIds };
+    }
+
     if (search) {
       filter.$or = [
         { fullName: { $regex: search, $options: "i" } },
@@ -1364,11 +1604,26 @@ exports.getRegisteredStudents = async (req, res, next) => {
 
     // Batch query active documents belonging to this page of students
     const studentIds = students.map((s) => s._id);
-    const allDocs = await Document.find({
-      ownerType: "Student",
-      ownerId: { $in: studentIds },
-      status: "ACTIVE",
-    }).select("ownerId documentType verificationStatus").lean();
+    const [allDocs, regPayments] = await Promise.all([
+      Document.find({
+        ownerType: "Student",
+        ownerId: { $in: studentIds },
+        status: "ACTIVE",
+      })
+        .select("ownerId documentType verificationStatus")
+        .lean(),
+      RegistrationPayment.find({
+        college_id: req.college_id,
+        student_id: { $in: studentIds },
+      })
+        .select("-paymentTokenHash")
+        .lean(),
+    ]);
+
+    const paymentByStudent = {};
+    for (const p of regPayments) {
+      paymentByStudent[p.student_id.toString()] = p;
+    }
 
     const docsByStudent = {};
     for (const doc of allDocs) {
@@ -1434,6 +1689,9 @@ exports.getRegisteredStudents = async (req, res, next) => {
         status: docStatus,
       };
 
+      studentObj.registrationPayment =
+        paymentByStudent[s._id.toString()] || null;
+
       return studentObj;
     });
 
@@ -1460,7 +1718,7 @@ exports.getRegisteredStudentById = async (req, res) => {
     const student = await Student.findOne({
       _id: req.params.id,
       college_id: req.college_id,
-      status: "PENDING",
+      status: { $in: [STUDENT_STATUS.PENDING, STUDENT_STATUS.PENDING_PAYMENT] },
     })
       .populate("college_id", "name code")
       .populate("department_id", "name")
@@ -1471,6 +1729,13 @@ exports.getRegisteredStudentById = async (req, res) => {
         message: "Registered student not found",
       });
     }
+
+    const registrationPayment = await RegistrationPayment.findOne({
+      college_id: req.college_id,
+      student_id: student._id,
+    })
+      .select("-paymentTokenHash")
+      .lean();
 
 // Format student data — legacy file path fields removed (now GridFS-based)
     const studentData = {
@@ -1495,6 +1760,7 @@ exports.getRegisteredStudentById = async (req, res) => {
         affidavitPath: null,
 documentRefs: student.documentRefs || [],
         documents: await resolveActiveStudentDocuments(student),
+        registrationPayment: registrationPayment || null,
       };
 
     ApiResponse.success(

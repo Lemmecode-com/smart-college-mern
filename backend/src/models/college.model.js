@@ -143,6 +143,36 @@ const collegeSchema = new mongoose.Schema({
       default: false,
     },
   },
+  registrationFeeConfig: {
+    enabled: {
+      type: Boolean,
+      default: false,
+    },
+    amount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    currency: {
+      type: String,
+      default: "INR",
+      uppercase: true,
+      trim: true,
+    },
+    allowManualFeeWaiver: {
+      type: Boolean,
+      default: false,
+    },
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    updatedAt: {
+      type: Date,
+      default: null,
+    },
+  },
 });
 
 // 🔒 SOFT DELETE: Cascade isActive=false to all related data when college is deactivated
@@ -373,6 +403,13 @@ collegeSchema.pre("findOneAndDelete", async function (next) {
       mongoose.model("Subject").deleteMany({ college_id: collegeId }),
       mongoose.model("FeeStructure").deleteMany({ college_id: collegeId }),
       mongoose.model("StudentFee").deleteMany({ college_id: collegeId }),
+      ...(mongoose.models.RegistrationPayment
+        ? [
+            mongoose.models.RegistrationPayment.deleteMany({
+              college_id: collegeId,
+            }),
+          ]
+        : []),
       mongoose.model("Notification").deleteMany({ college_id: collegeId }),
       mongoose.model("NotificationRead").deleteMany({ college_id: collegeId }),
       mongoose.model("Timetable").deleteMany({ college_id: collegeId }),

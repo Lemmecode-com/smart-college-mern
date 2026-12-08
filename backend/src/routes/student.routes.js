@@ -41,6 +41,10 @@ const {
   bulkConfirmEnrollment,
 } = require("../controllers/studentApproval.controller");
 const {
+  requestRegistrationFeeWaiver,
+  reviewRegistrationFeeWaiver,
+} = require("../controllers/registrationGovernance.controller");
+const {
   verifyStudentDocument,
   rejectStudentDocument,
   bulkVerifyStudentDocuments,
@@ -96,6 +100,27 @@ router.put(
   collegeMiddleware,
   validateStudentId,
   rejectStudent,
+);
+
+// 🔐 MAKER-CHECKER REGISTRATION FEE WAIVER WORKFLOW (#608)
+// Maker: ADMISSION_OFFICER, ACCOUNTANT, COLLEGE_ADMIN submit request
+router.post(
+  "/:studentId/registration-waiver/request",
+  auth,
+  role(ROLE.ADMISSION_OFFICER, ROLE.ACCOUNTANT, ROLE.COLLEGE_ADMIN),
+  collegeMiddleware,
+  validateStudentId,
+  requestRegistrationFeeWaiver,
+);
+
+// Checker: ONLY PRINCIPAL or distinct COLLEGE_ADMIN approve/reject (approvedBy !== requestedBy)
+router.put(
+  "/:studentId/registration-waiver/review",
+  auth,
+  role(ROLE.PRINCIPAL, ROLE.COLLEGE_ADMIN),
+  collegeMiddleware,
+  validateStudentId,
+  reviewRegistrationFeeWaiver,
 );
 
 // 🔐 COLLEGE ADMIN / ADMISSION_OFFICER / PRINCIPAL → DOCUMENT VERIFICATION

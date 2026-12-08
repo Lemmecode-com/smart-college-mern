@@ -3,6 +3,7 @@ import { useEffect, useState, useCallback } from "react";
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
 import ConfirmModal from "../../components/ConfirmModal";
+import RegistrationPaymentCheckout from "../../components/RegistrationPaymentCheckout";
 import {
   validateFileObject,
   getAcceptAttribute,
@@ -26,6 +27,8 @@ import {
   FaHome,
   FaEye,
   FaEyeSlash,
+  FaCreditCard,
+  FaLock,
 } from "react-icons/fa";
 
 /* ── Public Axios ── */
@@ -74,6 +77,25 @@ export default function StudentRegister() {
   const [errors, setErrors] = useState({});
   const [setupIncomplete, setSetupIncomplete] = useState(false);
   const [statusLoading, setStatusLoading] = useState(true);
+
+  // Registration Fee Collection (#608 Phase 1)
+  const initialResumeParam =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("resume")
+      : null;
+  const [registrationFee, setRegistrationFee] = useState({
+    required: false,
+    configuredEnabled: false,
+    amount: 0,
+    currency: "INR",
+    allowManualFeeWaiver: false,
+  });
+  const [paymentOptions, setPaymentOptions] = useState(null);
+  const [activeCheckoutSession, setActiveCheckoutSession] = useState(null);
+  const [showResumeBox, setShowResumeBox] = useState(Boolean(initialResumeParam));
+  const [resumeEmail, setResumeEmail] = useState("");
+  const [resumePassword, setResumePassword] = useState("");
+  const [resumingDraft, setResumingDraft] = useState(false);
 
   const [form, setForm] = useState({
     fullName: "",
@@ -124,6 +146,12 @@ export default function StudentRegister() {
       const res = response.data;
       if (res?.collegeName) setCollegeName(res.collegeName);
       setSetupIncomplete(res?.setupCompleted === false);
+      if (res?.registrationFee) {
+        setRegistrationFee(res.registrationFee);
+      }
+      if (res?.paymentOptions) {
+        setPaymentOptions(res.paymentOptions);
+      }
       setDepartments(
         Array.isArray(res?.departments)
           ? res.departments
@@ -610,6 +638,41 @@ export default function StudentRegister() {
           headers: { "Content-Type": "multipart/form-data" },
         },
       );
+
+      const resData = response.data?.data || response.data || {};
+      if (resData.requiresPayment && resData.registrationPayment?._id) {
+        try {
+          if (resData.paymentToken) {
+            sessionStorage.setItem(
+              `novaa_reg_payment_${resData.registrationPayment._id}`,
+              resData.paymentToken,
+            );
+          }
+        } catch {
+          // Ignore storage errors
+        }
+        setActiveCheckoutSession({
+          paymentId: resData.registrationPayment._id,
+          token: resData.paymentToken,
+          payment: resData.registrationPayment,
+          student: resData.student,
+          college: { name: collegeName || collegeCode, code: collegeCode },
+          paymentOptions: resData.paymentOptions || paymentOptions,
+        });
+        setError("");
+        window.scrollTo(0, 0);
+        return;
+      }
+
+      if (resData.alreadySettled) {
+        setSuccess(
+          response.data?.message ||
+            "Your registration fee payment was verified. Application submitted for college review.",
+        );
+        setError("");
+        window.scrollTo(0, 0);
+        return;
+      }
 
       setSuccess(
         response.data.message ||
@@ -1590,6 +1653,45 @@ export default function StudentRegister() {
     );
   };
 
+  const handleResumeDraftSubmit = async (e) => {
+    e.preventDefault();
+    if (!resumeEmail.trim() || !resumePassword) {
+      setError("Enter both your registered email and password to resume payment.");
+      return;
+    }
+
+    setResumingDraft(true);
+    setError("");
+    try {
+      const res = await publicApi.post("/public/registration-fee/resume", {
+        collegeCode,
+        email: resumeEmail.trim(),
+        password: resumePassword,
+      });
+      const data = res.data?.data || res.data || {};
+      if (!data.registrationPayment?._id || !data.paymentToken) {
+        throw new Error("Could not restore payment session");
+      }
+      setActiveCheckoutSession({
+        paymentId: data.registrationPayment._id,
+        token: data.paymentToken,
+        payment: data.registrationPayment,
+        student: data.student,
+        college: data.college || { name: collegeName || collegeCode, code: collegeCode },
+        paymentOptions: data.paymentOptions || paymentOptions,
+      });
+      setShowResumeBox(false);
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          "Unable to verify draft credentials.",
+      );
+    } finally {
+      setResumingDraft(false);
+    }
+  };
+
   /* ── Render current step content ── */
   const renderCurrentStep = () => {
     const steps = getStepNumbers();
@@ -1715,8 +1817,110 @@ export default function StudentRegister() {
                 </button>
               </div>
             </div>
+          ) : activeCheckoutSession ? (
+            <RegistrationPaymentCheckout
+              paymentId={activeCheckoutSession.paymentId}
+              token={activeCheckoutSession.token}
+              initialPayment={activeCheckoutSession.payment}
+              initialStudent={activeCheckoutSession.student}
+              initialCollege={activeCheckoutSession.college}
+              initialPaymentOptions={activeCheckoutSession.paymentOptions}
+              onBack={() => setActiveCheckoutSession(null)}
+            />
           ) : (
             <>
+              {/* Registration Fee Policy & Resume Bar */}
+              {(registrationFee?.required || registrationFee?.configuredEnabled) && (
+                <div
+                  style={{
+                    marginBottom: "1rem",
+                    padding: "0.9rem 1rem",
+                    borderRadius: "10px",
+                    background: "#f0f9ff",
+                    border: "1px solid #bae6fd",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "0.75rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", color: "#0369a1", fontSize: "0.9rem" }}>
+                    <FaCreditCard />
+                    <span>
+                      <strong>
+                        Registration Fee:{" "}
+                        {registrationFee.currency === "USD" ? "$" : "₹"}
+                        {Number(registrationFee.amount || 0).toLocaleString("en-IN")} (
+                        {registrationFee.currency || "INR"})
+                      </strong>{" "}
+                      — Paid online to submit application for college review.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowResumeBox((prev) => !prev)}
+                    style={{
+                      padding: "0.4rem 0.85rem",
+                      borderRadius: "7px",
+                      border: "1px solid #0284c7",
+                      background: "#ffffff",
+                      color: "#0284c7",
+                      fontSize: "0.82rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {showResumeBox ? "Hide Resume Form" : "Resume Pending Payment"}
+                  </button>
+                </div>
+              )}
+
+              {showResumeBox && (
+                <form
+                  onSubmit={handleResumeDraftSubmit}
+                  style={{
+                    marginBottom: "1rem",
+                    padding: "1rem",
+                    borderRadius: "10px",
+                    background: "#f8fafc",
+                    border: "1px solid #cbd5e1",
+                  }}
+                >
+                  <div style={{ fontWeight: 700, fontSize: "0.88rem", color: "#0f172a", marginBottom: "0.6rem" }}>
+                    <FaLock style={{ marginRight: "0.35rem" }} />
+                    Already saved a draft? Resume payment or verify gateway status:
+                  </div>
+                  <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+                    <input
+                      type="email"
+                      className="sr-input"
+                      placeholder="Registered Email"
+                      value={resumeEmail}
+                      onChange={(e) => setResumeEmail(e.target.value)}
+                      required
+                      style={{ flex: "1 1 200px" }}
+                    />
+                    <input
+                      type="password"
+                      className="sr-input"
+                      placeholder="Registration Password"
+                      value={resumePassword}
+                      onChange={(e) => setResumePassword(e.target.value)}
+                      required
+                      style={{ flex: "1 1 180px" }}
+                    />
+                    <button
+                      type="submit"
+                      className="sr-btn-next"
+                      disabled={resumingDraft}
+                    >
+                      <span>{resumingDraft ? "Checking..." : "Resume Payment"}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+
               {/* Stepper */}
               <div className="sr-stepper">
                 <div className="sr-stepper__track">
@@ -1874,7 +2078,13 @@ export default function StudentRegister() {
                       ) : (
                         <>
                           <FaCheckCircle />
-                          <span>Submit Registration</span>
+                          <span>
+                            {registrationFee?.required
+                              ? `Submit & Pay ${registrationFee.currency === "USD" ? "$" : "₹"}${Number(
+                                  registrationFee.amount || 0,
+                                ).toLocaleString("en-IN")}`
+                              : "Submit Registration"}
+                          </span>
                         </>
                       )}
                     </button>
@@ -1903,10 +2113,21 @@ export default function StudentRegister() {
         onClose={() => setShowConfirmModal(false)}
         onConfirm={handleConfirm}
         title="Confirm Registration"
-        message="Are you sure you want to submit your registration?
-        Once submitted, your application will be sent for verification and some information may not be editable."
+        message={
+          registrationFee?.required
+            ? `Are you sure you want to submit your registration and proceed to pay ${
+                registrationFee.currency === "USD" ? "$" : "₹"
+              }${Number(registrationFee.amount || 0).toLocaleString("en-IN")} (${
+                registrationFee.currency || "INR"
+              }) online? Payment places your application in the college approval queue.`
+            : "Are you sure you want to submit your registration?\n        Once submitted, your application will be sent for verification and some information may not be editable."
+        }
         type="warning"
-        confirmText="Submit Registration"
+        confirmText={
+          registrationFee?.required
+            ? "Submit & Proceed to Pay"
+            : "Submit Registration"
+        }
         cancelText="Cancel"
         isLoading={loading}
       />

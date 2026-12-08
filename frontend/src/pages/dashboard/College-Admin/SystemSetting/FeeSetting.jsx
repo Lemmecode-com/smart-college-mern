@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import api from "../../../../api/axios";
 import Breadcrumb from "../../../../components/Breadcrumb";
 import PageHeader from "../../../../components/PageHeader";
+import { toast } from "react-toastify";
 import {
   FaCreditCard,
   FaWallet,
@@ -35,6 +36,16 @@ const FeeSetting = () => {
   });
   const [gatewaysLoading, setGatewaysLoading] = useState(true);
 
+  // Phase 1 Flat Registration Fee Settings (#608)
+  const [regFeeEnabled, setRegFeeEnabled] = useState(false);
+  const [regFeeAmount, setRegFeeAmount] = useState("");
+  const [regFeeCurrency, setRegFeeCurrency] = useState("INR");
+  const [allowManualFeeWaiver, setAllowManualFeeWaiver] = useState(false);
+  const [regGatewayReady, setRegGatewayReady] = useState(false);
+  const [regFeeSaving, setRegFeeSaving] = useState(false);
+  const [regFeeError, setRegFeeError] = useState("");
+  const [regFeeSuccess, setRegFeeSuccess] = useState("");
+
   const gateways = [
     { key: "stripe", label: "Stripe", icon: "💳" },
     { key: "razorpay", label: "Razorpay", icon: "🔷" },
@@ -54,6 +65,7 @@ const FeeSetting = () => {
             stripe: activeCodes.has("stripe") ? "active" : "not-configured",
             razorpay: activeCodes.has("razorpay") ? "active" : "not-configured",
           });
+          setRegGatewayReady(activeCodes.size > 0);
         }
       } catch {
         // Keep safe not-configured default if check fails
@@ -61,7 +73,31 @@ const FeeSetting = () => {
         if (mounted) setGatewaysLoading(false);
       }
     };
+
+    const fetchRegistrationFeePolicy = async () => {
+      try {
+        const res = await api.get("/college/registration-fee-settings");
+        const cfg = res?.data?.data || res?.data || {};
+        if (mounted) {
+          setRegFeeEnabled(Boolean(cfg.enabled));
+          setRegFeeAmount(
+            cfg.amount !== undefined && cfg.amount !== null
+              ? String(cfg.amount)
+              : "",
+          );
+          setRegFeeCurrency(cfg.currency || "INR");
+          setAllowManualFeeWaiver(Boolean(cfg.allowManualFeeWaiver));
+          if (cfg.paymentGatewayConfigured !== undefined) {
+            setRegGatewayReady(Boolean(cfg.paymentGatewayConfigured));
+          }
+        }
+      } catch {
+        // Keep defaults if settings endpoint unavailable
+      }
+    };
+
     fetchGateways();
+    fetchRegistrationFeePolicy();
     return () => {
       mounted = false;
     };
@@ -85,11 +121,48 @@ const FeeSetting = () => {
     navigate("/system-settings/stripe-configuration");
   };
 
-  const handleSave = () => {
+  const handleSaveRegistrationFee = async () => {
+    setRegFeeError("");
+    setRegFeeSuccess("");
+    const parsedAmount = Number(regFeeAmount || 0);
+
+    if (regFeeEnabled && (!Number.isFinite(parsedAmount) || parsedAmount <= 0)) {
+      setRegFeeError("Enter a flat registration fee greater than 0 when enabled.");
+      return false;
+    }
+
+    setRegFeeSaving(true);
+    try {
+      const res = await api.put("/college/registration-fee-settings", {
+        enabled: regFeeEnabled,
+        amount: Number.isFinite(parsedAmount) ? parsedAmount : 0,
+        currency: regFeeCurrency,
+        allowManualFeeWaiver,
+      });
+      const updated = res?.data?.data || res?.data || {};
+      setRegFeeEnabled(Boolean(updated.enabled));
+      if (updated.amount !== undefined) setRegFeeAmount(String(updated.amount));
+      if (updated.currency) setRegFeeCurrency(updated.currency);
+      setAllowManualFeeWaiver(Boolean(updated.allowManualFeeWaiver));
+      setRegFeeSuccess("Registration fee settings saved successfully.");
+      toast.success("Registration fee policy updated");
+      return true;
+    } catch (err) {
+      const msg =
+        err.response?.data?.message ||
+        "Failed to save registration fee settings";
+      setRegFeeError(msg);
+      toast.error(msg);
+      return false;
+    } finally {
+      setRegFeeSaving(false);
+    }
+  };
+
+  const handleSave = async () => {
     setIsSaving(true);
-    setTimeout(() => {
-      setIsSaving(false);
-    }, 1500);
+    await handleSaveRegistrationFee();
+    setIsSaving(false);
   };
 
   const activeGatewayData = gateways.find((g) => g.key === activeGateway);
@@ -1752,6 +1825,186 @@ const FeeSetting = () => {
                 Only Stripe and Razorpay are supported. Configure credentials below before enabling online student payments.
               </li>
             </ul>
+          </div>
+        </div>
+
+        {/* ================= REGISTRATION FEE POLICY (PHASE 1 FLAT FEE) ================= */}
+        <div
+          className="settings-card"
+          style={{
+            marginBottom: "1.5rem",
+            padding: "1.5rem",
+            background: "#ffffff",
+            borderRadius: "14px",
+            border: "1px solid #e2e8f0",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+              gap: "1rem",
+              flexWrap: "wrap",
+              marginBottom: "1rem",
+            }}
+          >
+            <div>
+              <h5 style={{ margin: 0, fontWeight: 700, color: "#0f172a" }}>
+                Student Registration Fee Policy (Phase 1 Flat Fee)
+              </h5>
+              <p style={{ margin: "0.3rem 0 0", fontSize: "0.875rem", color: "#64748b" }}>
+                Configure a flat online fee collected via Stripe or Razorpay during public self-registration. Existing registrations retain their historical fee snapshot.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-save"
+              onClick={handleSaveRegistrationFee}
+              disabled={regFeeSaving}
+            >
+              <FaSave className="btn-icon" />
+              <span>{regFeeSaving ? "Saving..." : "Save Registration Fee"}</span>
+            </button>
+          </div>
+
+          {!regGatewayReady &&
+            gatewayStatuses.stripe !== "active" &&
+            gatewayStatuses.razorpay !== "active" && (
+              <div
+                style={{
+                  padding: "0.75rem 1rem",
+                  borderRadius: "8px",
+                  background: "#fffbeb",
+                  border: "1px solid #fde68a",
+                  color: "#92400e",
+                  fontSize: "0.85rem",
+                  marginBottom: "1rem",
+                }}
+              >
+                <FaInfoCircle style={{ marginRight: "0.4rem" }} />
+                Configure and activate at least one payment gateway (Stripe or Razorpay) below before enabling registration fee collection.
+              </div>
+            )}
+
+          {regFeeError && (
+            <div
+              role="alert"
+              style={{
+                padding: "0.7rem 0.95rem",
+                borderRadius: "8px",
+                background: "#fef2f2",
+                border: "1px solid #fecaca",
+                color: "#991b1b",
+                fontSize: "0.85rem",
+                marginBottom: "1rem",
+              }}
+            >
+              {regFeeError}
+            </div>
+          )}
+
+          {regFeeSuccess && (
+            <div
+              role="status"
+              style={{
+                padding: "0.7rem 0.95rem",
+                borderRadius: "8px",
+                background: "#ecfdf5",
+                border: "1px solid #a7f3d0",
+                color: "#065f46",
+                fontSize: "0.85rem",
+                marginBottom: "1rem",
+              }}
+            >
+              {regFeeSuccess}
+            </div>
+          )}
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+              gap: "1rem",
+              alignItems: "end",
+            }}
+          >
+            <label
+              htmlFor="reg-fee-enabled"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0.55rem",
+                fontWeight: 600,
+                color: "#0f172a",
+                cursor: "pointer",
+              }}
+            >
+              <input
+                id="reg-fee-enabled"
+                type="checkbox"
+                checked={regFeeEnabled}
+                onChange={(e) => setRegFeeEnabled(e.target.checked)}
+                disabled={
+                  !regFeeEnabled &&
+                  !regGatewayReady &&
+                  gatewayStatuses.stripe !== "active" &&
+                  gatewayStatuses.razorpay !== "active"
+                }
+              />
+              <span>Enable Online Registration Fee</span>
+            </label>
+
+            <div>
+              <label htmlFor="reg-fee-amount" className="form-label">
+                Flat Registration Fee Amount
+              </label>
+              <input
+                id="reg-fee-amount"
+                type="number"
+                min="0"
+                step="1"
+                className="form-input"
+                placeholder="e.g. 500"
+                value={regFeeAmount}
+                onChange={(e) => setRegFeeAmount(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="reg-fee-currency" className="form-label">
+                Currency
+              </label>
+              <select
+                id="reg-fee-currency"
+                className="form-input"
+                value={regFeeCurrency}
+                onChange={(e) => setRegFeeCurrency(e.target.value)}
+              >
+                <option value="INR">INR (₹)</option>
+                <option value="USD">USD ($)</option>
+              </select>
+            </div>
+
+            <label
+              htmlFor="reg-fee-waiver-enabled"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0.55rem",
+                fontWeight: 600,
+                color: "#334155",
+                cursor: "pointer",
+              }}
+            >
+              <input
+                id="reg-fee-waiver-enabled"
+                type="checkbox"
+                checked={allowManualFeeWaiver}
+                onChange={(e) => setAllowManualFeeWaiver(e.target.checked)}
+              />
+              <span>Allow Manual Fee Waiver (Principal / Admin Approval)</span>
+            </label>
           </div>
         </div>
 

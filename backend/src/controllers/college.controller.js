@@ -10,6 +10,13 @@ const ApiResponse = require("../utils/ApiResponse");
 const { getStorageProvider } = require("../services/storage");
 const DocumentService = require("../services/document.service");
 const { processCollegeLogo } = require("../utils/logoProcessor");
+const auditLogService = require("../services/auditLog.service");
+const securityAuditService = require("../services/securityAudit.service");
+const {
+  resolveCollegeRegistrationFeePolicy,
+  getCollegePublicPaymentOptions,
+  assertActiveGatewayConfigured,
+} = require("../services/registrationPayment.service");
 
 /**
  * GET ALL COLLEGES (SUPER ADMIN ONLY)
@@ -273,4 +280,168 @@ exports.requestCollegeEmailChange = async (req, res, next) => {
  */
 exports.verifyCollegeEmailChange = async (req, res, next) => {
   await verifyCollegeEmailChange(req, res, next);
+};
+
+/**
+ * GET /api/college/registration-fee-settings
+ * Retrieve Phase-1 flat registration fee policy and gateway readiness.
+ */
+exports.getRegistrationFeeSettings = async (req, res, next) => {
+  try {
+    const college = await College.findById(req.college_id)
+      .select("name code registrationFeeConfig")
+      .lean();
+
+    if (!college) {
+      throw new AppError("College not found", 404, "COLLEGE_NOT_FOUND");
+    }
+
+    const policy = resolveCollegeRegistrationFeePolicy(college);
+    const paymentOptions = await getCollegePublicPaymentOptions(college._id);
+
+    return ApiResponse.success(
+      res,
+      {
+        enabled: policy.rawEnabled,
+        effectiveEnabled: policy.enabled && paymentOptions.hasActiveGateway,
+        amount: policy.amount,
+        currency: policy.currency,
+        allowManualFeeWaiver: policy.allowManualFeeWaiver,
+        updatedAt: college.registrationFeeConfig?.updatedAt || null,
+        updatedBy: college.registrationFeeConfig?.updatedBy || null,
+        paymentGatewayConfigured: paymentOptions.hasActiveGateway,
+        activePaymentGateways: paymentOptions.gateways.map((g) => g.code),
+      },
+      "Registration fee settings retrieved",
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * PUT /api/college/registration-fee-settings
+ * Update Phase-1 flat registration fee policy for new applicants.
+ * Existing registrations keep their historical feeConfigSnapshot.
+ */
+exports.updateRegistrationFeeSettings = async (req, res, next) => {
+  try {
+    const college = await College.findById(req.college_id);
+    if (!college) {
+      throw new AppError("College not found", 404, "COLLEGE_NOT_FOUND");
+    }
+
+    const { enabled, amount, currency, allowManualFeeWaiver } = req.body || {};
+    const oldPolicy = resolveCollegeRegistrationFeePolicy(college);
+
+    const nextEnabled =
+      enabled !== undefined ? Boolean(enabled) : Boolean(oldPolicy.rawEnabled);
+    const rawAmount =
+      amount !== undefined ? Number(amount) : Number(oldPolicy.amount || 0);
+
+    if (!Number.isFinite(rawAmount) || rawAmount < 0 || rawAmount > 1000000) {
+      throw new AppError(
+        "Registration fee amount must be between 0 and 1,000,000",
+        400,
+        "INVALID_FEE_AMOUNT",
+      );
+    }
+
+    const nextAmount = Math.round(rawAmount * 100) / 100;
+    if (nextEnabled && nextAmount <= 0) {
+      throw new AppError(
+        "Registration fee amount must be greater than 0 when enabled",
+        400,
+        "INVALID_FEE_AMOUNT",
+      );
+    }
+
+    const nextCurrency =
+      currency !== undefined
+        ? String(currency).trim().toUpperCase()
+        : oldPolicy.currency || "INR";
+
+    if (!["INR", "USD"].includes(nextCurrency)) {
+      throw new AppError(
+        "Supported currencies for Phase 1 are INR and USD",
+        400,
+        "INVALID_CURRENCY",
+      );
+    }
+
+    const nextAllowManualFeeWaiver =
+      allowManualFeeWaiver !== undefined
+        ? Boolean(allowManualFeeWaiver)
+        : Boolean(oldPolicy.allowManualFeeWaiver);
+
+    if (nextEnabled) {
+      await assertActiveGatewayConfigured(college._id);
+    }
+
+    college.registrationFeeConfig = {
+      enabled: nextEnabled,
+      amount: nextAmount,
+      currency: nextCurrency,
+      allowManualFeeWaiver: nextAllowManualFeeWaiver,
+      updatedBy: req.user?.id || null,
+      updatedAt: new Date(),
+    };
+    await college.save();
+
+    const paymentOptions = await getCollegePublicPaymentOptions(college._id);
+    const newPolicy = resolveCollegeRegistrationFeePolicy(college);
+
+    try {
+      await auditLogService.logRegistrationFeeEvent({
+        collegeId: college._id,
+        user: req.user,
+        req,
+        action: "REGISTRATION_FEE_CONFIG_UPDATED",
+        resourceType: "RegistrationFeeConfig",
+        resourceId: college._id,
+        oldValues: oldPolicy,
+        newValues: newPolicy,
+      });
+
+      await securityAuditService.logEvent({
+        eventType: "ADMIN_ACTION",
+        category: "AUTHORIZATION",
+        severity: "MEDIUM",
+        userId: req.user?.id,
+        userEmail: req.user?.email,
+        userRole: req.user?.role,
+        collegeId: college._id,
+        ipAddress: securityAuditService.getClientIP(req),
+        userAgent: req.get("user-agent"),
+        endpoint: req.originalUrl,
+        method: req.method,
+        statusCode: 200,
+        metadata: {
+          action: "REGISTRATION_FEE_CONFIG_UPDATED",
+          oldValues: oldPolicy,
+          newValues: newPolicy,
+        },
+      });
+    } catch (logErr) {
+      console.error("Registration fee config audit log failed:", logErr.message);
+    }
+
+    return ApiResponse.success(
+      res,
+      {
+        enabled: newPolicy.rawEnabled,
+        effectiveEnabled: newPolicy.enabled && paymentOptions.hasActiveGateway,
+        amount: newPolicy.amount,
+        currency: newPolicy.currency,
+        allowManualFeeWaiver: newPolicy.allowManualFeeWaiver,
+        updatedAt: college.registrationFeeConfig.updatedAt,
+        updatedBy: college.registrationFeeConfig.updatedBy,
+        paymentGatewayConfigured: paymentOptions.hasActiveGateway,
+        activePaymentGateways: paymentOptions.gateways.map((g) => g.code),
+      },
+      "Registration fee settings updated",
+    );
+  } catch (error) {
+    next(error);
+  }
 };

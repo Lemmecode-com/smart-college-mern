@@ -139,4 +139,95 @@ const generatePaymentReceiptPdf = async ({
   });
 };
 
-module.exports = { generatePaymentReceiptPdf };
+/**
+ * Generate non-GST Phase-1 Registration Fee Payment / Waiver Receipt PDF
+ */
+const generateRegistrationReceiptPdf = async ({
+  collegeName,
+  collegeCode,
+  studentName,
+  applicantEmail,
+  departmentName,
+  courseName,
+  receiptNumber,
+  transactionId,
+  paymentGateway,
+  paidAmount,
+  currency = "INR",
+  paidAt,
+  waived = false,
+  waiverRemarks = null,
+}) => {
+  return new Promise((resolve, reject) => {
+    try {
+      const doc = new PDFDocument({ size: "A4", margin: 50 });
+      const buffers = [];
+      doc.on("data", (buffer) => buffers.push(buffer));
+      doc.on("end", () => resolve(Buffer.concat(buffers)));
+      doc.on("error", reject);
+
+      const symbol = String(currency || "INR").toUpperCase() === "USD" ? "$" : "Rs. ";
+      const formattedAmount = `${symbol}${(Number(paidAmount) || 0).toLocaleString("en-IN")}`;
+      const title = waived
+        ? "REGISTRATION FEE WAIVER ACKNOWLEDGEMENT"
+        : "REGISTRATION FEE PAYMENT RECEIPT";
+
+      doc.fontSize(18).font("Helvetica-Bold").text(title, { align: "center" });
+      doc.moveDown(0.4);
+      doc.fontSize(12).font("Helvetica-Bold").text(collegeName || "College", { align: "center" });
+      if (collegeCode) {
+        doc.fontSize(10).font("Helvetica").text(`College Code: ${collegeCode}`, { align: "center" });
+      }
+      doc.moveDown(1.2);
+
+      doc.fontSize(10).font("Helvetica");
+      doc.text(`Receipt No: ${receiptNumber || "N/A"}`);
+      doc.text(`Receipt Date: ${new Date(paidAt || Date.now()).toLocaleString("en-IN")}`);
+      doc.text(`Payment Gateway: ${waived ? "AUTHORIZED FEE WAIVER" : paymentGateway || "ONLINE"}`);
+      doc.text(`Transaction / Reference ID: ${transactionId || "N/A"}`);
+      doc.moveDown(1);
+
+      doc.font("Helvetica-Bold").text("Applicant Details", { underline: true });
+      doc.font("Helvetica");
+      doc.text(`Applicant Name: ${studentName || "N/A"}`);
+      doc.text(`Email: ${applicantEmail || "N/A"}`);
+      doc.text(`Department: ${departmentName || "N/A"}`);
+      doc.text(`Course Applied: ${courseName || "N/A"}`);
+      doc.moveDown(1);
+
+      doc.font("Helvetica-Bold").text("Fee Breakdown (Phase 1 Flat Fee)", { underline: true });
+      doc.font("Helvetica");
+      doc.text("Fee Type: Admission Registration Fee");
+      doc.text(`Amount ${waived ? "Waived / Settled" : "Paid"}: ${formattedAmount} (${String(currency || "INR").toUpperCase()})`);
+      doc.text("Tax / GST: Not Applicable (Phase 1 Flat Fee Receipt)");
+      doc.text(`Status: ${waived ? "WAIVED (In Admin Approval Queue)" : "PAID (In Admin Approval Queue)"}`);
+      if (waived && waiverRemarks) {
+        doc.text(`Waiver Notes: ${waiverRemarks}`);
+      }
+      doc.moveDown(1.5);
+
+      doc
+        .font("Helvetica-Oblique")
+        .fontSize(9)
+        .text(
+          "Note: Payment of registration fee submits your application to the college approval queue and does not constitute confirmed admission.",
+          { align: "left" },
+        );
+      doc.moveDown(0.5);
+      doc
+        .font("Helvetica-Oblique")
+        .text("This is a computer-generated receipt and does not require a physical signature.", {
+          align: "center",
+        });
+
+      doc.end();
+    } catch (error) {
+      reject(error);
+    }
+  });
+};
+
+module.exports = {
+  generatePaymentReceiptPdf,
+  generateRegistrationReceiptPdf,
+};

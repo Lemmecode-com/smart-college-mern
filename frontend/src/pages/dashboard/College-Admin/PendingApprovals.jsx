@@ -43,6 +43,7 @@ import {
   FaInfoCircle,
   FaCopy,
   FaEdit,
+  FaMoneyBillWave,
 } from "react-icons/fa";
 
 const PAGE_SIZE = 5;
@@ -90,6 +91,12 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   const [loadingDivisions, setLoadingDivisions] = useState(false);
   const [assigningStudentId, setAssigningStudentId] = useState(null);
   const [approveOnlyReady, setApproveOnlyReady] = useState(false);
+  const [activeQueueTab, setActiveQueueTab] = useState("READY");
+  const [showWaiverModal, setShowWaiverModal] = useState(false);
+  const [waiverTargetStudent, setWaiverTargetStudent] = useState(null);
+  const [waiverCategory, setWaiverCategory] = useState("ECONOMIC_HARDSHIP");
+  const [waiverDetails, setWaiverDetails] = useState("");
+  const [submittingWaiver, setSubmittingWaiver] = useState(false);
   const [stats, setStats] = useState({
     total: 0,
     byDepartment: {},
@@ -125,11 +132,57 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   }
 
   /* ================= FETCH PENDING STUDENTS ================= */
-  const fetchPendingStudents = async () => {
+  const isRegistrationFeeBlocked = (student) => {
+    if (!student) return false;
+    if (student.status === "PENDING_PAYMENT" || student.disputeHold) return true;
+    const feeStatus = student.registrationFeeStatus;
+    if (
+      [
+        "PENDING",
+        "PENDING_PAYMENT",
+        "WAIVER_PENDING",
+        "WAIVER_REJECTED",
+        "DISPUTE_HOLD",
+        "CHARGED_BACK",
+        "REFUNDED",
+      ].includes(feeStatus)
+    ) {
+      return true;
+    }
+    const payStatus = student.registrationPayment?.status;
+    if (
+      payStatus &&
+      [
+        "INITIATED",
+        "PROCESSING",
+        "FAILED",
+        "CANCELLED",
+        "EXPIRED",
+        "DISPUTED",
+        "CHARGED_BACK",
+        "REFUNDED",
+      ].includes(payStatus)
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const fetchPendingStudents = async (tabOverride = activeQueueTab) => {
     try {
       setLoading(true);
       setError("");
-      const res = await api.get("/students/registered");
+
+      let endpoint = "/students/registered";
+      if (tabOverride === "AWAITING_PAYMENT") {
+        endpoint = "/students/registered?status=PENDING_PAYMENT";
+      } else if (tabOverride === "WAIVER_PENDING") {
+        endpoint = "/students/registered?status=ALL&waiverStatus=PENDING_APPROVAL";
+      } else if (tabOverride === "DISPUTE_HOLD") {
+        endpoint = "/students/registered?status=ALL&disputeHold=true";
+      }
+
+      const res = await api.get(endpoint);
 
       let data;
       if (res.data.data) {
@@ -140,11 +193,13 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
         data = [];
       }
 
-      // Filter only PENDING status students
-      const pendingStudents = data.filter((s) => s.status === "PENDING");
-      setStudents(pendingStudents);
+      const list =
+        tabOverride === "READY"
+          ? data.filter((s) => s.status === "PENDING")
+          : data;
+      setStudents(list);
 
-      calculateStats(pendingStudents);
+      calculateStats(list);
     } catch (err) {
       const statusCode = err.response?.status;
       const errorCode = err.response?.data?.code;
@@ -229,17 +284,27 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   const executeBulkApprove = async () => {
     setBulkApproving(true);
     try {
-      let targetIds = [...selectedStudents];
+      let targetIds = selectedStudentList
+        .filter((s) => !isRegistrationFeeBlocked(s))
+        .map((s) => s._id);
+
       if (approveOnlyReady && notReadyForApprovalCount > 0) {
         targetIds = selectedStudentList
-          .filter((s) => s.documentSummary?.status === "ALL_VERIFIED")
+          .filter(
+            (s) =>
+              s.documentSummary?.status === "ALL_VERIFIED" &&
+              !isRegistrationFeeBlocked(s),
+          )
           .map((s) => s._id);
-        if (targetIds.length === 0) {
-          toast.warning("None of the selected students have all required documents verified.");
-          setBulkApproving(false);
-          setShowBulkApproveModal(false);
-          return;
-        }
+      }
+
+      if (targetIds.length === 0) {
+        toast.warning(
+          "Selected students cannot be approved (verify documents and ensure registration fee is paid or waived).",
+        );
+        setBulkApproving(false);
+        setShowBulkApproveModal(false);
+        return;
       }
 
       const { data } = await api.post("/students/bulk-approve", {
@@ -340,8 +405,8 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   };
 
   useEffect(() => {
-    fetchPendingStudents();
-  }, []);
+    fetchPendingStudents(activeQueueTab);
+  }, [activeQueueTab]);
 
   useLayoutEffect(() => {
     if (loading) return;
@@ -352,8 +417,57 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
     if (tableContainer) tableContainer.scrollLeft = 0;
   }, [loading, students]);
 
+  /* ================= WAIVER REQUEST HANDLER ================= */
+  const handleOpenWaiverModal = (student) => {
+    setWaiverTargetStudent(student);
+    setWaiverCategory("ECONOMIC_HARDSHIP");
+    setWaiverDetails("");
+    setShowWaiverModal(true);
+  };
+
+  const executeWaiverRequest = async (e) => {
+    e.preventDefault();
+    if (!waiverTargetStudent?._id) return;
+    if (waiverDetails.trim().length < 10) {
+      toast.error("Provide detailed justification (at least 10 characters).");
+      return;
+    }
+
+    setSubmittingWaiver(true);
+    try {
+      await api.post(
+        `/students/${waiverTargetStudent._id}/registration-waiver/request`,
+        {
+          reasonCategory: waiverCategory,
+          reasonDetails: waiverDetails.trim(),
+        },
+      );
+      toast.success(
+        "Waiver request submitted for Principal / College Admin approval.",
+      );
+      setShowWaiverModal(false);
+      setWaiverTargetStudent(null);
+      fetchPendingStudents(activeQueueTab);
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || "Failed to submit waiver request",
+      );
+    } finally {
+      setSubmittingWaiver(false);
+    }
+  };
+
   /* ================= APPROVE HANDLER ================= */
   const handleApprove = (studentId) => {
+    const target = students.find((s) => s._id === studentId);
+    if (target && isRegistrationFeeBlocked(target)) {
+      toast.error(
+        target.disputeHold
+          ? "Approval blocked: registration fee payment is under dispute or charged back."
+          : "Approval blocked: student must pay or receive an approved waiver for the registration fee first.",
+      );
+      return;
+    }
     setPendingApproveId(studentId);
     setShowApproveModal(true);
   };
@@ -571,7 +685,7 @@ const columns = [
       <div className="student-status-cell">
         <span className="badge badge-pending">
           <FaClock className="badge-icon" />
-          PENDING
+          {student.status || "PENDING"}
         </span>
 
         {!student.division && (
@@ -585,6 +699,48 @@ const columns = [
         )}
       </div>
     ),
+  },
+
+  {
+    key: "registrationFeeStatus",
+    label: "Fee Status",
+    sortable: false,
+    width: "165px",
+    render: (student) => {
+      const feeStatus = student.registrationFeeStatus || "NOT_REQUIRED";
+      const payStatus = student.registrationPayment?.status;
+      const badgeStyles = {
+        PAID: { label: "Fee Paid", bg: "#d1fae5", color: "#065f46" },
+        WAIVED: { label: "Waived", bg: "#ccfbf1", color: "#115e59" },
+        NOT_REQUIRED: { label: "No Fee", bg: "#f1f5f9", color: "#475569" },
+        PENDING: { label: "Awaiting Payment", bg: "#fef3c7", color: "#92400e" },
+        PENDING_PAYMENT: { label: "Awaiting Payment", bg: "#fef3c7", color: "#92400e" },
+        WAIVER_PENDING: { label: "Waiver Pending", bg: "#e0e7ff", color: "#3730a3" },
+        WAIVER_REJECTED: { label: "Waiver Rejected", bg: "#ffe4e6", color: "#9f1239" },
+        DISPUTE_HOLD: { label: "Dispute Hold", bg: "#ffedd5", color: "#c2410c" },
+        CHARGED_BACK: { label: "Charged Back", bg: "#fecaca", color: "#7f1d1d" },
+        REFUNDED: { label: "Refunded", bg: "#fee2e2", color: "#991b1b" },
+      };
+      const meta =
+        payStatus === "CHARGED_BACK"
+          ? badgeStyles.CHARGED_BACK
+          : badgeStyles[feeStatus] || badgeStyles.NOT_REQUIRED;
+      return (
+        <span
+          style={{
+            display: "inline-block",
+            padding: "0.25rem 0.55rem",
+            borderRadius: "999px",
+            fontSize: "0.75rem",
+            fontWeight: 700,
+            background: meta.bg,
+            color: meta.color,
+          }}
+        >
+          {meta.label}
+        </span>
+      );
+    },
   },
 
   {
@@ -694,8 +850,35 @@ const tableActions = {
       gap: "5px",
         },
       show: () => canEdit("students"),
+      disabled: (student) => isRegistrationFeeBlocked(student),
+      title: (student) =>
+        isRegistrationFeeBlocked(student)
+          ? "Blocked until registration fee is paid/waived and dispute-free"
+          : "Approve Student",
       onClick: (student) => handleApprove(student._id),
 
+    },
+
+    {
+      key: "request-waiver",
+      label: "Request Waiver",
+      icon: FaMoneyBillWave,
+      className: "view-btn",
+      text: "Waiver",
+      show: (student) =>
+        canEdit("students") &&
+        ["PENDING", "PENDING_PAYMENT", "WAIVER_REJECTED"].includes(
+          student.registrationFeeStatus,
+        ) &&
+        !["SUCCESSFUL", "PAID", "WAIVED", "PROCESSING", "DISPUTED", "CHARGED_BACK", "REFUNDED"].includes(
+          student.registrationPayment?.status,
+        ) &&
+        !["PENDING_APPROVAL", "REQUESTED"].includes(
+          student.registrationPayment?.waiver?.status,
+        ) &&
+        student.registrationPayment?.feeConfigSnapshot?.allowManualFeeWaiver === true,
+      title: "Submit Maker-Checker Fee Waiver Request",
+      onClick: (student) => handleOpenWaiverModal(student),
     },
 
     {
@@ -903,6 +1086,48 @@ const tableActions = {
             <div className="stat-card-description">Available courses</div>
           </div>
         </div>
+      </div>
+
+      {/* QUEUE TABS (#608) */}
+      <div
+        style={{
+          display: "flex",
+          gap: "0.5rem",
+          flexWrap: "wrap",
+          marginBottom: "1rem",
+        }}
+      >
+        {[
+          { key: "READY", label: "Ready for Review" },
+          { key: "AWAITING_PAYMENT", label: "Awaiting Fee Payment" },
+          { key: "WAIVER_PENDING", label: "Waiver Pending" },
+          { key: "DISPUTE_HOLD", label: "Dispute / Chargeback Hold" },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => {
+              setSelectedStudents(new Set());
+              setPage(1);
+              setActiveQueueTab(tab.key);
+            }}
+            style={{
+              padding: "0.45rem 0.95rem",
+              borderRadius: "8px",
+              border:
+                activeQueueTab === tab.key
+                  ? "1px solid #1a4b6d"
+                  : "1px solid #cbd5e1",
+              background: activeQueueTab === tab.key ? "#1a4b6d" : "#ffffff",
+              color: activeQueueTab === tab.key ? "#ffffff" : "#334155",
+              fontWeight: 600,
+              fontSize: "0.85rem",
+              cursor: "pointer",
+            }}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       {/* CONTROLS + BULK ACTIONS */}
@@ -1423,6 +1648,86 @@ const tableActions = {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* REQUEST WAIVER MODAL (MAKER) */}
+      {showWaiverModal && waiverTargetStudent && (
+        <div
+          className="modal-overlay"
+          onClick={() => setShowWaiverModal(false)}
+        >
+          <form
+            className="modal-content"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={executeWaiverRequest}
+            style={{ maxWidth: "480px", width: "100%", padding: "1.5rem" }}
+          >
+            <div className="modal-header">
+              <h3>Request Registration Fee Waiver</h3>
+              <button
+                type="button"
+                className="btn-close"
+                onClick={() => setShowWaiverModal(false)}
+                aria-label="Close"
+              >
+                <FaTimes />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: "grid", gap: "0.85rem" }}>
+              <p style={{ margin: 0, fontSize: "0.88rem", color: "#334155" }}>
+                Applicant: <strong>{waiverTargetStudent.fullName}</strong> (
+                {waiverTargetStudent.registrationPayment?.currency || "INR"}{" "}
+                {waiverTargetStudent.registrationPayment?.amount || 0})
+              </p>
+              <div>
+                <label style={{ display: "block", fontWeight: 600, fontSize: "0.84rem", marginBottom: "0.3rem" }}>
+                  Reason Category
+                </label>
+                <select
+                  value={waiverCategory}
+                  onChange={(e) => setWaiverCategory(e.target.value)}
+                  style={{ width: "100%", padding: "0.55rem", borderRadius: "8px", border: "1px solid #cbd5e1" }}
+                >
+                  <option value="ECONOMIC_HARDSHIP">Economic Hardship</option>
+                  <option value="SCHOLARSHIP">Scholarship</option>
+                  <option value="STAFF_QUOTA">Staff Quota</option>
+                  <option value="MERIT_EXEMPTION">Merit Exemption</option>
+                  <option value="INSTITUTIONAL_DISCRETION">Institutional Discretion</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ display: "block", fontWeight: 600, fontSize: "0.84rem", marginBottom: "0.3rem" }}>
+                  Detailed Justification (Min 10 characters) *
+                </label>
+                <textarea
+                  rows={3}
+                  value={waiverDetails}
+                  onChange={(e) => setWaiverDetails(e.target.value)}
+                  required
+                  placeholder="Enter verified scholarship / hardship reference details..."
+                  style={{ width: "100%", padding: "0.55rem", borderRadius: "8px", border: "1px solid #cbd5e1" }}
+                />
+              </div>
+            </div>
+            <div className="modal-footer" style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setShowWaiverModal(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={submittingWaiver}
+              >
+                {submittingWaiver ? "Submitting..." : "Submit Waiver Request"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

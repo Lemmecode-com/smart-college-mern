@@ -16,7 +16,12 @@ const {
   yearValidatorMessage
 } = require("../utils/validators");
 
-const { STUDENT_STATUS, CATEGORY, GENDER } = require("../utils/constants");
+const {
+  STUDENT_STATUS,
+  STUDENT_REGISTRATION_FEE_STATUS,
+  CATEGORY,
+  GENDER,
+} = require("../utils/constants");
 
 const studentSchema = new mongoose.Schema(
   {
@@ -301,6 +306,22 @@ const studentSchema = new mongoose.Schema(
     suspendedFromStatus: {
       type: String,
       default: null,
+    },
+
+    // Admission Registration Fee tracking (#608) - isolated from post-approval StudentFee
+    registrationFeeStatus: {
+      type: String,
+      enum: Object.values(STUDENT_REGISTRATION_FEE_STATUS),
+      default: STUDENT_REGISTRATION_FEE_STATUS.NOT_REQUIRED,
+    },
+    registrationPaymentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "RegistrationPayment",
+      default: null,
+    },
+    disputeHold: {
+      type: Boolean,
+      default: false,
     },
 
     // 🎓 Alumni Information

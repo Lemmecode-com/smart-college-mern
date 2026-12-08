@@ -252,6 +252,12 @@ export const navigationConfig = {
             exact: true,
           },
           {
+            path: "/admissions/registration-waivers",
+            icon: FaClipboardCheck,
+            label: "Fee Waivers",
+            exact: true,
+          },
+          {
             path: "/students/approve",
             icon: FaCheckCircle,
             label: "Approve Students",
@@ -293,6 +299,12 @@ export const navigationConfig = {
             path: "/fees/list",
             icon: FaListOl,
             label: "Fee Structures List",
+            exact: true,
+          },
+          {
+            path: "/finance/registration-reconciliation",
+            icon: FaHistory,
+            label: "Registration Reconciliation",
             exact: true,
           },
         ],
@@ -789,6 +801,12 @@ export const navigationConfig = {
             exact: true,
           },
           {
+            path: "/admissions/registration-waivers",
+            icon: FaClipboardCheck,
+            label: "Registration Fee Waivers",
+            exact: true,
+          },
+          {
             path: "/students/alumni",
             icon: FaUserGraduate,
             label: "Alumni List",
@@ -893,6 +911,18 @@ export const navigationConfig = {
             exact: true,
           },
           {
+            path: "/finance/registration-reconciliation",
+            icon: FaHistory,
+            label: "Registration Reconciliation",
+            exact: true,
+          },
+          {
+            path: "/admissions/registration-waivers",
+            icon: FaClipboardCheck,
+            label: "Registration Fee Waivers",
+            exact: true,
+          },
+          {
             path: "/accountant/defaulters",
             icon: FaUserTimes,
             label: "Pending Dues",
@@ -942,6 +972,12 @@ export const navigationConfig = {
             path: "/admission/applications",
             icon: FaClock,
             label: "Pending Approvals",
+            exact: true,
+          },
+          {
+            path: "/admissions/registration-waivers",
+            icon: FaClipboardCheck,
+            label: "Registration Fee Waivers",
             exact: true,
           },
           {

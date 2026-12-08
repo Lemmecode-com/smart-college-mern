@@ -5,7 +5,16 @@ const collegeMiddleware = require("../middlewares/college.middleware");
 const { ROLE } = require("../utils/constants");
 const multerUpload = require("../config/multer");
 
-const { updateMyCollegeProfile, getMyCollege, getAllColleges, getSetupStatus, requestCollegeEmailChange, verifyCollegeEmailChange } = require("../controllers/college.controller");
+const {
+  updateMyCollegeProfile,
+  getMyCollege,
+  getAllColleges,
+  getSetupStatus,
+  requestCollegeEmailChange,
+  verifyCollegeEmailChange,
+  getRegistrationFeeSettings,
+  updateRegistrationFeeSettings,
+} = require("../controllers/college.controller");
 const { markSetupComplete } = require("../controllers/master.controller");
 const { validateEmailChangeRequest, validateEmailChangeVerify } = require("../middlewares/validators/auth.validator");
 
@@ -68,6 +77,28 @@ router.post(
   authLimiter,
   validateEmailChangeVerify,
   verifyCollegeEmailChange
+);
+
+// REGISTRATION FEE SETTINGS (Phase 1 flat fee policy)
+router.get(
+  "/registration-fee-settings",
+  auth,
+  role(
+    ROLE.COLLEGE_ADMIN,
+    ROLE.PRINCIPAL,
+    ROLE.ACCOUNTANT,
+    ROLE.ADMISSION_OFFICER,
+  ),
+  collegeMiddleware,
+  getRegistrationFeeSettings,
+);
+
+router.put(
+  "/registration-fee-settings",
+  auth,
+  role(ROLE.COLLEGE_ADMIN),
+  collegeMiddleware,
+  updateRegistrationFeeSettings,
 );
 
 module.exports = router;

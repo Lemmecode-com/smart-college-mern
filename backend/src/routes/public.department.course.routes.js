@@ -4,6 +4,10 @@ const College = require("../models/college.model");
 const Department = require("../models/department.model");
 const Course = require("../models/course.model");
 const normalizeCollegeCode = require("../middlewares/normalizeCollegeCode.middleware");
+const {
+  resolveCollegeRegistrationFeePolicy,
+  getCollegePublicPaymentOptions,
+} = require("../services/registrationPayment.service");
 
 /**
  * GET Departments by College Code (Public)
@@ -18,12 +22,24 @@ router.get("/departments/:collegeCode", normalizeCollegeCode, async (req, res) =
       return res.status(404).json({ message: "College not found" });
     }
 
+    const policy = resolveCollegeRegistrationFeePolicy(college);
+    const paymentOptions = await getCollegePublicPaymentOptions(college._id);
+    const registrationFee = {
+      required: policy.enabled && paymentOptions.hasActiveGateway,
+      configuredEnabled: policy.enabled,
+      amount: policy.amount,
+      currency: policy.currency,
+      allowManualFeeWaiver: policy.allowManualFeeWaiver,
+    };
+
     if (!college.setupCompleted) {
       return res.json({
         departments: [],
         collegeName: college.name,
         collegeCode: college.code,
         setupCompleted: false,
+        registrationFee,
+        paymentOptions,
       });
     }
 
@@ -39,6 +55,8 @@ router.get("/departments/:collegeCode", normalizeCollegeCode, async (req, res) =
       collegeName: college.name,
       collegeCode: college.code,
       setupCompleted: college.setupCompleted ?? false,
+      registrationFee,
+      paymentOptions,
     });
   } catch (error) {
     console.error(error);
@@ -87,6 +105,39 @@ router.get("/courses/:collegeCode/department/:departmentId", normalizeCollegeCod
     });
 
     res.json(courses);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+/**
+ * GET Public Registration Fee Policy & Active Gateways by College Code
+ */
+router.get("/registration-fee/:collegeCode", normalizeCollegeCode, async (req, res) => {
+  try {
+    const { collegeCode } = req.params;
+    const college = await College.findOne({ code: collegeCode });
+    if (!college) {
+      return res.status(404).json({ message: "College not found" });
+    }
+
+    const policy = resolveCollegeRegistrationFeePolicy(college);
+    const paymentOptions = await getCollegePublicPaymentOptions(college._id);
+
+    res.json({
+      collegeName: college.name,
+      collegeCode: college.code,
+      setupCompleted: college.setupCompleted ?? false,
+      registrationFee: {
+        required: policy.enabled && paymentOptions.hasActiveGateway,
+        configuredEnabled: policy.enabled,
+        amount: policy.amount,
+        currency: policy.currency,
+        allowManualFeeWaiver: policy.allowManualFeeWaiver,
+      },
+      paymentOptions,
+    });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Server error" });

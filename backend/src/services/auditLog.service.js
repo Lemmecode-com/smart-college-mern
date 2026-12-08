@@ -935,6 +935,42 @@ class AuditLogService {
     });
   }
 
+  async logRegistrationFeeEvent({
+    collegeId,
+    user = null,
+    req = null,
+    action,
+    resourceType = "RegistrationPayment",
+    resourceId,
+    oldValues = null,
+    newValues = null,
+    metadata = {},
+    statusCode = 200,
+    methodOverride = null,
+    endpointOverride = null,
+  }) {
+    const actorRole = user?.role || "COLLEGE_ADMIN";
+    const actorId = user?.id || user?._id || collegeId;
+
+    return await this.logAudit({
+      collegeId,
+      userId: actorId,
+      userEmail: user?.email || null,
+      userRole: actorRole,
+      action,
+      resourceType,
+      resourceId,
+      oldValues,
+      newValues,
+      ipAddress: this.getClientIP(req),
+      userAgent: req?.get ? req.get("user-agent") : "system-webhook-or-cron",
+      endpoint: endpointOverride || req?.originalUrl || "/system/registration-fee",
+      method: methodOverride || req?.method || "POST",
+      statusCode,
+      metadata,
+    });
+  }
+
   _inferRoleFromTeacher(teacherId) {
     // Best-effort: we don't have teacher role info here; return null
     return null;
