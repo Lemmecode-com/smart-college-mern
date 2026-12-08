@@ -358,6 +358,104 @@ describe("Issue #608 — Checkout Concurrency Lock, Mismatch Alerts, Self-Approv
       expect(waivedRes.status).toBe(409);
       expect(waivedRes.body.error.code).toBe("FEE_ALREADY_WAIVED");
     });
+
+    it("cancel-attempt expires open Stripe attempt, clears lock, and allows immediate retry", async () => {
+      const { paymentId, token } = await registerApplicant("cancelretry");
+      const expireMock = jest.fn(async (sessionId) => ({
+        id: sessionId,
+        status: "expired",
+      }));
+      jest.spyOn(collegeStripeService, "getStripeInstance").mockResolvedValue({
+        checkout: {
+          sessions: {
+            create: mockStripeSessionsCreate,
+            retrieve: mockStripeSessionsRetrieve,
+            expire: expireMock,
+          },
+        },
+      });
+
+      const checkoutRes = await request(app)
+        .post(`/api/public/registration-fee/${paymentId}/checkout`)
+        .send({ gateway: "stripe", token });
+      expect(checkoutRes.status).toBe(200);
+      const sessionId = checkoutRes.body.data.sessionId;
+      expect(sessionId).toBeTruthy();
+
+      await RegistrationPayment.updateOne(
+        { _id: paymentId },
+        { $set: { status: "PROCESSING" } },
+      );
+
+      const cancelRes = await request(app)
+        .post(`/api/public/registration-fee/${paymentId}/cancel-attempt`)
+        .send({ token });
+      expect(cancelRes.status).toBe(200);
+      expect(cancelRes.body.data.cancelled).toBe(true);
+      expect(cancelRes.body.data.alreadyPaid).toBe(false);
+      expect(cancelRes.body.data.payment.status).toBe("CANCELLED");
+      expect(expireMock).toHaveBeenCalledWith(sessionId);
+
+      const dbPayment = await RegistrationPayment.findById(paymentId).lean();
+      expect(dbPayment.status).toBe("CANCELLED");
+      expect(dbPayment.activeOrderId).toBeNull();
+      expect(dbPayment.activeSessionId).toBeNull();
+      expect(dbPayment.activeAttemptExpiresAt).toBeNull();
+
+      const retryRes = await request(app)
+        .post(`/api/public/registration-fee/${paymentId}/checkout`)
+        .send({ gateway: "razorpay", token });
+      expect(retryRes.status).toBe(200);
+      expect(retryRes.body.data.orderId).toBeTruthy();
+    });
+
+    it("cancel-attempt reconciles & settles instead of cancelling if gateway already captured payment", async () => {
+      const { paymentId, studentId, token } = await registerApplicant("cancelpaid");
+
+      const checkoutRes = await request(app)
+        .post(`/api/public/registration-fee/${paymentId}/checkout`)
+        .send({ gateway: "stripe", token });
+      expect(checkoutRes.status).toBe(200);
+      const sessionId = checkoutRes.body.data.sessionId;
+
+      await RegistrationPayment.updateOne(
+        { _id: paymentId },
+        { $set: { status: "PROCESSING" } },
+      );
+
+      mockStripeSessionsRetrieve.mockResolvedValueOnce({
+        id: sessionId,
+        payment_status: "paid",
+        status: "complete",
+        currency: "inr",
+        amount_total: 50000,
+        payment_intent: "pi_sg_captured_123",
+        metadata: { paymentId: String(paymentId) },
+      });
+      const expireMock = jest.fn();
+      jest.spyOn(collegeStripeService, "getStripeInstance").mockResolvedValue({
+        checkout: {
+          sessions: {
+            create: mockStripeSessionsCreate,
+            retrieve: mockStripeSessionsRetrieve,
+            expire: expireMock,
+          },
+        },
+      });
+
+      const cancelRes = await request(app)
+        .post(`/api/public/registration-fee/${paymentId}/cancel-attempt`)
+        .send({ token });
+      expect(cancelRes.status).toBe(200);
+      expect(cancelRes.body.data.alreadyPaid).toBe(true);
+      expect(cancelRes.body.data.settled).toBe(true);
+      expect(cancelRes.body.data.cancelled).toBe(false);
+      expect(cancelRes.body.data.payment.status).toBe("SUCCESSFUL");
+      expect(expireMock).not.toHaveBeenCalled();
+
+      const studentAfter = await Student.findById(studentId).lean();
+      expect(studentAfter.status).toBe("PENDING");
+    });
   });
 
   describe("2) Amount & Currency mismatch alerts + idempotent 200 webhook acknowledgment", () => {

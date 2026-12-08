@@ -571,6 +571,114 @@ exports.createCheckoutOrder = async (req, res, next) => {
 };
 
 /**
+ * POST /api/public/registration-fee/:paymentId/cancel-attempt
+ * Safely cancel an active unpaid PROCESSING/INITIATED attempt so an applicant
+ * who backed out or closed checkout can retry without admin intervention.
+ * Always probes the gateway first so already-captured payments settle cleanly.
+ */
+exports.cancelActiveAttempt = async (req, res, next) => {
+  try {
+    const authPayment = await authorizePublicPaymentRequest(req, req.params.paymentId);
+
+    if (!SETTLED_STATUSES.has(authPayment.status)) {
+      await probeGatewayAndReconcileIfPaid(authPayment, {
+        source: "CHECKOUT_API",
+        req,
+      });
+    }
+
+    const payment = await RegistrationPayment.findById(authPayment._id);
+    const student = await Student.findById(payment.student_id)
+      .populate("department_id", "name")
+      .populate("course_id", "name")
+      .select("fullName email status registrationFeeStatus disputeHold department_id course_id college_id");
+
+    if (SETTLED_STATUSES.has(payment.status)) {
+      return ApiResponse.success(
+        res,
+        {
+          alreadyPaid: true,
+          settled: true,
+          cancelled: false,
+          payment: sanitizePublicRegistrationPayment(payment),
+          student,
+        },
+        "Payment was already confirmed by the gateway. Application submitted to approval queue.",
+      );
+    }
+
+    if (
+      [
+        REGISTRATION_PAYMENT_STATUS.DISPUTED,
+        REGISTRATION_PAYMENT_STATUS.CHARGED_BACK,
+        REGISTRATION_PAYMENT_STATUS.REFUNDED,
+      ].includes(payment.status)
+    ) {
+      throw new AppError(
+        `Cannot cancel attempt when payment is in ${payment.status} state.`,
+        409,
+        "PAYMENT_STATE_LOCKED",
+      );
+    }
+
+    // Expire active Stripe Checkout Session (if still open) so user cannot complete stale session
+    if (payment.paymentGateway === "STRIPE" && payment.activeSessionId) {
+      try {
+        const stripe = await collegeStripeService.getStripeInstance(payment.college_id);
+        if (stripe?.checkout?.sessions?.expire) {
+          await stripe.checkout.sessions.expire(payment.activeSessionId);
+        }
+      } catch (stripeErr) {
+        // Ignore if session already expired or completed; pre-flight probe above checked payment_status
+      }
+    }
+
+    const updated = await updateNonSettledPaymentState({
+      paymentId: payment._id,
+      targetStatus: REGISTRATION_PAYMENT_STATUS.CANCELLED,
+      gateway: payment.paymentGateway,
+      orderId: payment.activeOrderId || null,
+      sessionId: payment.activeSessionId || null,
+      failureReason: "Previous unpaid attempt cancelled by applicant to retry",
+      source: "CHECKOUT_API",
+    });
+
+    await RegistrationPayment.updateOne(
+      {
+        _id: payment._id,
+        status: REGISTRATION_PAYMENT_STATUS.CANCELLED,
+      },
+      {
+        $set: {
+          activeOrderId: null,
+          activeSessionId: null,
+          activeCheckoutUrl: null,
+          activeAttemptExpiresAt: null,
+          checkoutLockToken: null,
+          checkoutLockExpiresAt: null,
+        },
+      },
+    );
+
+    const refreshed = await RegistrationPayment.findById(payment._id);
+
+    return ApiResponse.success(
+      res,
+      {
+        alreadyPaid: false,
+        settled: false,
+        cancelled: true,
+        payment: sanitizePublicRegistrationPayment(refreshed || updated),
+        student,
+      },
+      "Previous unpaid payment attempt cleared. You can choose a payment method and pay now.",
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * POST /api/public/registration-fee/:paymentId/verify/razorpay
  * Verify Razorpay signature and settle payment idempotently.
  */

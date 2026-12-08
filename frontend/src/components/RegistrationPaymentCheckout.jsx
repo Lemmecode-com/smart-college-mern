@@ -153,6 +153,7 @@ export default function RegistrationPaymentCheckout({
       "",
   );
   const [busyGateway, setBusyGateway] = useState("");
+  const [cancellingAttempt, setCancellingAttempt] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState("");
@@ -165,6 +166,13 @@ export default function RegistrationPaymentCheckout({
     payment?.status,
   );
   const canRetryPay = !isSettled && !isLockedDispute;
+  const hasUnexpiredAttempt = Boolean(
+    payment?.activeAttemptExpiresAt &&
+      new Date(payment.activeAttemptExpiresAt).getTime() > Date.now(),
+  );
+  const isProcessingActive =
+    payment?.status === "PROCESSING" &&
+    (!payment?.activeAttemptExpiresAt || hasUnexpiredAttempt);
 
   const fetchStatus = useCallback(
     async ({ sync = false } = {}) => {
@@ -246,6 +254,40 @@ export default function RegistrationPaymentCheckout({
     }
   };
 
+  const handleCancelAttempt = async () => {
+    if (!effectiveId || !token || cancellingAttempt) return;
+    setCancellingAttempt(true);
+    setError("");
+    setInfoMessage("");
+    try {
+      const res = await publicApi.post(
+        `/public/registration-fee/${effectiveId}/cancel-attempt`,
+        { token },
+      );
+      const data = res.data?.data || res.data || {};
+      if (data.payment) setPayment(data.payment);
+      if (data.student) setStudent(data.student);
+
+      if (data.alreadyPaid || ["SUCCESSFUL", "PAID", "WAIVED"].includes(data.payment?.status)) {
+        setInfoMessage(
+          "Your payment was already confirmed! Application moved to College Approval Queue.",
+        );
+        onPaid?.(data);
+      } else {
+        setInfoMessage(
+          "Previous unpaid attempt cancelled. Please select a payment method and click Pay Now.",
+        );
+      }
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "Could not cancel previous attempt. Please refresh payment status.",
+      );
+    } finally {
+      setCancellingAttempt(false);
+    }
+  };
+
   const handlePayNow = async (gatewayOverride = null) => {
     const gatewayCode = (gatewayOverride || selectedGateway || "").toLowerCase();
     if (!gatewayCode || busyGateway) return;
@@ -277,9 +319,6 @@ export default function RegistrationPaymentCheckout({
       }
 
       if (data.gateway === "STRIPE") {
-        await handleMarkClientState("PROCESSING", "STRIPE", {
-          sessionId: data.sessionId,
-        });
         try {
           sessionStorage.setItem(`novaa_reg_payment_${effectiveId}`, token);
         } catch {
@@ -653,9 +692,9 @@ export default function RegistrationPaymentCheckout({
             <div
               style={{
                 display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-                padding: "0.75rem",
+                flexDirection: "column",
+                gap: "0.65rem",
+                padding: "0.85rem",
                 borderRadius: "8px",
                 background: "#eff6ff",
                 border: "1px solid #93c5fd",
@@ -664,10 +703,63 @@ export default function RegistrationPaymentCheckout({
                 marginBottom: "0.85rem",
               }}
             >
-              <FaClock />
-              <span>
-                Payment attempt is processing. Please avoid paying twice — click Refresh Status to check gateway confirmation.
-              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <FaClock style={{ flexShrink: 0 }} />
+                <span>
+                  {isProcessingActive
+                    ? "A previous checkout attempt is still marked in progress. Refresh status first if you completed payment, or cancel the unpaid attempt to retry."
+                    : "Your previous payment attempt window has expired. You can start a fresh payment attempt below."}
+                </span>
+              </div>
+              {isProcessingActive && (
+                <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+                  {payment?.paymentGateway === "STRIPE" &&
+                    payment?.activeCheckoutUrl &&
+                    hasUnexpiredAttempt && (
+                      <a
+                        href={payment.activeCheckoutUrl}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "0.35rem",
+                          padding: "0.42rem 0.85rem",
+                          borderRadius: "7px",
+                          background: "#1d4ed8",
+                          color: "#ffffff",
+                          fontSize: "0.8rem",
+                          fontWeight: 700,
+                          textDecoration: "none",
+                        }}
+                      >
+                        Continue Ongoing Stripe Checkout
+                      </a>
+                    )}
+                  <button
+                    type="button"
+                    onClick={handleCancelAttempt}
+                    disabled={cancellingAttempt || syncing}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.35rem",
+                      padding: "0.42rem 0.85rem",
+                      borderRadius: "7px",
+                      border: "1px solid #93c5fd",
+                      background: "#ffffff",
+                      color: "#1e3a8a",
+                      fontSize: "0.8rem",
+                      fontWeight: 700,
+                      cursor: cancellingAttempt ? "wait" : "pointer",
+                    }}
+                  >
+                    <span>
+                      {cancellingAttempt
+                        ? "Checking & Cancelling..."
+                        : "Cancel Unpaid Attempt & Retry"}
+                    </span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -736,7 +828,7 @@ export default function RegistrationPaymentCheckout({
                 <button
                   type="button"
                   onClick={() => handlePayNow()}
-                  disabled={!selectedGateway || Boolean(busyGateway) || payment?.status === "PROCESSING"}
+                  disabled={!selectedGateway || Boolean(busyGateway) || isProcessingActive}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
@@ -745,13 +837,13 @@ export default function RegistrationPaymentCheckout({
                     borderRadius: "9px",
                     border: "none",
                     background:
-                      !selectedGateway || busyGateway || payment?.status === "PROCESSING"
+                      !selectedGateway || busyGateway || isProcessingActive
                         ? "#94a3b8"
                         : "linear-gradient(135deg, #0284c7 0%, #0369a1 100%)",
                     color: "#ffffff",
                     fontWeight: 700,
                     cursor:
-                      !selectedGateway || busyGateway || payment?.status === "PROCESSING"
+                      !selectedGateway || busyGateway || isProcessingActive
                         ? "not-allowed"
                         : "pointer",
                   }}

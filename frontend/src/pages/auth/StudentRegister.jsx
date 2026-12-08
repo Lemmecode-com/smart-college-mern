@@ -28,7 +28,6 @@ import {
   FaEye,
   FaEyeSlash,
   FaCreditCard,
-  FaLock,
 } from "react-icons/fa";
 
 /* ── Public Axios ── */
@@ -802,6 +801,7 @@ export default function StudentRegister() {
             type="email"
             className={`sr-input ${errors.email ? "sr-input--error" : ""}`}
             name="email"
+            autoComplete="email"
             placeholder="your.email@example.com"
             value={form.email}
             onChange={handleChange}
@@ -818,6 +818,7 @@ export default function StudentRegister() {
               type={showPassword ? "text" : "password"}
               className={`sr-input sr-input--password ${errors.password ? "sr-input--error" : ""}`}
               name="password"
+              autoComplete="new-password"
               placeholder="Create a strong password"
               value={form.password}
               onChange={handleChange}
@@ -1829,96 +1830,112 @@ export default function StudentRegister() {
             />
           ) : (
             <>
-              {/* Registration Fee Policy & Resume Bar */}
+              {/* Application fee and payment continuation */}
               {(registrationFee?.required || registrationFee?.configuredEnabled) && (
-                <div
-                  style={{
-                    marginBottom: "1rem",
-                    padding: "0.9rem 1rem",
-                    borderRadius: "10px",
-                    background: "#f0f9ff",
-                    border: "1px solid #bae6fd",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "0.75rem",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", color: "#0369a1", fontSize: "0.9rem" }}>
-                    <FaCreditCard />
-                    <span>
-                      <strong>
-                        Registration Fee:{" "}
-                        {registrationFee.currency === "USD" ? "$" : "₹"}
-                        {Number(registrationFee.amount || 0).toLocaleString("en-IN")} (
-                        {registrationFee.currency || "INR"})
-                      </strong>{" "}
-                      — Paid online to submit application for college review.
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowResumeBox((prev) => !prev)}
+                <section style={{ marginBottom: "1rem" }}>
+                  <div
                     style={{
-                      padding: "0.4rem 0.85rem",
-                      borderRadius: "7px",
-                      border: "1px solid #0284c7",
-                      background: "#ffffff",
-                      color: "#0284c7",
-                      fontSize: "0.82rem",
-                      fontWeight: 700,
-                      cursor: "pointer",
+                      padding: "0.9rem 1rem",
+                      borderRadius: "10px",
+                      background: "#f0f9ff",
+                      border: "1px solid #bae6fd",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "0.75rem",
+                      flexWrap: "wrap",
                     }}
                   >
-                    {showResumeBox ? "Hide Resume Form" : "Resume Pending Payment"}
-                  </button>
-                </div>
-              )}
-
-              {showResumeBox && (
-                <form
-                  onSubmit={handleResumeDraftSubmit}
-                  style={{
-                    marginBottom: "1rem",
-                    padding: "1rem",
-                    borderRadius: "10px",
-                    background: "#f8fafc",
-                    border: "1px solid #cbd5e1",
-                  }}
-                >
-                  <div style={{ fontWeight: 700, fontSize: "0.88rem", color: "#0f172a", marginBottom: "0.6rem" }}>
-                    <FaLock style={{ marginRight: "0.35rem" }} />
-                    Already saved a draft? Resume payment or verify gateway status:
-                  </div>
-                  <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
-                    <input
-                      type="email"
-                      className="sr-input"
-                      placeholder="Registered Email"
-                      value={resumeEmail}
-                      onChange={(e) => setResumeEmail(e.target.value)}
-                      required
-                      style={{ flex: "1 1 200px" }}
-                    />
-                    <input
-                      type="password"
-                      className="sr-input"
-                      placeholder="Registration Password"
-                      value={resumePassword}
-                      onChange={(e) => setResumePassword(e.target.value)}
-                      required
-                      style={{ flex: "1 1 180px" }}
-                    />
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", color: "#0369a1", fontSize: "0.9rem" }}>
+                      <FaCreditCard aria-hidden="true" />
+                      <span>
+                        <strong>
+                          Application Fee:{" "}
+                          {registrationFee.currency === "USD" ? "$" : "₹"}
+                          {Number(registrationFee.amount || 0).toLocaleString("en-IN")} (
+                          {registrationFee.currency || "INR"})
+                        </strong>{" "}
+                        — You can pay online after filling out the form.
+                      </span>
+                    </div>
                     <button
-                      type="submit"
-                      className="sr-btn-next"
-                      disabled={resumingDraft}
+                      type="button"
+                      onClick={() => setShowResumeBox((prev) => !prev)}
+                      aria-expanded={showResumeBox}
+                      style={{
+                        padding: "0.35rem 0.1rem",
+                        border: "none",
+                        background: "transparent",
+                        color: "#0369a1",
+                        fontSize: "0.85rem",
+                        fontWeight: 700,
+                        textAlign: "left",
+                        textDecoration: "underline",
+                        cursor: "pointer",
+                      }}
                     >
-                      <span>{resumingDraft ? "Checking..." : "Resume Payment"}</span>
+                      {showResumeBox
+                        ? "Close"
+                        : "Already submitted your form and payment didn't go through? Complete payment →"}
                     </button>
                   </div>
-                </form>
+
+                  {showResumeBox && (
+                    <form
+                      onSubmit={handleResumeDraftSubmit}
+                      autoComplete="off"
+                      style={{
+                        marginTop: "0.75rem",
+                        padding: "1rem",
+                        borderRadius: "10px",
+                        background: "#f8fafc",
+                        border: "1px solid #cbd5e1",
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "#0f172a", marginBottom: "0.35rem" }}>
+                        Complete Your Unpaid Application
+                      </div>
+                      <p style={{ fontSize: "0.85rem", color: "#475569", marginBottom: "0.75rem" }}>
+                        Enter the email and password you used when filling out the form.
+                      </p>
+                      <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+                        <input
+                          id="registration-resume-email"
+                          name="registrationResumeEmail"
+                          type="email"
+                          className="sr-input"
+                          placeholder="Email used for your application"
+                          aria-label="Email used for your application"
+                          autoComplete="off"
+                          value={resumeEmail}
+                          onChange={(e) => setResumeEmail(e.target.value)}
+                          required
+                          style={{ flex: "1 1 200px" }}
+                        />
+                        <input
+                          id="registration-resume-password"
+                          name="registrationResumePassword"
+                          type="password"
+                          className="sr-input"
+                          placeholder="Password used for your application"
+                          aria-label="Password used for your application"
+                          autoComplete="off"
+                          value={resumePassword}
+                          onChange={(e) => setResumePassword(e.target.value)}
+                          required
+                          style={{ flex: "1 1 180px" }}
+                        />
+                        <button
+                          type="submit"
+                          className="sr-btn-next"
+                          disabled={resumingDraft}
+                        >
+                          <span>{resumingDraft ? "Checking your application..." : "Continue to Payment"}</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </section>
               )}
 
               {/* Stepper */}

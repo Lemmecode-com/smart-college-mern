@@ -5,6 +5,7 @@ const {
   resumeRegistrationPayment,
   getCheckoutSessionDetails,
   createCheckoutOrder,
+  cancelActiveAttempt,
   verifyRazorpayRegistrationPayment,
   verifyStripeRegistrationSession,
   markClientPaymentState,
@@ -15,6 +16,7 @@ const {
 router.post("/resume", publicLimiter, resumeRegistrationPayment);
 router.get("/:paymentId/status", getCheckoutSessionDetails);
 router.post("/:paymentId/checkout", createCheckoutOrder);
+router.post("/:paymentId/cancel-attempt", cancelActiveAttempt);
 router.post("/:paymentId/verify/razorpay", verifyRazorpayRegistrationPayment);
 router.post("/:paymentId/verify/stripe", verifyStripeRegistrationSession);
 router.post("/:paymentId/mark-client-state", markClientPaymentState);
