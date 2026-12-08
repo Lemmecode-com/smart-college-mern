@@ -1,4 +1,10 @@
-import { useContext, useEffect, useState, useMemo } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  useMemo,
+} from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
@@ -41,21 +47,24 @@ import {
   FaTimes,
 } from "react-icons/fa";
 
+const FEE_CATEGORIES = ["GEN", "OBC", "SC", "ST", "EWS"];
+const AUTH_ERROR_CODES = new Set([
+  "TOKEN_MISSING",
+  "TOKEN_EXPIRED",
+  "INVALID_TOKEN",
+  "TOKEN_BLACKLISTED",
+  "TOKEN_INVALIDATED",
+  "USER_NOT_FOUND",
+  "ACCOUNT_DEACTIVATED",
+  "UNAUTHORIZED",
+]);
+const FEE_STRUCTURE_ROLES = ["COLLEGE_ADMIN", "ACCOUNTANT", "PRINCIPAL"];
+
 export default function FeeStructureList() {
   const { user } = useContext(AuthContext);
   const navigate = useNavigate();
   const { canCreate, canEdit, canDelete } = useRole();
-
-  const AUTH_ERROR_CODES = new Set([
-    "TOKEN_MISSING",
-    "TOKEN_EXPIRED",
-    "INVALID_TOKEN",
-    "TOKEN_BLACKLISTED",
-    "TOKEN_INVALIDATED",
-    "USER_NOT_FOUND",
-    "ACCOUNT_DEACTIVATED",
-    "UNAUTHORIZED",
-  ]);
+  const canAccessFeeStructures = FEE_STRUCTURE_ROLES.includes(user?.role);
 
   const [structures, setStructures] = useState([]);
   const [structureToDelete, setStructureToDelete] = useState(null);
@@ -63,6 +72,9 @@ export default function FeeStructureList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState("");
+  const [courseFilter, setCourseFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
   
   const [stats, setStats] = useState({
     totalStructures: 0,
@@ -75,12 +87,30 @@ export default function FeeStructureList() {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage] = useState(10);
 
-   /* ================= SECURITY ================= */
-   if (!user) return <Navigate to="/login" />;
-    if (user.role !== "COLLEGE_ADMIN" && user.role !== "ACCOUNTANT" && user.role !== "PRINCIPAL") return <Navigate to="/dashboard" replace />;
-
   /* ================= FETCH ================= */
-  const loadStructures = async () => {
+  const calculateStats = useCallback((structureList) => {
+    const categories = {};
+    const courses = {};
+    let totalFeeAmount = 0;
+
+    structureList.forEach((structure) => {
+      categories[structure.category] = (categories[structure.category] || 0) + 1;
+
+      const courseName = structure.course_id?.name || "Unknown";
+      courses[courseName] = (courses[courseName] || 0) + 1;
+
+      totalFeeAmount += structure.totalFee || 0;
+    });
+
+    setStats({
+      totalStructures: structureList.length,
+      totalFeeAmount,
+      categories,
+      courses,
+    });
+  }, []);
+
+  const loadStructures = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -113,37 +143,12 @@ export default function FeeStructureList() {
     } finally {
       setLoading(false);
     }
-  };
-
-  /* ================= CALCULATE STATS ================= */
-  const calculateStats = (structureList) => {
-    const categories = {};
-    const courses = {};
-    let totalFeeAmount = 0;
-    
-    structureList.forEach(structure => {
-      // Category stats
-      categories[structure.category] = (categories[structure.category] || 0) + 1;
-      
-      // Course stats
-      const courseName = structure.course_id?.name || "Unknown";
-      courses[courseName] = (courses[courseName] || 0) + 1;
-      
-      // Total fee amount
-      totalFeeAmount += structure.totalFee || 0;
-    });
-    
-    setStats({
-      totalStructures: structureList.length,
-      totalFeeAmount,
-      categories,
-      courses
-    });
-  };
+  }, [calculateStats]);
 
   useEffect(() => {
+    if (!canAccessFeeStructures) return;
     loadStructures();
-  }, []);
+  }, [canAccessFeeStructures, loadStructures]);
 
   /* ================= RETRY HANDLER ================= */
   const handleRetry = () => {
@@ -153,13 +158,94 @@ export default function FeeStructureList() {
 
 
   /* ================= FILTERING & PAGINATION ================= */
-  const filteredStructures = useMemo(() => {
-    return structures.filter(structure =>
-      (structure.course_id?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-       structure.category?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-       structure.totalFee?.toString().includes(searchTerm))
+  const departments = useMemo(() => {
+    const departmentMap = new Map();
+
+    structures.forEach((structure) => {
+      const department = structure.course_id?.department_id;
+      if (department?._id && department.name) {
+        departmentMap.set(String(department._id), {
+          id: String(department._id),
+          name: department.name,
+        });
+      }
+    });
+
+    return Array.from(departmentMap.values()).sort((a, b) =>
+      a.name.localeCompare(b.name),
     );
-  }, [structures, searchTerm]);
+  }, [structures]);
+
+  const courses = useMemo(() => {
+    const courseMap = new Map();
+
+    structures.forEach((structure) => {
+      const course = structure.course_id;
+      if (course?._id && course.name) {
+        const courseDepartmentId = course.department_id?._id
+          ? String(course.department_id._id)
+          : "";
+
+        if (!departmentFilter || courseDepartmentId === departmentFilter) {
+          courseMap.set(String(course._id), {
+            id: String(course._id),
+            name: course.name,
+          });
+        }
+      }
+    });
+
+    return Array.from(courseMap.values()).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+  }, [structures, departmentFilter]);
+
+  useEffect(() => {
+    if (departments.length === 1 && !departmentFilter) {
+      setDepartmentFilter(departments[0].id);
+    }
+  }, [departments]);
+
+  useEffect(() => {
+    if (courses.length === 1 && !courseFilter) {
+      setCourseFilter(courses[0].id);
+    }
+  }, [courses]);
+
+  const filteredStructures = useMemo(() => {
+    const normalizedSearch = searchTerm.trim().toLowerCase();
+
+    return structures.filter((structure) => {
+      const course = structure.course_id;
+      const department = course?.department_id;
+      const matchesSearch =
+        !normalizedSearch ||
+        course?.name?.toLowerCase().includes(normalizedSearch) ||
+        department?.name?.toLowerCase().includes(normalizedSearch) ||
+        structure.category?.toLowerCase().includes(normalizedSearch) ||
+        structure.totalFee?.toString().includes(normalizedSearch);
+      const matchesDepartment =
+        !departmentFilter ||
+        String(department?._id || "") === departmentFilter;
+      const matchesCourse =
+        !courseFilter || String(course?._id || "") === courseFilter;
+      const matchesCategory =
+        !categoryFilter || structure.category === categoryFilter;
+
+      return (
+        matchesSearch &&
+        matchesDepartment &&
+        matchesCourse &&
+        matchesCategory
+      );
+    });
+  }, [
+    structures,
+    searchTerm,
+    departmentFilter,
+    courseFilter,
+    categoryFilter,
+  ]);
   
   // Pagination calculations
   const totalPages = Math.ceil(filteredStructures.length / itemsPerPage);
@@ -170,10 +256,46 @@ export default function FeeStructureList() {
 
 
 
-  // Reset to page 1 when search changes
+  // Reset pagination whenever the search or filters change.
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm]);
+  }, [searchTerm, departmentFilter, courseFilter, categoryFilter]);
+
+  const handleDepartmentChange = (nextDepartmentId) => {
+    setDepartmentFilter(nextDepartmentId);
+
+    if (courseFilter) {
+      const selectedCourse = structures.find(
+        (structure) => String(structure.course_id?._id || "") === courseFilter,
+      )?.course_id;
+      const selectedCourseDepartmentId = String(
+        selectedCourse?.department_id?._id || "",
+      );
+
+      if (
+        !selectedCourse ||
+        (nextDepartmentId && selectedCourseDepartmentId !== nextDepartmentId)
+      ) {
+        setCourseFilter("");
+      }
+    }
+  };
+
+  const resetFilters = () => {
+    setSearchTerm("");
+    setDepartmentFilter("");
+    setCourseFilter("");
+    setCategoryFilter("");
+    setCurrentPage(1);
+  };
+
+  const hasActiveFilters = Boolean(
+    searchTerm || departmentFilter || courseFilter || categoryFilter,
+  );
+
+  /* ================= SECURITY ================= */
+  if (!user) return <Navigate to="/login" />;
+  if (!canAccessFeeStructures) return <Navigate to="/dashboard" replace />;
 
   /* ================= DELETE ================= */
  /* ================= DELETE MODAL ================= */
@@ -218,13 +340,24 @@ const confirmDelete = async () => {
 
 const columns = [
   {
+    key: "department",
+    label: "Department",
+    sortable: true,
+    width: "160px",
+    render: (structure) => (
+      <div className="department-name">
+        {structure.course_id?.department_id?.name || "N/A"}
+      </div>
+    ),
+  },
+  {
     key: "course",
     label: "Course",
     sortable: true,
-    width: "300px",
+    width: "280px",
     render: (structure) => (
       <div className="course-info">
-        <div className="course-name">
+        <div className="fee-structure-course-name">
           {structure.course_id?.name || "N/A"}
         </div>
       </div>
@@ -251,7 +384,7 @@ const columns = [
     key: "totalFee",
     label: "Total Fee",
     sortable: true,
-    width: "180px",
+    width: "150px",
     render: (structure) => (
       <div className="fee-amount">
         <FaRupeeSign className="rupee-icon" />
@@ -264,7 +397,7 @@ const columns = [
     key: "installments",
     label: "Installments",
     sortable: true,
-    width: "200px",
+    width: "150px",
     render: (structure) => (
       <div className="installment-info">
         <FaListOl className="installment-icon" />
@@ -281,7 +414,7 @@ const columns = [
 
 const tableActions = {
   label: "Actions",
-  width: "250px",
+  width: "220px",
   items: [
     {
       key: "view",
@@ -383,7 +516,7 @@ const tableActions = {
     );
   }
   return (
-    <div className="erp-page erp-viewport-min-100 fee-structure-page" style={{ background: "#f5f7fa" }}>
+    <div className="fee-structures-list erp-page erp-viewport-min-100 fee-structure-page" style={{ background: "#f5f7fa" }}>
       {/* BREADCRUMBS */}
       <div className="course-breadcrumb-wrapper">
       <Breadcrumb
@@ -482,20 +615,119 @@ const tableActions = {
       {/* CONTROLS SECTION */}
       <div className="erp-card animate-fade-in">
         <div className="erp-card-body">
-          <div className="controls-container">
-            <div className="search-box">
+          <div className="fee-filter-header">
+            <div className="fee-filter-header-icon"><FaFilter /></div>
+            <div className="fee-filter-header-copy">
+              <h3>Filter Fee Structures</h3>
+              <p>Search and narrow fee structures by department, course, or category</p>
+            </div>
+          </div>
+          <div className="controls-container fee-filter-grid">
+            <div className="search-box fee-filter-search">
               <FaSearch className="search-icon" />
               <input
                 type="text"
-                placeholder="Search by course, category, or fee amount..."
+                placeholder="Search by course, department, or fee amount..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 aria-label="Search fee structures"
               />
+              {searchTerm && (
+                <button
+                  type="button"
+                  className="fee-search-clear"
+                  onClick={() => setSearchTerm("")}
+                  aria-label="Clear search"
+                >
+                  ×
+                </button>
+              )}
             </div>
 
-            <div className="actions-group">
+            <div className="fee-filter-field">
+              <label htmlFor="fee-department-filter">Department</label>
+              <select
+                id="fee-department-filter"
+                className="fee-filter-select"
+                value={departmentFilter}
+                onChange={(e) => handleDepartmentChange(e.target.value)}
+              >
+                <option value="">All Departments</option>
+                {departments.map((department) => (
+                  <option key={department.id} value={department.id}>
+                    {department.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="fee-filter-field">
+              <label htmlFor="fee-course-filter">Course</label>
+              <select
+                id="fee-course-filter"
+                className="fee-filter-select"
+                value={courseFilter}
+                onChange={(e) => setCourseFilter(e.target.value)}
+              >
+                <option value="">All Courses</option>
+                {courses.map((course) => (
+                  <option key={course.id} value={course.id}>
+                    {course.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="fee-filter-field fee-category-filter">
+              <label htmlFor="fee-category-filter">Category</label>
+              <select
+                id="fee-category-filter"
+                className="fee-filter-select"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+              >
+                <option value="">All Categories</option>
+                {FEE_CATEGORIES.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+<div className="fee-filter-meta">
+              <span className="fee-filter-count">
+                Showing {filteredStructures.length} of {structures.length} fee structures
+              </span>
+              <div className="fee-active-filters">
+                {departmentFilter && (
+                  <button type="button" className="fee-active-chip" onClick={() => { setDepartmentFilter(""); setCourseFilter(""); }}>
+                    {departments.find(d => d.id === departmentFilter)?.name || "Department"} ×
+                  </button>
+                )}
+                {courseFilter && (
+                  <button type="button" className="fee-active-chip" onClick={() => setCourseFilter("")}>
+                    {courses.find(c => c.id === courseFilter)?.name || "Course"} ×
+                  </button>
+                )}
+                {categoryFilter && (
+                  <button type="button" className="fee-active-chip" onClick={() => setCategoryFilter("")}>
+                    {categoryFilter} ×
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="actions-group fee-filter-actions">
               <button
+                type="button"
+                className="fee-reset-btn"
+                onClick={resetFilters}
+              >
+                Reset Filters
+              </button>
+              <button
+                type="button"
                 className="refresh-btn"
                 onClick={loadStructures}
                 title="Refresh data"
@@ -524,12 +756,12 @@ const tableActions = {
 
     title: "No Fee Structures Found",
 
-    description: searchTerm
+    description: hasActiveFilters
       ? "No fee structures match your search criteria. Try adjusting your search."
       : "There are no fee structures configured yet. Create your first structure to get started.",
 
     action:
-      !searchTerm && canCreate("fee-structure")
+      !hasActiveFilters && canCreate("fee-structure")
         ? {
             label: "Create First Fee Structure",
             icon: FaPlus,
@@ -964,7 +1196,7 @@ const tableActions = {
            gap: 0.1rem;
          }
  
-         .course-name {
+         .fee-structure-course-name {
            font-weight: 600;
            color: #1a4b6d;
            font-size: 0.875rem;
@@ -1008,7 +1240,7 @@ const tableActions = {
         .fee-amount {
           display: flex;
           align-items: center;
-          gap: 0.5rem;
+          gap: 0.01rem;
           font-weight: 700;
           color: #1a4b6d;
           font-size: 1rem;
@@ -1017,7 +1249,7 @@ const tableActions = {
         .rupee-icon {
           color: #2e7d32;
           font-size: 1rem;
-          animation: float 3s ease-in-out infinite;
+          // animation: float 3s ease-in-out infinite;
         }
 
         .installment-info {
@@ -2468,6 +2700,198 @@ const tableActions = {
 
   .fee-structure-page .fee-structure-stat-card .stat-card-value {
     font-size: 1.2rem;
+  }
+}
+
+.fee-structure-page .fee-filter-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px 8px;
+  border-bottom: 1px solid #e2e8f0;
+  margin-bottom: 8px;
+}
+
+.fee-structure-page .fee-filter-header-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #e4f2f5;
+  color: #0e5362;
+  flex-shrink: 0;
+}
+
+.fee-structure-page .fee-filter-header-copy h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0f3a4a;
+}
+
+.fee-structure-page .fee-filter-header-copy p {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.fee-structure-page .fee-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px 14px;
+  padding: 12px 20px 12px;
+}
+
+.fee-structure-page .fee-filter-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0 0;
+}
+
+.fee-structure-page .fee-filter-count {
+  font-size: 0.82rem;
+  color: #475569;
+  font-weight: 600;
+}
+
+.fee-structure-page .fee-active-filters {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.fee-structure-page .fee-active-chip {
+  border: 1px solid #dce6ef;
+  background: #f1f7f9;
+  color: #0e5362;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fee-structure-page .fee-search-clear {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-size: 1.1rem;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.fee-structure-page .fee-filter-search {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-width: none;
+  position: relative;
+}
+
+.fee-structure-page .fee-filter-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+  margin-top: 0;
+}
+
+.fee-structure-page .fee-filter-grid .search-box input {
+  box-sizing: border-box;
+  height: 46px;
+  padding-top: 0.65rem;
+  padding-bottom: 0.65rem;
+}
+
+.fee-structure-page .fee-filter-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 6px;
+}
+
+.fee-structure-page .fee-filter-field label {
+  color: #475569;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.fee-structure-page .fee-filter-select {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid #dce6ef;
+  border-radius: 9px;
+  background-color: #fff;
+  color: #0e3746;
+  font-size: 0.9rem;
+}
+
+.fee-structure-page .fee-filter-select:focus {
+  border-color: #22b8e6;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(34, 184, 230, 0.14);
+}
+
+.fee-structure-page .fee-reset-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #dce6ef;
+  border-radius: 9px;
+  background: #f5f8fa;
+  color: #164e63;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.fee-structure-page .fee-reset-btn:hover {
+  background: #eaf2f5;
+  border-color: #bdd2dc;
+}
+
+.fee-structure-page .fee-filter-actions .refresh-btn {
+  width: auto;
+  min-width: 104px;
+  height: 44px;
+  padding: 0 14px;
+}
+
+@media (max-width: 767.98px) {
+  .fee-structure-page .fee-filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 14px;
+  }
+
+  .fee-structure-page .fee-filter-search,
+  .fee-structure-page .fee-filter-actions {
+    grid-column: 1;
+  }
+
+  .fee-structure-page .fee-filter-grid .search-box input {
+    height: 44px;
+  }
+
+  .fee-structure-page .fee-filter-actions .refresh-btn {
+    width: 42px;
+    min-width: 42px;
+    height: 42px;
+    padding: 0;
   }
 }
       `}</style>

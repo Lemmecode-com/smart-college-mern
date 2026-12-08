@@ -275,7 +275,14 @@ exports.getFeeStructures = async (req, res, next) => {
   try {
     const fees = await FeeStructure.find({
       college_id: req.college_id,
-    }).populate("course_id", "name");
+    }).populate({
+      path: "course_id",
+      select: "name department_id",
+      populate: {
+        path: "department_id",
+        select: "name",
+      },
+    });
 
     ApiResponse.success(res, { fees }, "Fee structures fetched successfully");
   } catch (error) {

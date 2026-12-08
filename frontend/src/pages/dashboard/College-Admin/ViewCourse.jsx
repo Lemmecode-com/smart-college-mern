@@ -197,6 +197,7 @@ if (loading) {
               flexWrap: "wrap",
               gap: "0.5rem",
               marginTop: "0.35rem",
+            
             }}
           >
             <span
@@ -513,6 +514,7 @@ if (loading) {
           min-height: 100vh;
           background: var(--bg-page);
           padding: 0;
+          padding: 20px 20px;
         }
 
         /* ================= PAGE HEADER ================= */
@@ -779,14 +781,16 @@ if (loading) {
         }
 
         /* ================= PAGE CONTENT ================= */
-        .page-content {
-          max-width: 1400px;
-          margin: 0 auto;
-          padding: 0 var(--spacing-3xl) var(--spacing-3xl);
-          display: flex;
-          flex-direction: column;
-          gap: var(--spacing-2xl);
-        }
+.page-content {
+           width: 100%;
+           max-width: 100%;
+           margin: 0;
+           padding: 0 0 var(--spacing-3xl);
+           display: flex;
+           flex-direction: column;
+           gap: var(--spacing-2xl);
+           box-sizing: border-box;
+         }
 
         /* ================= CARD COMPONENT ================= */
         .card {
@@ -1057,7 +1061,7 @@ if (loading) {
   .page-content {
     width: 100%;
     max-width: 100%;
-    padding: 0 1.25rem 2rem;
+    padding: 0 0 2rem;
   }
 
   /* Overview */
@@ -1234,7 +1238,7 @@ if (loading) {
     max-width: 100%;
 
     margin: 0;
-    padding: 0 0.75rem 1.5rem;
+    padding: 0 0 1.5rem;
 
     gap: 1rem;
     box-sizing: border-box;
@@ -1439,7 +1443,7 @@ if (loading) {
 
 
   .page-content {
-    padding: 0 0.5rem 1.25rem;
+    padding: 0 0 1.25rem;
     gap: 0.85rem;
   }
 
@@ -1503,8 +1507,8 @@ if (loading) {
   }
 
   .page-content {
-    padding-left: 0.4rem;
-    padding-right: 0.4rem;
+    padding-left: 0;
+    padding-right: 0;
   }
 
   .card__body {
