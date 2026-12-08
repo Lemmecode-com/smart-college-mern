@@ -906,65 +906,73 @@ const tableActions = {
           min-width: 800px;
         }
         
-        .erp-table thead {
-          background: linear-gradient(135deg, #1a4b6d 0%, #0f3a4a 100%);
-          color: white;
-        }
-        
-        .erp-table th {
-          padding: 0.875rem 1.25rem;
-          text-align: left;
-          font-weight: 600;
-          font-size: 0.875rem;
-          cursor: pointer;
-          user-select: none;
-          position: relative;
-        }
-        
-        .erp-table th:hover {
-          background: rgba(255, 255, 255, 0.1);
-        }
-        
-        .erp-table th::after {
-          content: "";
-          position: absolute;
-          right: 1rem;
-          top: 50%;
-          transform: translateY(-50%);
-          width: 0;
-          height: 0;
-          border-left: 5px solid transparent;
-          border-right: 5px solid transparent;
-        }
-        
-        .erp-table tbody tr {
-          border-bottom: 1px solid #f0f2f5;
-          transition: all 0.2s ease;
-        }
-        
-        .erp-table tbody tr:hover {
-          background: #f8f9ff;
-          transform: translateX(5px);
-        }
-        
-        .erp-table td {
-          padding: 0.875rem 1.25rem;
-          color: #2c3e50;
-          font-weight: 500;
-          vertical-align: middle;
-        }
-        
-        .course-info {
-          display: flex;
-          flex-direction: column;
-          gap: 0.2rem;
-        }
-
-        .course-name {
-          font-weight: 600;
-          color: #1a4b6d;
-          font-size: 0.9rem;
-        }
+.erp-table thead {
+           background: linear-gradient(135deg, #1a4b6d 0%, #0f3a4a 100%);
+           color: white;
+         }
+         
+         .erp-table th {
+           padding: 0.5rem 0.75rem;
+           text-align: left;
+           font-weight: 600;
+           font-size: 0.8125rem;
+           cursor: pointer;
+           user-select: none;
+           position: relative;
+         }
+         
+         .erp-table th:hover {
+           background: rgba(255, 255, 255, 0.1);
+         }
+         
+         .erp-table th::after {
+           content: "";
+           position: absolute;
+           right: 0.75rem;
+           top: 50%;
+           transform: translateY(-50%);
+           width: 0;
+           height: 0;
+           border-left: 5px solid transparent;
+           border-right: 5px solid transparent;
+         }
+         
+         .erp-table tbody tr {
+           border-bottom: 1px solid #eef1f5;
+           transition: all 0.2s ease;
+         }
+         
+         .erp-table tbody tr:nth-child(even) {
+           background: #f8fafc;
+         }
+         
+         .erp-table tbody tr:hover {
+           background: #f0f5f9;
+         }
+         
+         .erp-table td {
+           padding: 0.4rem 0.75rem;
+           color: #2c3e50;
+           font-weight: 500;
+           vertical-align: middle;
+           font-size: 0.875rem;
+         }
+         
+         .course-info {
+           display: flex;
+           flex-direction: column;
+           gap: 0.1rem;
+         }
+ 
+         .course-name {
+           font-weight: 600;
+           color: #1a4b6d;
+           font-size: 0.875rem;
+           white-space: normal;
+           overflow-wrap: anywhere;
+           word-break: break-word;
+           line-height: 1.3;
+         }
 
         .course-meta {
           display: flex;
@@ -1042,21 +1050,21 @@ const tableActions = {
           gap: 0.75rem;
         }
         
-        .action-btn {
-           width: 44px;
-           height: 44px;
-           border-radius: 10px;
-           display: flex;
-           align-items: center;
-           justify-content: center;
-           border: none;
-           cursor: pointer;
-           transition: all 0.2s ease;
-           color: white;
-           font-size: 1.3rem;
-           position: relative;
-           overflow: hidden;
-         }
+.action-btn {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: none;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            color: white;
+            font-size: 0.9rem;
+            position: relative;
+            overflow: hidden;
+          }
         
         .action-btn::before {
           content: "";

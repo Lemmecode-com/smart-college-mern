@@ -1144,36 +1144,36 @@ if (loading) {
            transform: scale(1.05);
          }
          
-         .stat-card-content {
-           flex: 1;
-           min-width: 0;
-           overflow: hidden;
-         }
+.stat-card-content {
+            flex: 1;
+            min-width: 0;
+          }
 
-         .stat-card-label {
-           font-size: 0.75rem;
-           color: #6b7280;
-           font-weight: 600;
-           margin-bottom: 0.25rem;
-           line-height: 1.2;
-           white-space: nowrap;
-         }
+          .stat-card-label {
+            font-size: 0.75rem;
+            color: #6b7280;
+            font-weight: 600;
+            margin-bottom: 0.25rem;
+            line-height: 1.2;
+            white-space: nowrap;
+          }
 
-         .stat-card-value {
-           font-size: 1.25rem;
-           font-weight: 700;
-           line-height: 1.2;
-           white-space: nowrap;
-           overflow: hidden;
-           text-overflow: ellipsis;
-         }
+          .stat-card-value {
+            font-size: 1.125rem;
+            font-weight: 700;
+            line-height: 1.2;
+            white-space: normal;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+          }
 
-        .stat-card-sub {
-          font-size: 0.8125rem;
-          color: #9ca3af;
-          font-weight: 500;
-          white-space: nowrap;
-        }
+         .stat-card-sub {
+           font-size: 0.8125rem;
+           color: #9ca3af;
+           font-weight: 500;
+           white-space: normal;
+           overflow-wrap: anywhere;
+         }
         
         /* ================= CONTENT GRID ================= */
         .content-grid-enterprise {

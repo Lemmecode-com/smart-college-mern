@@ -591,7 +591,7 @@ const columns = [
     key: "documents",
     label: "Documents",
     sortable: false,
-    width: "185px",
+    width: "155px",
     render: (student) => {
       const summary = student.documentSummary;
       if (!summary) return <span style={{ color: "#94a3b8" }}>—</span>;
@@ -658,7 +658,7 @@ const columns = [
 
 const tableActions = {
   label: "Actions",
-  width: "300px",
+  width: "240px",
   items: [
     {
       key: "view",
@@ -667,9 +667,9 @@ const tableActions = {
       className: "view-btn",
       text: "View",
       style: {
-      width: "80px",
+      width: "60px",
       height: "35px",
-      fontSize: "13px",
+      fontSize: "16px",
       fontWeight: "600",
       gap: "5px",
         },
@@ -685,11 +685,11 @@ const tableActions = {
       className: "approve-btn",
       text: "Approve",
       style: {
-      width: "80px",
+      width: "60px",
       height: "35px",
       color: "white",
       background: "linear-gradient(90deg, #60b662 0%, #2d9530 100%)",
-      fontSize: "13px",
+      fontSize: "16px",
       fontWeight: "600",
       gap: "5px",
         },
@@ -705,9 +705,9 @@ const tableActions = {
       className: "delete-btn",
       text: "Reject",
       style: {
-    width: "80px",
+    width: "60px",
     height: "35px",
-    fontSize: "13px",
+    fontSize: "16px",
     fontWeight: "600",
     gap: "5px",
     background: "linear-gradient(90deg, #e74c3c 0%, #c0392b 100%)",

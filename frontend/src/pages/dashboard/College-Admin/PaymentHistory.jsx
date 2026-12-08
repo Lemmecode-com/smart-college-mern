@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo, useCallback, useContext, useRef } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { createPortal } from "react-dom";
+import { useNavigate, Link, useLocation } from "react-router-dom";
 import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
 import ActionIconButton from "../../../components/common/ActionIconButton";
@@ -52,13 +53,17 @@ const PAGE_SIZE = 10;
 export default function PaymentHistory() {
   const { user } = useContext(AuthContext);
   const navigate = useNavigate();
+  const location = useLocation();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [paymentData, setPaymentData] = useState(null);
   const [statusFilter, setStatusFilter] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
-  const [activeDropdown, setActiveDropdown] = useState(null); // Store row index for active dropdown
+  const [activeDropdown, setActiveDropdown] = useState(null);
+const [dropdownPos, setDropdownPos] = useState({ top: 0, left: 0, openUp: false, maxHeight: null });
+const buttonRef = useRef(null);
+const menuRef = useRef(null);
 
   // Date filtering state
   const [startDate, setStartDate] = useState("");
@@ -191,28 +196,73 @@ export default function PaymentHistory() {
 const toggleDropdown = (recordKey, event) => {
   event.stopPropagation();
 
-  setActiveDropdown((prev) =>
-    prev === recordKey ? null : recordKey
-  );
+  setActiveDropdown((prev) => {
+    const next = prev === recordKey ? null : recordKey;
+    if (next !== null) {
+      const wrapper = event.currentTarget?.closest(".receipt-dropdown-wrapper");
+      if (wrapper) {
+        requestAnimationFrame(() => {
+          wrapper.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
+      }
+    }
+    return next;
+  });
 };
+
+  // Position portaled receipt dropdown
+  useEffect(() => {
+    if (!activeDropdown || !buttonRef.current) return;
+    const updatePos = () => {
+      const rect = buttonRef.current.getBoundingClientRect();
+      const menuH = menuRef.current ? menuRef.current.offsetHeight : 240;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const spaceAbove = rect.top;
+      let openUp = false;
+      let maxHeight = null;
+      if (spaceBelow < menuH && spaceAbove > spaceBelow) {
+        openUp = true;
+      }
+      if (openUp && spaceAbove < menuH) {
+        maxHeight = Math.max(120, spaceAbove - 16);
+      } else if (!openUp && spaceBelow < menuH) {
+        maxHeight = Math.max(120, spaceBelow - 16);
+      }
+      const left = Math.min(rect.left, window.innerWidth - 320);
+      const top = openUp ? rect.top - (menuH > spaceAbove ? spaceAbove - 16 : menuH) - 8 : rect.bottom + 8;
+      setDropdownPos({ top, left, openUp, maxHeight });
+    };
+    updatePos();
+    window.addEventListener("resize", updatePos);
+    window.addEventListener("scroll", updatePos, true);
+    const tableContainer = buttonRef.current.closest(".payment-table-container");
+    if (tableContainer) tableContainer.addEventListener("scroll", updatePos);
+    return () => {
+      window.removeEventListener("resize", updatePos);
+      window.removeEventListener("scroll", updatePos, true);
+      if (tableContainer) tableContainer.removeEventListener("scroll", updatePos);
+    };
+  }, [activeDropdown]);
 
   // Close dropdown when clicking outside
   useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (!event.target.closest(".receipt-dropdown-wrapper")) {
-        setActiveDropdown(null);
-      }
-    };
+const handleClickOutside = (event) => {
+  if (
+    !event.target.closest(
+      ".receipt-dropdown-wrapper, .receipt-dropdown-menu"
+    )
+  ) {
+    setActiveDropdown(null);
+  }
+};
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
   // Close dropdown on route change
   useEffect(() => {
-    return () => {
-      setActiveDropdown(null);
-    };
-  }, [navigate]);
+    setActiveDropdown(null);
+  }, [location.pathname]);
 
   // Filter and search logic
   const filteredRecords = useMemo(() => {
@@ -274,7 +324,7 @@ const columns = [
     key: "course",
     label: "Course",
     sortable: true,
-    width: "195px",
+    width: "210px",
     render: (record) => (
       <span className="payment-course-badge">
         {record.course?.name || "N/A"}
@@ -342,7 +392,7 @@ const columns = [
 
 const tableActions = {
   label: "Actions",
-  width: "280px",
+  width: "200px",
   icon: FaReceipt,
   items: [
 
@@ -393,17 +443,18 @@ const tableActions = {
             }
             trailingIconClassName="dropdown-arrow"
             className="receipt-dropdown-btn"
-            onClick={(event) =>
-              toggleDropdown(recordKey, event)
-            }
+onClick={(event) => {
+  buttonRef.current = event.currentTarget;
+  toggleDropdown(recordKey, event);
+}}
             ariaLabel={`View ${paidInstallments.length} payment receipts`}
             ariaExpanded={activeDropdown === recordKey}
             ariaHasPopup="true"
             tooltip={`View ${paidInstallments.length} payment receipts`}
           />
 
-          {activeDropdown === recordKey && (
-            <div className="receipt-dropdown-menu">
+          {activeDropdown === recordKey && createPortal(
+            <div ref={menuRef} className="receipt-dropdown-menu" style={{ position: "fixed", top: dropdownPos.top, left: dropdownPos.left, maxHeight: dropdownPos.maxHeight || undefined, overflowY: dropdownPos.maxHeight ? "auto" : undefined }}>
               <div className="dropdown-header">
                 <FaReceipt className="dropdown-icon" />
                 <span>Payment Receipts</span>
@@ -416,7 +467,6 @@ const tableActions = {
                   key={installment._id || installmentIndex}
                   to={`/student/fee-receipt/${installment._id}`}
                   className="dropdown-item"
-                  onClick={() => setActiveDropdown(null)}
                 >
                   <div className="dropdown-item-icon">
                     <FaReceipt />
@@ -443,7 +493,8 @@ const tableActions = {
                   <FaExternalLinkAlt className="dropdown-item-arrow" />
                 </Link>
               ))}
-            </div>
+            </div>,
+            document.body
           )}
         </div>
       );
@@ -2316,16 +2367,16 @@ const tableActions = {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: 350px;
-  min-width: 300px;
-  max-width: min(350px, calc(100vw - 32px));
+  width: 320px;
+  min-width: 280px;
+  max-width: min(320px, calc(100vw - 32px));
   padding: 5px;
   background: #fff;
   border: 1px solid #e2e8f0;
   border-radius: 13px;
   box-shadow:
-    0 14px 35px rgba(15, 42, 65, 0.16),
-    0 3px 8px rgba(15, 42, 65, 0.06);
+    0 8px 20px rgba(15, 42, 65, 0.10),
+    0 2px 6px rgba(15, 42, 65, 0.05);
   overflow: hidden;
   transform-origin: top right;
   animation: receiptMenuEnter 0.18s ease-out;
@@ -2348,10 +2399,15 @@ to {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 13px 14px;
+  padding: 10px 12px;
   margin: -5px -5px 5px;
   background: #f0f5f8;
   color: #0e3746;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
   border-bottom: 1px solid #e2e8f0;
   font-size: 13px;
   font-weight: 700;
@@ -2371,7 +2427,7 @@ to {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 10px;
+  padding: 8px 10px;
   margin: 2px 0;
   color: #334155;
   text-decoration: none;
