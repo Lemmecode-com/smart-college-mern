@@ -1,0 +1,497 @@
+.reg-revenue-page {
+  padding: 1.25rem;
+  background: #f4f7fa;
+  min-height: 100%;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+  box-sizing: border-box;
+}
+
+.reg-revenue-page * {
+  box-sizing: border-box;
+}
+
+.reg-revenue-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.reg-revenue-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.95rem;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+.reg-revenue-refresh-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
+  transform: translateY(-1px);
+}
+
+.reg-revenue-refresh-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.reg-revenue-spin {
+  animation: reg-revenue-rotate 0.9s linear infinite;
+}
+
+@keyframes reg-revenue-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.reg-revenue-isolation-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+  padding: 0.7rem 1rem;
+  background: #ffffff;
+  border: 1px solid #e3e9ef;
+  border-left: 4px solid #3db5e6;
+  border-radius: 10px;
+  color: #0f3a4a;
+  font-size: 0.84rem;
+}
+
+.reg-revenue-scope-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  background: #e6f6fc;
+  color: #0f3a4a;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+/* KPI Section */
+.reg-revenue-kpi-section {
+  margin-bottom: 1.25rem;
+}
+
+.reg-revenue-section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.reg-revenue-section-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #0f3a4a;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.reg-revenue-filtered-tag {
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: #e3e9ef;
+  color: #1b6b87;
+}
+
+.reg-revenue-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 0.85rem;
+}
+
+.reg-revenue-kpi-card {
+  background: #ffffff;
+  border: 1px solid #e3e9ef;
+  border-radius: 12px;
+  padding: 0.95rem 1rem;
+  box-shadow: 0 2px 10px rgba(15, 58, 74, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.reg-revenue-kpi-card--primary {
+  border-top: 3px solid #0f3a4a;
+}
+
+.reg-revenue-kpi-card--accent {
+  border-top: 3px solid #3db5e6;
+}
+
+.reg-revenue-kpi-card--teal {
+  border-top: 3px solid #1b6b87;
+}
+
+.reg-revenue-kpi-card--warning {
+  border-top: 3px solid #d97706;
+}
+
+.reg-revenue-kpi-card--danger {
+  border-top: 3px solid #dc2626;
+}
+
+.reg-revenue-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.reg-revenue-kpi-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.reg-revenue-kpi-icon {
+  font-size: 0.95rem;
+  color: #1b6b87;
+  flex-shrink: 0;
+}
+
+.reg-revenue-kpi-value {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #0f3a4a;
+  line-height: 1.2;
+  word-break: break-word;
+}
+
+.reg-revenue-kpi-sub {
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+/* Filters Card */
+.reg-revenue-filters-card {
+  background: #ffffff;
+  border: 1px solid #e3e9ef;
+  border-radius: 12px;
+  padding: 1rem;
+  margin-bottom: 1.25rem;
+  box-shadow: 0 2px 8px rgba(15, 58, 74, 0.04);
+}
+
+.reg-revenue-filters-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  gap: 0.85rem;
+  align-items: end;
+}
+
+.reg-revenue-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.reg-revenue-filter-field label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #0f3a4a;
+}
+
+.reg-revenue-filter-field input,
+.reg-revenue-filter-field select {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0.45rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.85rem;
+}
+
+.reg-revenue-filter-field input:focus,
+.reg-revenue-filter-field select:focus {
+  outline: none;
+  border-color: #3db5e6;
+  box-shadow: 0 0 0 3px rgba(61, 181, 230, 0.18);
+}
+
+.reg-revenue-clear-btn {
+  height: 38px;
+  padding: 0 0.9rem;
+  border-radius: 8px;
+  border: 1px solid #1b6b87;
+  background: #ffffff;
+  color: #1b6b87;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.reg-revenue-clear-btn:hover:not(:disabled) {
+  background: #1b6b87;
+  color: #ffffff;
+}
+
+.reg-revenue-clear-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Table cell styling */
+.reg-revenue-student-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.reg-revenue-student-name {
+  font-weight: 700;
+  color: #0f3a4a;
+  word-break: break-word;
+}
+
+.reg-revenue-student-email {
+  font-size: 0.76rem;
+  color: #64748b;
+  word-break: break-word;
+}
+
+.reg-revenue-money {
+  font-weight: 700;
+  color: #0f3a4a;
+  white-space: nowrap;
+}
+
+.reg-revenue-money--waived {
+  color: #0f766e;
+}
+
+.reg-revenue-money--refunded {
+  color: #b91c1c;
+}
+
+.reg-revenue-status-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.reg-revenue-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.24rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.reg-revenue-badge--success {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.reg-revenue-badge--waived {
+  background: #ccfbf1;
+  color: #115e59;
+}
+
+.reg-revenue-badge--processing {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.reg-revenue-badge--initiated {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.reg-revenue-badge--failed {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.reg-revenue-badge--expired {
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+.reg-revenue-badge--refunded {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.reg-revenue-badge--disputed {
+  background: #ffedd5;
+  color: #c2410c;
+  border: 1px solid #fb923c;
+}
+
+.reg-revenue-badge--chargedback {
+  background: #fecaca;
+  color: #7f1d1d;
+  border: 1px solid #ef4444;
+}
+
+.reg-revenue-flag-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  padding: 0.14rem 0.45rem;
+}
+
+.reg-revenue-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.76rem;
+  color: #1b6b87;
+  word-break: break-all;
+}
+
+/* Table desktop responsiveness inside container */
+.reg-revenue-list .standard-table-container {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.reg-revenue-list .standard-table {
+  min-width: 880px;
+}
+
+@media (max-width: 1024px) {
+  .reg-revenue-filters-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reg-revenue-clear-btn {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+}
+
+/* Mobile Stacked Cards (<=768px) — prevents horizontal page scroll */
+@media (max-width: 768px) {
+  .reg-revenue-page {
+    padding: 0.85rem;
+  }
+
+  .reg-revenue-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reg-revenue-filters-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .reg-revenue-list .standard-table-container {
+    overflow-x: visible;
+  }
+
+  .reg-revenue-list .standard-table {
+    min-width: 0;
+    width: 100%;
+    table-layout: auto;
+    display: block;
+  }
+
+  .reg-revenue-list .standard-table thead {
+    display: none;
+  }
+
+  .reg-revenue-list .standard-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 0.25rem 0;
+  }
+
+  .reg-revenue-list .standard-table tbody tr {
+    display: block;
+    background: #ffffff;
+    border: 1px solid #e3e9ef;
+    border-radius: 12px;
+    padding: 0.5rem 0.85rem;
+    box-shadow: 0 2px 8px rgba(15, 58, 74, 0.05);
+  }
+
+  .reg-revenue-list .standard-table tbody td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.55rem 0;
+    border-bottom: 1px solid #f1f5f9;
+    text-align: right;
+    white-space: normal;
+    word-break: break-word;
+  }
+
+  .reg-revenue-list .standard-table tbody td:last-child {
+    border-bottom: none;
+    align-items: center;
+  }
+
+  .reg-revenue-list .standard-table tbody td::before {
+    content: attr(data-label);
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #0f3a4a;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .reg-revenue-student-cell,
+  .reg-revenue-status-wrap {
+    align-items: flex-end;
+    text-align: right;
+  }
+}
+
+@media (max-width: 480px) {
+  .reg-revenue-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -157,6 +157,10 @@ const AttendanceSummary = lazy(
 const PaymentReports = lazy(
   () => import("./pages/dashboard/College-Admin/Reports/PaymentReports"),
 );
+const RegistrationRevenueReport = lazy(
+  () =>
+    import("./pages/dashboard/College-Admin/Reports/RegistrationRevenueReport"),
+);
 const PaymentHistory = lazy(
   () => import("./pages/dashboard/College-Admin/PaymentHistory"),
 );
@@ -1035,6 +1039,17 @@ function AppContent({
                     allowedRoles={["COLLEGE_ADMIN", "PRINCIPAL", "ACCOUNTANT"]}
                   >
                     <PaymentReports />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/college-admin/reports/registration-revenue"
+                element={
+                  <ProtectedRoute
+                    allowedRoles={["COLLEGE_ADMIN", "PRINCIPAL", "ACCOUNTANT"]}
+                  >
+                    <RegistrationRevenueReport />
                   </ProtectedRoute>
                 }
               />

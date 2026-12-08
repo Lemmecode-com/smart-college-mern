@@ -334,6 +334,12 @@ export const navigationConfig = {
             exact: false,
           },
           {
+            path: "/college-admin/reports/registration-revenue",
+            icon: FaFileInvoiceDollar,
+            label: "Registration Revenue Report",
+            exact: true,
+          },
+          {
             path: "/college-admin/payment-history",
             icon: FaFileInvoiceDollar,
             label: "Payment History",
@@ -853,6 +859,12 @@ export const navigationConfig = {
             exact: false,
           },
           {
+            path: "/college-admin/reports/registration-revenue",
+            icon: FaFileInvoiceDollar,
+            label: "Registration Revenue Report",
+            exact: true,
+          },
+          {
             path: "/college-admin/payment-history",
             icon: FaFileInvoiceDollar,
             label: "Payment History",
@@ -932,6 +944,12 @@ export const navigationConfig = {
             path: "/college-admin/reports/payment-summary",
             icon: FaChartBar,
             label: "Payment Reports",
+            exact: true,
+          },
+          {
+            path: "/college-admin/reports/registration-revenue",
+            icon: FaFileInvoiceDollar,
+            label: "Registration Revenue Report",
             exact: true,
           },
           {
