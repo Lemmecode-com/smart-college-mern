@@ -1240,7 +1240,7 @@ const tableActions = {
         .fee-amount {
           display: flex;
           align-items: center;
-          gap: 0.5rem;
+          gap: 0.01rem;
           font-weight: 700;
           color: #1a4b6d;
           font-size: 1rem;
@@ -1249,7 +1249,7 @@ const tableActions = {
         .rupee-icon {
           color: #2e7d32;
           font-size: 1rem;
-          animation: float 3s ease-in-out infinite;
+          // animation: float 3s ease-in-out infinite;
         }
 
         .installment-info {
