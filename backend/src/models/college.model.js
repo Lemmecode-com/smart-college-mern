@@ -163,6 +163,10 @@ const collegeSchema = new mongoose.Schema({
       type: Boolean,
       default: false,
     },
+    enableRuleOverrides: {
+      type: Boolean,
+      default: true,
+    },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

@@ -43,6 +43,8 @@ const FeeSetting = () => {
   const [regFeeAmount, setRegFeeAmount] = useState("");
   const [regFeeCurrency, setRegFeeCurrency] = useState("INR");
   const [allowManualFeeWaiver, setAllowManualFeeWaiver] = useState(false);
+  const [enableRuleOverrides, setEnableRuleOverrides] = useState(true);
+  const [ruleOverridesSaving, setRuleOverridesSaving] = useState(false);
   const [regGatewayReady, setRegGatewayReady] = useState(false);
   const [regFeeSaving, setRegFeeSaving] = useState(false);
   const [regFeeError, setRegFeeError] = useState("");
@@ -113,6 +115,7 @@ const FeeSetting = () => {
           );
           setRegFeeCurrency(cfg.currency || "INR");
           setAllowManualFeeWaiver(Boolean(cfg.allowManualFeeWaiver));
+          setEnableRuleOverrides(cfg.enableRuleOverrides !== false);
           if (cfg.paymentGatewayConfigured !== undefined) {
             setRegGatewayReady(Boolean(cfg.paymentGatewayConfigured));
           }
@@ -470,12 +473,16 @@ const FeeSetting = () => {
         amount: Number.isFinite(parsedAmount) ? parsedAmount : 0,
         currency: regFeeCurrency,
         allowManualFeeWaiver,
+        enableRuleOverrides,
       });
       const updated = res?.data?.data || res?.data || {};
       setRegFeeEnabled(Boolean(updated.enabled));
       if (updated.amount !== undefined) setRegFeeAmount(String(updated.amount));
       if (updated.currency) setRegFeeCurrency(updated.currency);
       setAllowManualFeeWaiver(Boolean(updated.allowManualFeeWaiver));
+      if (updated.enableRuleOverrides !== undefined) {
+        setEnableRuleOverrides(Boolean(updated.enableRuleOverrides));
+      }
       setRegFeeSuccess("Registration fee settings saved successfully.");
       toast.success("Registration fee policy updated");
       return true;
@@ -488,6 +495,33 @@ const FeeSetting = () => {
       return false;
     } finally {
       setRegFeeSaving(false);
+    }
+  };
+
+  const handleToggleRuleOverrides = async () => {
+    const nextValue = !enableRuleOverrides;
+    setEnableRuleOverrides(nextValue);
+    setRuleOverridesSaving(true);
+    try {
+      const res = await api.put("/college/registration-fee-settings", {
+        enableRuleOverrides: nextValue,
+      });
+      const updated = res?.data?.data || res?.data || {};
+      if (updated.enableRuleOverrides !== undefined) {
+        setEnableRuleOverrides(Boolean(updated.enableRuleOverrides));
+      }
+      toast.success(
+        nextValue
+          ? "Department / Course / Category rules enabled"
+          : "Custom rules paused — College Default fee applies to all applicants",
+      );
+    } catch (err) {
+      setEnableRuleOverrides(!nextValue);
+      toast.error(
+        err.response?.data?.message || "Failed to update custom rules toggle",
+      );
+    } finally {
+      setRuleOverridesSaving(false);
     }
   };
 
@@ -505,6 +539,13 @@ const FeeSetting = () => {
         amount: 0,
         source: "DISABLED",
         label: "Registration Fee Disabled",
+      };
+    }
+    if (!enableRuleOverrides) {
+      return {
+        amount: Number(regFeeAmount || 0),
+        source: "DEFAULT",
+        label: "College Default Fee (Custom rules paused)",
       };
     }
 
@@ -545,7 +586,15 @@ const FeeSetting = () => {
       source: "DEFAULT",
       label: "College Default Fee",
     };
-  }, [feeRules, previewDeptId, previewCourseId, previewCategory, regFeeEnabled, regFeeAmount]);
+  }, [
+    feeRules,
+    previewDeptId,
+    previewCourseId,
+    previewCategory,
+    regFeeEnabled,
+    regFeeAmount,
+    enableRuleOverrides,
+  ]);
 
   const getActiveRuleForCell = useCallback(
     (colKey) => {
@@ -2610,6 +2659,18 @@ const FeeSetting = () => {
                     fontWeight: 700,
                     padding: "0.18rem 0.6rem",
                     borderRadius: "999px",
+                    background: enableRuleOverrides ? "#dcfce7" : "#fef3c7",
+                    color: enableRuleOverrides ? "#166534" : "#92400e",
+                  }}
+                >
+                  {enableRuleOverrides ? "Rules Active" : "Rules Paused (Using Default)"}
+                </span>
+                <span
+                  style={{
+                    fontSize: "0.75rem",
+                    fontWeight: 700,
+                    padding: "0.18rem 0.6rem",
+                    borderRadius: "999px",
                     background: "#f1f5f9",
                     color: "#334155",
                     border: "1px solid #cbd5e1",
@@ -2622,16 +2683,65 @@ const FeeSetting = () => {
                 Override the college default for a specific department, course, or student category. Leave a cell empty to inherit from the parent level; set 0 for no fee.
               </p>
             </div>
-            <button
-              type="button"
-              className="btn-save"
-              onClick={handleSaveRuleMatrix}
-              disabled={matrixSaving || isGatewayBlocked}
-            >
-              <FaSave className="btn-icon" />
-              <span>{matrixSaving ? "Saving Rules..." : "Save Matrix Rules"}</span>
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+              <label
+                htmlFor="reg-fee-rules-master-toggle"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.45rem",
+                  padding: "0.42rem 0.85rem",
+                  borderRadius: "9px",
+                  border: `1px solid ${enableRuleOverrides ? "#86efac" : "#cbd5e1"}`,
+                  background: enableRuleOverrides ? "#f0fdf4" : "#f8fafc",
+                  color: "#0f172a",
+                  fontSize: "0.82rem",
+                  fontWeight: 600,
+                  cursor: ruleOverridesSaving || isGatewayBlocked ? "not-allowed" : "pointer",
+                  userSelect: "none",
+                }}
+              >
+                <input
+                  id="reg-fee-rules-master-toggle"
+                  type="checkbox"
+                  checked={enableRuleOverrides}
+                  disabled={ruleOverridesSaving || isGatewayBlocked}
+                  onChange={handleToggleRuleOverrides}
+                />
+                <span>
+                  {ruleOverridesSaving
+                    ? "Updating..."
+                    : "Use Custom Rules"}
+                </span>
+              </label>
+              <button
+                type="button"
+                className="btn-save"
+                onClick={handleSaveRuleMatrix}
+                disabled={matrixSaving || isGatewayBlocked}
+              >
+                <FaSave className="btn-icon" />
+                <span>{matrixSaving ? "Saving Rules..." : "Save Matrix Rules"}</span>
+              </button>
+            </div>
           </div>
+
+          {!isGatewayBlocked && regFeeEnabled && !enableRuleOverrides && (
+            <div
+              style={{
+                padding: "0.75rem 1rem",
+                borderRadius: "8px",
+                background: "#fffbeb",
+                border: "1px solid #fde68a",
+                color: "#92400e",
+                fontSize: "0.85rem",
+                marginBottom: "1rem",
+              }}
+            >
+              <FaInfoCircle style={{ marginRight: "0.4rem" }} />
+              Department, course, and category rules are currently paused. Existing rules remain saved safely, and all new applicants will pay the College Default fee ({formatFeeCurrency(regFeeAmount || 0, regFeeCurrency)}) until you re-enable <strong>Use Custom Rules</strong>.
+            </div>
+          )}
 
           {isGatewayBlocked && (
             <div

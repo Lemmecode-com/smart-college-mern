@@ -307,6 +307,7 @@ exports.getRegistrationFeeSettings = async (req, res, next) => {
         amount: policy.amount,
         currency: policy.currency,
         allowManualFeeWaiver: policy.allowManualFeeWaiver,
+        enableRuleOverrides: policy.enableRuleOverrides,
         updatedAt: college.registrationFeeConfig?.updatedAt || null,
         updatedBy: college.registrationFeeConfig?.updatedBy || null,
         paymentGatewayConfigured: paymentOptions.hasActiveGateway,
@@ -331,7 +332,7 @@ exports.updateRegistrationFeeSettings = async (req, res, next) => {
       throw new AppError("College not found", 404, "COLLEGE_NOT_FOUND");
     }
 
-    const { enabled, amount, currency, allowManualFeeWaiver } = req.body || {};
+    const { enabled, amount, currency, allowManualFeeWaiver, enableRuleOverrides } = req.body || {};
     const oldPolicy = resolveCollegeRegistrationFeePolicy(college);
 
     const nextEnabled =
@@ -374,6 +375,11 @@ exports.updateRegistrationFeeSettings = async (req, res, next) => {
         ? Boolean(allowManualFeeWaiver)
         : Boolean(oldPolicy.allowManualFeeWaiver);
 
+    const nextEnableRuleOverrides =
+      enableRuleOverrides !== undefined
+        ? Boolean(enableRuleOverrides)
+        : Boolean(oldPolicy.enableRuleOverrides);
+
     if (nextEnabled) {
       await assertActiveGatewayConfigured(college._id);
     }
@@ -383,6 +389,7 @@ exports.updateRegistrationFeeSettings = async (req, res, next) => {
       amount: nextAmount,
       currency: nextCurrency,
       allowManualFeeWaiver: nextAllowManualFeeWaiver,
+      enableRuleOverrides: nextEnableRuleOverrides,
       updatedBy: req.user?.id || null,
       updatedAt: new Date(),
     };
@@ -434,6 +441,7 @@ exports.updateRegistrationFeeSettings = async (req, res, next) => {
         amount: newPolicy.amount,
         currency: newPolicy.currency,
         allowManualFeeWaiver: newPolicy.allowManualFeeWaiver,
+        enableRuleOverrides: newPolicy.enableRuleOverrides,
         updatedAt: college.registrationFeeConfig.updatedAt,
         updatedBy: college.registrationFeeConfig.updatedBy,
         paymentGatewayConfigured: paymentOptions.hasActiveGateway,

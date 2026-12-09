@@ -718,7 +718,58 @@ describe("Department / Course / Category Registration Fee Rules (#608)", () => {
           student_id: zeroRes.body.data.student._id,
         }),
       ).toBe(0);
+      // Email dispatch runs in an unawaited background task after HTTP response
+      for (let attempt = 0; attempt < 20 && sendRegEmailSpy.mock.calls.length === 0; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
       expect(sendRegEmailSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("enableRuleOverrides master toggle pauses rules non-destructively in favor of College Default", async () => {
+      await RegistrationFeeRule.create({
+        college_id: collegeA._id,
+        department_id: deptA1._id,
+        course_id: courseA1._id,
+        category: "OBC",
+        amount: 350,
+        currency: "INR",
+      });
+
+      // Pause overrides via settings endpoint
+      const pauseRes = await request(app)
+        .put("/api/college/registration-fee-settings")
+        .set("Cookie", cookieAdminA)
+        .send({ enableRuleOverrides: false });
+      expect(pauseRes.status).toBe(200);
+      expect(pauseRes.body.data.enableRuleOverrides).toBe(false);
+
+      // Quote ignores rule and returns college default (500)
+      const pausedQuoteRes = await request(app).get(
+        `/api/public/registration-fee/${collegeA.code}/quote?department_id=${deptA1._id}&course_id=${courseA1._id}&category=OBC`,
+      );
+      expect(pausedQuoteRes.status).toBe(200);
+      expect(pausedQuoteRes.body.amount).toBe(500);
+      expect(pausedQuoteRes.body.source).toBe("DEFAULT");
+
+      // Existing rule stays intact in DB
+      expect(
+        await RegistrationFeeRule.countDocuments({ college_id: collegeA._id, enabled: true }),
+      ).toBe(1);
+
+      // Re-enable overrides restores rule priority immediately
+      const resumeOverridesRes = await request(app)
+        .put("/api/college/registration-fee-settings")
+        .set("Cookie", cookieAdminA)
+        .send({ enableRuleOverrides: true });
+      expect(resumeOverridesRes.status).toBe(200);
+      expect(resumeOverridesRes.body.data.enableRuleOverrides).toBe(true);
+
+      const activeQuoteRes = await request(app).get(
+        `/api/public/registration-fee/${collegeA.code}/quote?department_id=${deptA1._id}&course_id=${courseA1._id}&category=OBC`,
+      );
+      expect(activeQuoteRes.status).toBe(200);
+      expect(activeQuoteRes.body.amount).toBe(350);
+      expect(activeQuoteRes.body.source).toBe("RULE");
     });
   });
 });

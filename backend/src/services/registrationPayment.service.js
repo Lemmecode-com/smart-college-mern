@@ -90,6 +90,7 @@ function resolveCollegeRegistrationFeePolicy(college) {
     amount,
     currency: (cfg.currency || "INR").toUpperCase(),
     allowManualFeeWaiver: Boolean(cfg.allowManualFeeWaiver),
+    enableRuleOverrides: cfg.enableRuleOverrides !== false,
   };
 }
 
@@ -118,6 +119,17 @@ async function resolveRegistrationFee({
       amount: 0,
       currency: policy.currency,
       source: "DISABLED",
+      ruleId: null,
+      allowManualFeeWaiver: policy.allowManualFeeWaiver,
+    };
+  }
+
+  if (!policy.enableRuleOverrides) {
+    return {
+      enabled: policy.enabled,
+      amount: policy.enabled ? policy.amount : 0,
+      currency: policy.currency,
+      source: policy.enabled ? "DEFAULT" : "DISABLED",
       ruleId: null,
       allowManualFeeWaiver: policy.allowManualFeeWaiver,
     };

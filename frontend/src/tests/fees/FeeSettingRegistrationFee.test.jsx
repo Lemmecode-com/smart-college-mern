@@ -298,4 +298,70 @@ describe("FeeSetting — Phase 1 Flat Registration Fee Settings (#608)", () => {
 
     expect(mockApiDelete).toHaveBeenCalledWith("/college/registration-fee-rules/rule1");
   });
+
+  it("toggles enableRuleOverrides master switch non-destructively via PUT", async () => {
+    mockApiGet.mockImplementation((url) => {
+      if (url === "/admin/payment/gateways") {
+        return Promise.resolve({
+          data: { gateways: [{ code: "razorpay", enabled: true }] },
+        });
+      }
+      if (url === "/college/registration-fee-settings") {
+        return Promise.resolve({
+          data: {
+            data: {
+              enabled: true,
+              amount: 500,
+              currency: "INR",
+              allowManualFeeWaiver: false,
+              enableRuleOverrides: true,
+              paymentGatewayConfigured: true,
+            },
+          },
+        });
+      }
+      if (url === "/college/registration-fee-rules") {
+        return Promise.resolve({
+          data: { data: { rules: [] } },
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    mockApiPut.mockResolvedValue({
+      data: {
+        data: {
+          enabled: true,
+          amount: 500,
+          currency: "INR",
+          allowManualFeeWaiver: false,
+          enableRuleOverrides: false,
+          paymentGatewayConfigured: true,
+        },
+      },
+    });
+
+    await act(async () => {
+      root.render(<FeeSetting />);
+    });
+
+    const masterToggle = container.querySelector("#reg-fee-rules-master-toggle");
+    expect(masterToggle).toBeTruthy();
+    expect(masterToggle.checked).toBe(true);
+    expect(container.textContent).toContain("Rules Active");
+
+    await act(async () => {
+      masterToggle.click();
+    });
+
+    expect(mockApiPut).toHaveBeenCalledWith(
+      "/college/registration-fee-settings",
+      { enableRuleOverrides: false },
+    );
+    expect(masterToggle.checked).toBe(false);
+    expect(container.textContent).toContain("Rules Paused (Using Default)");
+    expect(container.textContent).toContain(
+      "Department, course, and category rules are currently paused.",
+    );
+  });
 });
