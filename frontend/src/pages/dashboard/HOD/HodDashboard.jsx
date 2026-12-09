@@ -477,22 +477,13 @@ const HodDashboard = () => {
           </motion.div>
 
           {/* Card 2: Total Students */}
-          <motion.div
+<motion.div
             variants={fadeUp}
             custom={1}
             initial="hidden"
             animate="visible"
-            className="hod-kpi-card"
-            role="button"
-            tabIndex={0}
-            onClick={() => navigate("/hod/reports")}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                navigate("/hod/reports");
-              }
-            }}
-            aria-label="Total Students, view department reports"
+            className="hod-kpi-card hod-kpi-card--static"
+            style={{ cursor: "default" }}
           >
             <div className="hod-kpi-top-bar" style={{ background: BRAND.info }} />
             <div className="hod-kpi-header">
@@ -502,7 +493,6 @@ const HodDashboard = () => {
               >
                 <FaGraduationCap />
               </div>
-              <FaArrowRight className="hod-kpi-arrow" />
             </div>
             <div>
               <div className="hod-kpi-value">{totalStudents}</div>
@@ -559,11 +549,11 @@ const HodDashboard = () => {
             className="hod-kpi-card"
             role="button"
             tabIndex={0}
-            onClick={() => navigate("/hod/reports")}
+            onClick={() => navigate("/timetable/weekly-timetable")}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                navigate("/hod/reports");
+                navigate("/timetable/weekly-timetable");
               }
             }}
             aria-label="Attendance Today, view reports"

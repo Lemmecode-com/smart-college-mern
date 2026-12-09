@@ -680,7 +680,7 @@ const columns = [
     key: "status",
     label: "Status",
     sortable: false,
-    width: "140px",
+    width: "180px",
     render: (student) => (
       <div className="student-status-cell">
         <span className="badge badge-pending">
@@ -731,7 +731,7 @@ const columns = [
             display: "inline-block",
             padding: "0.25rem 0.55rem",
             borderRadius: "999px",
-            fontSize: "0.75rem",
+            fontSize: "0.68rem",
             fontWeight: 700,
             background: meta.bg,
             color: meta.color,
@@ -748,6 +748,7 @@ const columns = [
     label: "Documents",
     sortable: false,
     width: "155px",
+    style: { textAlign: "center", fontSize: "14px" },
     render: (student) => {
       const summary = student.documentSummary;
       if (!summary) return <span style={{ color: "#94a3b8" }}>—</span>;
@@ -814,7 +815,7 @@ const columns = [
 
 const tableActions = {
   label: "Actions",
-  width: "240px",
+  width: "220px",
   items: [
     {
       key: "view",
@@ -823,9 +824,9 @@ const tableActions = {
       className: "view-btn",
       text: "View",
       style: {
-      width: "60px",
-      height: "35px",
-      fontSize: "16px",
+      width: "40px",
+      height: "30px",
+      fontSize: "14px",
       fontWeight: "600",
       gap: "5px",
         },
@@ -841,11 +842,11 @@ const tableActions = {
       className: "approve-btn",
       text: "Approve",
       style: {
-      width: "60px",
-      height: "35px",
+      width: "40px",
+      height: "30px",
       color: "white",
       background: "linear-gradient(90deg, #60b662 0%, #2d9530 100%)",
-      fontSize: "16px",
+      fontSize: "14px",
       fontWeight: "600",
       gap: "5px",
         },
@@ -865,6 +866,15 @@ const tableActions = {
       icon: FaMoneyBillWave,
       className: "view-btn",
       text: "Waiver",
+      style: {
+      width: "40px",
+      height: "30px",
+      color: "white",
+      background: "linear-gradient(90deg, #0070b5 0%, #3a79a0 100%)",
+      fontSize: "14px",
+      fontWeight: "600",
+      gap: "5px",
+        },
       show: (student) =>
         canEdit("students") &&
         ["PENDING", "PENDING_PAYMENT", "WAIVER_REJECTED"].includes(
@@ -888,9 +898,9 @@ const tableActions = {
       className: "delete-btn",
       text: "Reject",
       style: {
-    width: "60px",
-    height: "35px",
-    fontSize: "16px",
+    width: "40px",
+    height: "30px",
+    fontSize: "14px",
     fontWeight: "600",
     gap: "5px",
     background: "linear-gradient(90deg, #e74c3c 0%, #c0392b 100%)",
@@ -2135,6 +2145,8 @@ const tableActions = {
         .badge-pending {
           background: linear-gradient(135deg, var(--erp-amber-1) 0%, var(--erp-amber-2) 100%);
           color: white;
+          font-size: 10.5px;
+          font-weight: 700;
         }
 
         .badge-warning {
@@ -2145,6 +2157,7 @@ const tableActions = {
           text-transform: none;
           letter-spacing: 0;
           font-size: 10.5px;
+          font-weight: 700;
           display: inline-flex;
         }
 
@@ -2946,7 +2959,7 @@ const tableActions = {
 
 @media (max-width: 1400px) {
   .pending-approvals-list .standard-table-container {
-    overflow-x: hidden;
+    overflow-x: auto;
   }
 
   .pending-approvals-list .standard-table {

@@ -1099,8 +1099,9 @@ const HodReports = () => {
             subtext="Enrolled in department"
             color={BRAND.info}
             bg={BRAND.infoLight}
-            onClick={() => navigate("/hod/dashboard")}
+            // onClick={() => navigate("/hod/dashboard")}
             targetLabel="View Students in Dashboard"
+            // style={{ cursor: "default" }}
           />
 
           {/* Card 3: Subjects */}
@@ -1108,10 +1109,10 @@ const HodReports = () => {
             icon={FaBook}
             label="Total Subjects"
             value={totalSubjects}
-            subtext={`${totalCourses} Academic Programs / Curricula`}
+            subtext={`${totalCourses} Academic Programs / Curriculam`}
             color={BRAND.accent}
             bg={BRAND.accentLight}
-            onClick={() => navigate("/hod/dashboard")}
+            // onClick={() => navigate("/hod/dashboard")}
             targetLabel="View Curriculum in Dashboard"
           />
 
