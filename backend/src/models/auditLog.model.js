@@ -114,6 +114,9 @@ const auditLogSchema = new mongoose.Schema(
         "BACKLOG_ATTEMPT_FAILED",
         // Registration fee collection, reconciliation, disputes & Maker-Checker waivers (#608)
         "REGISTRATION_FEE_CONFIG_UPDATED",
+        "REGISTRATION_FEE_RULE_CREATED",
+        "REGISTRATION_FEE_RULE_UPDATED",
+        "REGISTRATION_FEE_RULE_DELETED",
         "REGISTRATION_PAYMENT_INITIATED",
         "REGISTRATION_PAYMENT_VERIFIED",
         "REGISTRATION_PAYMENT_RECONCILED",
@@ -155,6 +158,7 @@ const auditLogSchema = new mongoose.Schema(
         "BacklogAttempt",
         "RegistrationPayment",
         "RegistrationFeeConfig",
+        "RegistrationFeeRule",
       ],
       index: true,
     },

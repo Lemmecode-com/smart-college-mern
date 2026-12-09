@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
 import ConfirmModal from "../../components/ConfirmModal";
@@ -95,6 +95,10 @@ export default function StudentRegister() {
   const [resumeEmail, setResumeEmail] = useState("");
   const [resumePassword, setResumePassword] = useState("");
   const [resumingDraft, setResumingDraft] = useState(false);
+  const [liveFeeQuote, setLiveFeeQuote] = useState(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [feeChangedModal, setFeeChangedModal] = useState(null);
+  const quoteSeqRef = useRef(0);
 
   const [form, setForm] = useState({
     fullName: "",
@@ -182,21 +186,113 @@ export default function StudentRegister() {
   }, [collegeCode]);
 
   useEffect(() => {
-    if (!form.department_id || !collegeCode) return;
+    if (!form.department_id || !collegeCode) {
+      setCourses([]);
+      return;
+    }
     publicApi
       .get(`/public/courses/${collegeCode}/department/${form.department_id}`)
       .then((res) => setCourses(res.data || []))
       .catch(() => setError("Failed to load courses"));
   }, [form.department_id, collegeCode]);
 
+  const effectiveFee = liveFeeQuote || registrationFee;
+  const effectiveFeeCurrency =
+    effectiveFee?.currency || registrationFee?.currency || "INR";
+  const effectiveFeeAmount = Number(effectiveFee?.amount || 0);
+  const effectiveFeeRequired = Boolean(
+    effectiveFee?.required && effectiveFeeAmount > 0,
+  );
+  const showFeeBanner = Boolean(
+    registrationFee?.required ||
+      registrationFee?.configuredEnabled ||
+      liveFeeQuote?.source === "RULE",
+  );
+
+  // Live Department / Course / Category registration fee quote (debounced 300ms + cancel stale)
+  useEffect(() => {
+    if (
+      !collegeCode ||
+      !(registrationFee?.configuredEnabled || registrationFee?.required)
+    ) {
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const seq = ++quoteSeqRef.current;
+
+    const timer = setTimeout(async () => {
+      setQuoteLoading(true);
+      try {
+        const params = {};
+        if (form.department_id) params.department_id = form.department_id;
+        if (form.course_id) params.course_id = form.course_id;
+        if (form.category) params.category = form.category;
+
+        const response = await publicApi.get(
+          `/public/registration-fee/${collegeCode}/quote`,
+          {
+            params,
+            signal: controller.signal,
+          },
+        );
+        if (seq !== quoteSeqRef.current) return;
+        const quote = response?.data;
+        if (quote && typeof quote.amount === "number") {
+          setLiveFeeQuote({
+            required: Boolean(quote.required),
+            amount: Number(quote.amount),
+            currency: quote.currency || registrationFee?.currency || "INR",
+            source: quote.source || "DEFAULT",
+          });
+        }
+      } catch (err) {
+        if (
+          axios.isCancel?.(err) ||
+          err?.name === "AbortError" ||
+          err?.name === "CanceledError"
+        ) {
+          return;
+        }
+        if (import.meta.env.DEV) {
+          console.warn("Live fee quote refresh failed; using fallback fee:", err?.message);
+        }
+        // Silently keep previously shown fee quote on error
+      } finally {
+        if (seq === quoteSeqRef.current) {
+          setQuoteLoading(false);
+        }
+      }
+    }, 300);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    collegeCode,
+    form.department_id,
+    form.course_id,
+    form.category,
+    registrationFee?.configuredEnabled,
+    registrationFee?.required,
+    registrationFee?.currency,
+  ]);
+
   /* ── Handlers ── */
   const handleChange = (e) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    setForm((prev) => ({
+      ...prev,
+      [name]: value,
+      ...(name === "department_id" ? { course_id: "" } : {}),
+    }));
     if (success) setSuccess("");
     if (error) setError("");
     setErrors((prev) => {
       const next = { ...prev };
-      delete next[e.target.name];
+      delete next[name];
+      if (name === "department_id") delete next.course_id;
       return next;
     });
   };
@@ -281,26 +377,24 @@ export default function StudentRegister() {
       return false;
     });
 
-  /* ── Dynamic Steps ── */
+  /* ── Dynamic Steps (Personal -> Course -> Parents -> Address -> Education -> Docs) ── */
   const getStepNumbers = () => {
     const has10th = isDocEnabled("10th_marksheet");
     const has12th = isDocEnabled("12th_marksheet");
     const hasEducation = has10th || has12th;
-    let step = 3;
+    let step = 4;
     const result = {
       personal: 1,
-      parent: 2,
-      address: 3,
+      course: 2,
+      parent: 3,
+      address: 4,
       education: null,
-      course: null,
       documents: null,
     };
     if (hasEducation) {
       step++;
       result.education = step;
     }
-    step++;
-    result.course = step;
     step++;
     result.documents = step;
     result.total = step;
@@ -551,7 +645,7 @@ export default function StudentRegister() {
     await executeRegistration();
   };
 
-  const executeRegistration = async () => {
+  const executeRegistration = async (overrideExpectedFee = null) => {
     setLoading(true);
     setError("");
 
@@ -604,6 +698,15 @@ export default function StudentRegister() {
       formData.append("course_id", form.course_id);
       formData.append("admissionYear", form.admissionYear);
       formData.append("currentSemester", "1");
+      if (showFeeBanner) {
+        const expectedAmount =
+          overrideExpectedFee !== null && overrideExpectedFee !== undefined
+            ? Number(overrideExpectedFee)
+            : effectiveFeeRequired
+              ? effectiveFeeAmount
+              : 0;
+        formData.append("expectedFeeAmount", String(expectedAmount));
+      }
 
       const fieldMap = {
         "10th_marksheet": "sscMarksheet",
@@ -723,6 +826,28 @@ export default function StudentRegister() {
         window.scrollTo(0, 0);
       }, 100);
     } catch (err) {
+      const errCode =
+        err.response?.data?.code || err.response?.data?.error?.code;
+      if (err.response?.status === 409 && errCode === "FEE_CHANGED") {
+        const updated = err.response?.data?.data || {};
+        const nextAmount = Number(updated.amount || 0);
+        const nextCurrency = updated.currency || effectiveFeeCurrency;
+        const nextRequired = Boolean(updated.required && nextAmount > 0);
+        setLiveFeeQuote({
+          required: nextRequired,
+          amount: nextAmount,
+          currency: nextCurrency,
+          source: "RULE",
+        });
+        setFeeChangedModal({
+          amount: nextAmount,
+          currency: nextCurrency,
+          required: nextRequired,
+        });
+        setError("");
+        return;
+      }
+
       let errorMessage = "Registration failed";
       const status = err.response?.status;
 
@@ -755,12 +880,12 @@ export default function StudentRegister() {
   const getStepItems = () => {
     const steps = getStepNumbers();
     const items = [
-      { num: 1, title: "Personal", icon: "👤" },
-      { num: 2, title: "Parents", icon: "👨‍👩‍👦" },
-      { num: 3, title: "Address", icon: "📍" },
+      { num: steps.personal, title: "Personal", icon: "👤" },
+      { num: steps.course, title: "Course", icon: "🎓" },
+      { num: steps.parent, title: "Parents", icon: "👨‍👩‍👦" },
+      { num: steps.address, title: "Address", icon: "📍" },
     ];
     if (steps.education) items.push({ num: steps.education, title: "Education", icon: "📋" });
-    items.push({ num: steps.course, title: "Course", icon: "🎓" });
     items.push({ num: steps.documents, title: "Docs", icon: "📁" });
     return items;
   };
@@ -901,6 +1026,76 @@ export default function StudentRegister() {
             <option value="OTHER">Other</option>
           </select>
           {errors.category && <div className="sr-field-error">{errors.category}</div>}
+          {showFeeBanner && (
+            <div
+              data-testid="live-category-fee-banner"
+              style={{
+                marginTop: "0.45rem",
+                padding: "0.4rem 0.7rem",
+                borderRadius: "6px",
+                background:
+                  effectiveFee?.source === "RULE"
+                    ? effectiveFeeRequired
+                      ? "#f0f9ff"
+                      : "#ecfdf5"
+                    : "#f8fafc",
+                border: `1px solid ${
+                  effectiveFee?.source === "RULE"
+                    ? effectiveFeeRequired
+                      ? "#bae6fd"
+                      : "#a7f3d0"
+                    : "#e2e8f0"
+                }`,
+                color:
+                  effectiveFee?.source === "RULE" && !effectiveFeeRequired
+                    ? "#065f46"
+                    : "#334155",
+                fontSize: "0.8rem",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "0.5rem",
+                flexWrap: "wrap",
+              }}
+            >
+              {quoteLoading ? (
+                <span data-testid="fee-quote-skeleton" style={{ opacity: 0.75 }}>
+                  Checking applicable fee...
+                </span>
+              ) : (
+                <>
+                  <span>
+                    <strong style={{ color: effectiveFeeRequired ? "#0369a1" : "#065f46" }}>
+                      {effectiveFeeRequired
+                        ? `Registration Fee: ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")}`
+                        : "No registration fee for your selection"}
+                    </strong>
+                    {!form.course_id && (
+                      <span style={{ marginLeft: "0.4rem", color: "#64748b" }}>
+                        — Fee may change after you select your course in the next step
+                      </span>
+                    )}
+                  </span>
+                  {effectiveFee?.source === "RULE" && (
+                    <span
+                      style={{
+                        fontSize: "0.72rem",
+                        fontWeight: 700,
+                        padding: "0.12rem 0.5rem",
+                        borderRadius: "999px",
+                        background: effectiveFeeRequired ? "#dbeafe" : "#d1fae5",
+                        color: effectiveFeeRequired ? "#1e40af" : "#065f46",
+                      }}
+                    >
+                      {effectiveFeeRequired
+                        ? `Special Rate (${form.category})`
+                        : `Fee Exempted (${form.category})`}
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
         <div className="sr-field">
           <label className="sr-label">Blood Group</label>
@@ -1544,6 +1739,56 @@ export default function StudentRegister() {
           </span>
         </div>
       )}
+      {showFeeBanner && (
+        <div
+          data-testid="live-course-fee-banner"
+          style={{
+            marginTop: "0.75rem",
+            padding: "0.75rem 1rem",
+            borderRadius: "10px",
+            background: effectiveFeeRequired ? "#f0f9ff" : "#ecfdf5",
+            border: `1px solid ${effectiveFeeRequired ? "#bae6fd" : "#a7f3d0"}`,
+            color: effectiveFeeRequired ? "#0369a1" : "#065f46",
+            fontSize: "0.88rem",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "0.6rem",
+            flexWrap: "wrap",
+          }}
+        >
+          {quoteLoading ? (
+            <span style={{ opacity: 0.75 }}>
+              Updating applicable application fee for your selection...
+            </span>
+          ) : (
+            <>
+              <span>
+                <FaCreditCard aria-hidden="true" style={{ marginRight: "0.45rem" }} />
+                <strong>
+                  {effectiveFeeRequired
+                    ? `Application Fee (${form.category}): ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")} (${effectiveFeeCurrency})`
+                    : `No application fee required for ${form.category}${form.course_id ? " in this course" : ""}`}
+                </strong>
+              </span>
+              {effectiveFee?.source === "RULE" && (
+                <span
+                  style={{
+                    fontSize: "0.74rem",
+                    fontWeight: 700,
+                    padding: "0.18rem 0.55rem",
+                    borderRadius: "999px",
+                    background: effectiveFeeRequired ? "#dbeafe" : "#d1fae5",
+                    color: effectiveFeeRequired ? "#1e40af" : "#065f46",
+                  }}
+                >
+                  {effectiveFeeRequired ? "Special Rate Applied" : "Fee Exempted"}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 
@@ -1643,6 +1888,36 @@ export default function StudentRegister() {
               </div>
             )}
         </div>
+        {showFeeBanner && (
+          <div
+            data-testid="final-fee-summary-strip"
+            style={{
+              marginTop: "0.85rem",
+              padding: "0.75rem 1rem",
+              borderRadius: "10px",
+              background: effectiveFeeRequired ? "#f0f9ff" : "#ecfdf5",
+              border: `1px solid ${effectiveFeeRequired ? "#bae6fd" : "#a7f3d0"}`,
+              color: effectiveFeeRequired ? "#0369a1" : "#065f46",
+              fontSize: "0.86rem",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "0.75rem",
+              flexWrap: "wrap",
+            }}
+          >
+            <span>
+              <strong>Summary:</strong>{" "}
+              {courses.find((c) => c._id === form.course_id)?.name || "Selected Course"}{" "}
+              • {form.category} Category
+            </span>
+            <strong>
+              {effectiveFeeRequired
+                ? `Payable Fee: ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")} (${effectiveFeeCurrency})`
+                : "Payable Fee: ₹0 (No Payment Needed)"}
+            </strong>
+          </div>
+        )}
         <div className="sr-warn-banner sr-warn-banner--soft">
           <FaExclamationTriangle />
           <div>
@@ -1831,7 +2106,7 @@ export default function StudentRegister() {
           ) : (
             <>
               {/* Application fee and payment continuation */}
-              {(registrationFee?.required || registrationFee?.configuredEnabled) && (
+              {showFeeBanner && (
                 <section style={{ marginBottom: "1rem" }}>
                   <div
                     style={{
@@ -1846,18 +2121,33 @@ export default function StudentRegister() {
                       flexWrap: "wrap",
                     }}
                   >
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", color: "#0369a1", fontSize: "0.9rem" }}>
-                      <FaCreditCard aria-hidden="true" />
-                      <span>
-                        <strong>
-                          Application Fee:{" "}
-                          {registrationFee.currency === "USD" ? "$" : "₹"}
-                          {Number(registrationFee.amount || 0).toLocaleString("en-IN")} (
-                          {registrationFee.currency || "INR"})
-                        </strong>{" "}
-                        — You can pay online after filling out the form.
-                      </span>
-                    </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", color: "#0369a1", fontSize: "0.88rem", flexWrap: "wrap" }}>
+                        <FaCreditCard aria-hidden="true" />
+                        <span>
+                          <strong>
+                            {effectiveFeeRequired
+                              ? `Application Fee: ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")} (${effectiveFeeCurrency})`
+                              : "No registration fee for your selection"}
+                          </strong>{" "}
+                          {effectiveFeeRequired
+                            ? "— You can pay online after filling out the form."
+                            : ""}
+                        </span>
+                        {effectiveFee?.source === "RULE" && (
+                          <span
+                            style={{
+                              fontSize: "0.72rem",
+                              fontWeight: 700,
+                              padding: "0.14rem 0.5rem",
+                              borderRadius: "999px",
+                              background: effectiveFeeRequired ? "#dbeafe" : "#d1fae5",
+                              color: effectiveFeeRequired ? "#1e40af" : "#065f46",
+                            }}
+                          >
+                            {effectiveFeeRequired ? `Special Rate (${form.category})` : `Fee Exempted (${form.category})`}
+                          </span>
+                        )}
+                      </div>
                     <button
                       type="button"
                       onClick={() => setShowResumeBox((prev) => !prev)}
@@ -1991,6 +2281,43 @@ export default function StudentRegister() {
                 </div>
               </div>
 
+              {feeChangedModal && (
+                <div
+                  role="alert"
+                  data-testid="fee-changed-banner"
+                  style={{
+                    marginBottom: "1rem",
+                    padding: "0.9rem 1rem",
+                    borderRadius: "10px",
+                    background: "#fffbeb",
+                    border: "1px solid #fde68a",
+                    color: "#92400e",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "0.75rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span style={{ fontSize: "0.88rem", fontWeight: 600 }}>
+                    {feeChangedModal.required
+                      ? `Registration fee changed to ${feeChangedModal.currency === "USD" ? "$" : "₹"}${Number(feeChangedModal.amount || 0).toLocaleString("en-IN")} (${feeChangedModal.currency}). Please confirm to resubmit.`
+                      : "No registration fee is required for your selection now. Please confirm to resubmit."}
+                  </span>
+                  <button
+                    type="button"
+                    className="sr-btn-next"
+                    onClick={() => {
+                      const updatedAmt = feeChangedModal?.amount ?? 0;
+                      setFeeChangedModal(null);
+                      executeRegistration(updatedAmt);
+                    }}
+                  >
+                    <span>Confirm Updated Fee &amp; Submit</span>
+                  </button>
+                </div>
+              )}
+
               {/* Alerts */}
               <AnimatePresence mode="wait">
                 {error && (
@@ -2096,10 +2423,8 @@ export default function StudentRegister() {
                         <>
                           <FaCheckCircle />
                           <span>
-                            {registrationFee?.required
-                              ? `Submit & Pay ${registrationFee.currency === "USD" ? "$" : "₹"}${Number(
-                                  registrationFee.amount || 0,
-                                ).toLocaleString("en-IN")}`
+                            {effectiveFeeRequired
+                              ? `Submit & Pay ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")}`
                               : "Submit Registration"}
                           </span>
                         </>
@@ -2131,21 +2456,45 @@ export default function StudentRegister() {
         onConfirm={handleConfirm}
         title="Confirm Registration"
         message={
-          registrationFee?.required
+          effectiveFeeRequired
             ? `Are you sure you want to submit your registration and proceed to pay ${
-                registrationFee.currency === "USD" ? "$" : "₹"
-              }${Number(registrationFee.amount || 0).toLocaleString("en-IN")} (${
-                registrationFee.currency || "INR"
-              }) online? Payment places your application in the college approval queue.`
+                effectiveFeeCurrency === "USD" ? "$" : "₹"
+              }${effectiveFeeAmount.toLocaleString("en-IN")} (${effectiveFeeCurrency}) online? Payment places your application in the college approval queue.`
             : "Are you sure you want to submit your registration?\n        Once submitted, your application will be sent for verification and some information may not be editable."
         }
         type="warning"
         confirmText={
-          registrationFee?.required
+          effectiveFeeRequired
             ? "Submit & Proceed to Pay"
             : "Submit Registration"
         }
         cancelText="Cancel"
+        isLoading={loading}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(feeChangedModal)}
+        onClose={() => setFeeChangedModal(null)}
+        onConfirm={() => {
+          const updatedAmt = feeChangedModal?.amount ?? 0;
+          setFeeChangedModal(null);
+          executeRegistration(updatedAmt);
+        }}
+        title="Registration Fee Updated"
+        message={
+          feeChangedModal
+            ? feeChangedModal.required
+              ? `The applicable registration fee for your selection is now ${
+                  feeChangedModal.currency === "USD" ? "$" : "₹"
+                }${Number(feeChangedModal.amount || 0).toLocaleString("en-IN")} (${
+                  feeChangedModal.currency
+                }). Confirm to submit with the updated fee.`
+              : "No registration fee is required for your selection now. Confirm to submit your registration."
+            : ""
+        }
+        type="info"
+        confirmText="Confirm Updated Fee & Submit"
+        cancelText="Review Form"
         isLoading={loading}
       />
 

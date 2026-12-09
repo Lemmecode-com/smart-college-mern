@@ -1,9 +1,12 @@
 const crypto = require("crypto");
+const mongoose = require("mongoose");
 const CollegePaymentConfig = require("../models/collegePaymentConfig.model");
 const RegistrationPayment = require("../models/registrationPayment.model");
+const RegistrationFeeRule = require("../models/registrationFeeRule.model");
 const Student = require("../models/student.model");
 const College = require("../models/college.model");
 const Course = require("../models/course.model");
+const Department = require("../models/department.model");
 const User = require("../models/user.model");
 const Notification = require("../models/notification.model");
 const AppError = require("../utils/AppError");
@@ -91,20 +94,207 @@ function resolveCollegeRegistrationFeePolicy(college) {
 }
 
 /**
- * Capture an immutable historical snapshot of College.registrationFeeConfig
- * at applicant registration time (#608 Safeguard #6).
+ * Resolve applicable Registration Fee using 6-tier priority (single source of truth):
+ * 1) course + category
+ * 2) course (all categories)
+ * 3) department + category
+ * 4) department (all categories)
+ * 5) category only
+ * 6) college default (College.registrationFeeConfig)
+ *
+ * Always scopes every query to college._id and ignores disabled/orphaned rules.
  */
-function buildFeeConfigSnapshot(college) {
+async function resolveRegistrationFee({
+  college,
+  departmentId = null,
+  courseId = null,
+  category = null,
+}) {
+  const policy = resolveCollegeRegistrationFeePolicy(college);
+
+  if (!college || !college._id || !policy.rawEnabled) {
+    return {
+      enabled: false,
+      amount: 0,
+      currency: policy.currency,
+      source: "DISABLED",
+      ruleId: null,
+      allowManualFeeWaiver: policy.allowManualFeeWaiver,
+    };
+  }
+
+  const normalizedCategory = category
+    ? String(category).trim().toUpperCase()
+    : null;
+
+  let activeCourseId = null;
+  let effectiveDeptId =
+    departmentId && mongoose.Types.ObjectId.isValid(String(departmentId))
+      ? String(departmentId)
+      : null;
+
+  if (courseId && mongoose.Types.ObjectId.isValid(String(courseId))) {
+    const courseDoc = await Course.findOne({
+      _id: courseId,
+      college_id: college._id,
+    })
+      .select("department_id status isActive")
+      .lean();
+
+    const courseActive =
+      courseDoc &&
+      courseDoc.status !== "INACTIVE" &&
+      courseDoc.isActive !== false;
+
+    if (courseActive) {
+      const courseDeptStr = courseDoc.department_id
+        ? String(courseDoc.department_id)
+        : null;
+      if (!effectiveDeptId || (courseDeptStr && courseDeptStr === effectiveDeptId)) {
+        activeCourseId = String(courseDoc._id);
+        if (!effectiveDeptId && courseDeptStr) {
+          effectiveDeptId = courseDeptStr;
+        }
+      }
+    }
+  }
+
+  let activeDeptId = null;
+  if (effectiveDeptId) {
+    const deptDoc = await Department.findOne({
+      _id: effectiveDeptId,
+      college_id: college._id,
+    })
+      .select("status isActive")
+      .lean();
+
+    if (deptDoc && deptDoc.status !== "INACTIVE" && deptDoc.isActive !== false) {
+      activeDeptId = String(deptDoc._id);
+    } else {
+      // Inactive or deleted department invalidates course-level rules under it as well
+      activeCourseId = null;
+    }
+  }
+
+  const activeRules = await RegistrationFeeRule.find({
+    college_id: college._id,
+    enabled: true,
+  }).lean();
+
+  const matchesId = (fieldVal, targetStr) =>
+    Boolean(targetStr && fieldVal && String(fieldVal) === targetStr);
+
+  let matchedRule = null;
+
+  if (activeCourseId && normalizedCategory) {
+    matchedRule =
+      activeRules.find(
+        (r) =>
+          matchesId(r.course_id, activeCourseId) &&
+          (!r.department_id || matchesId(r.department_id, activeDeptId)) &&
+          r.category === normalizedCategory,
+      ) || null;
+  }
+
+  if (!matchedRule && activeCourseId) {
+    matchedRule =
+      activeRules.find(
+        (r) =>
+          matchesId(r.course_id, activeCourseId) &&
+          (!r.department_id || matchesId(r.department_id, activeDeptId)) &&
+          !r.category,
+      ) || null;
+  }
+
+  if (!matchedRule && activeDeptId && normalizedCategory) {
+    matchedRule =
+      activeRules.find(
+        (r) =>
+          matchesId(r.department_id, activeDeptId) &&
+          !r.course_id &&
+          r.category === normalizedCategory,
+      ) || null;
+  }
+
+  if (!matchedRule && activeDeptId) {
+    matchedRule =
+      activeRules.find(
+        (r) =>
+          matchesId(r.department_id, activeDeptId) &&
+          !r.course_id &&
+          !r.category,
+      ) || null;
+  }
+
+  if (!matchedRule && normalizedCategory) {
+    matchedRule =
+      activeRules.find(
+        (r) =>
+          !r.department_id &&
+          !r.course_id &&
+          r.category === normalizedCategory,
+      ) || null;
+  }
+
+  if (matchedRule) {
+    return {
+      enabled: true,
+      amount: Math.round(Number(matchedRule.amount) * 100) / 100,
+      currency: policy.currency,
+      source: "RULE",
+      ruleId: matchedRule._id,
+      allowManualFeeWaiver: policy.allowManualFeeWaiver,
+    };
+  }
+
+  if (policy.enabled) {
+    return {
+      enabled: true,
+      amount: policy.amount,
+      currency: policy.currency,
+      source: "DEFAULT",
+      ruleId: null,
+      allowManualFeeWaiver: policy.allowManualFeeWaiver,
+    };
+  }
+
+  return {
+    enabled: false,
+    amount: 0,
+    currency: policy.currency,
+    source: "DISABLED",
+    ruleId: null,
+    allowManualFeeWaiver: policy.allowManualFeeWaiver,
+  };
+}
+
+/**
+ * Capture an immutable historical snapshot of College.registrationFeeConfig
+ * and the resolved rule at applicant registration time (#608 Safeguard #6).
+ */
+function buildFeeConfigSnapshot(college, resolvedFee = null, context = {}) {
   const cfg = college?.registrationFeeConfig || {};
   const policy = resolveCollegeRegistrationFeePolicy(college);
+  const now = new Date();
   return {
-    enabled: policy.enabled,
-    amount: policy.amount,
-    currency: policy.currency,
+    enabled: resolvedFee ? Boolean(resolvedFee.enabled) : policy.enabled,
+    amount:
+      resolvedFee && resolvedFee.amount !== undefined
+        ? Number(resolvedFee.amount)
+        : policy.amount,
+    currency: resolvedFee?.currency || policy.currency,
     allowManualFeeWaiver: policy.allowManualFeeWaiver,
+    ruleId: resolvedFee?.ruleId || null,
+    source: resolvedFee?.source || (policy.enabled ? "DEFAULT" : "DISABLED"),
+    departmentId: context?.departmentId || null,
+    courseId: context?.courseId || null,
+    category: context?.category
+      ? String(context.category).trim().toUpperCase()
+      : null,
+    resolvedAt: resolvedFee ? now : null,
     configUpdatedAt: cfg.updatedAt || null,
     configUpdatedBy: cfg.updatedBy || null,
-    capturedAt: new Date(),
+    capturedAt: now,
   };
 }
 
@@ -1426,6 +1616,7 @@ module.exports = {
   hashPaymentToken,
   generatePaymentTokenPair,
   resolveCollegeRegistrationFeePolicy,
+  resolveRegistrationFee,
   buildFeeConfigSnapshot,
   buildTransactionEvent,
   getCollegePublicPaymentOptions,

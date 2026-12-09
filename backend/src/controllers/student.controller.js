@@ -24,7 +24,7 @@ const emailService = require("../services/email.service");
 const {
   SETTLED_STATUSES,
   generatePaymentTokenPair,
-  resolveCollegeRegistrationFeePolicy,
+  resolveRegistrationFee,
   buildFeeConfigSnapshot,
   buildTransactionEvent,
   getCollegePublicPaymentOptions,
@@ -350,10 +350,51 @@ exports.registerStudent = async (req, res, next) => {
       );
     }
 
-    // Check Phase-1 registration fee policy BEFORE touching GridFS storage
-    const feePolicy = resolveCollegeRegistrationFeePolicy(college);
+    // Check Phase-1 registration fee policy (with Department/Course/Category rules) BEFORE touching GridFS storage
+    const feePolicy = await resolveRegistrationFee({
+      college,
+      departmentId: department_id,
+      courseId: course_id,
+      category,
+    });
     const paymentOptions = await getCollegePublicPaymentOptions(college._id);
-    const requiresPayment = feePolicy.enabled;
+    const requiresPayment = Boolean(feePolicy.enabled && feePolicy.amount > 0);
+    const effectiveFeeAmount = requiresPayment ? Number(feePolicy.amount) : 0;
+
+    // Protect applicant if displayed quote differs from server-computed registration fee
+    const rawExpectedFeeAmount = req.body?.expectedFeeAmount;
+    if (
+      rawExpectedFeeAmount !== undefined &&
+      rawExpectedFeeAmount !== null &&
+      String(rawExpectedFeeAmount).trim() !== ""
+    ) {
+      const parsedExpected = Number(rawExpectedFeeAmount);
+      if (!Number.isFinite(parsedExpected) || parsedExpected < 0) {
+        throw new AppError(
+          "Invalid expectedFeeAmount value",
+          400,
+          "VALIDATION_ERROR",
+        );
+      }
+      if (Math.abs(parsedExpected - effectiveFeeAmount) > 0.01) {
+        const feeChangedMsg =
+          "The applicable registration fee has changed since you opened the form. Please review the updated fee and submit again.";
+        return res.status(409).json({
+          success: false,
+          code: "FEE_CHANGED",
+          message: feeChangedMsg,
+          error: {
+            code: "FEE_CHANGED",
+            message: feeChangedMsg,
+          },
+          data: {
+            amount: effectiveFeeAmount,
+            currency: feePolicy.currency,
+            required: requiresPayment && paymentOptions.hasActiveGateway,
+          },
+        });
+      }
+    }
 
     if (requiresPayment && !paymentOptions.hasActiveGateway) {
       throw new AppError(
@@ -648,7 +689,11 @@ exports.registerStudent = async (req, res, next) => {
       let paymentTokenExpiresAt = null;
 
       if (requiresPayment) {
-        const feeSnapshot = buildFeeConfigSnapshot(college);
+        const feeSnapshot = buildFeeConfigSnapshot(college, feePolicy, {
+          departmentId: department_id,
+          courseId: course_id,
+          category,
+        });
         const tokenPair = generatePaymentTokenPair();
         rawPaymentToken = tokenPair.rawToken;
         paymentTokenExpiresAt = tokenPair.expiresAt;

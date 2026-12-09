@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../../../../api/axios";
 import Breadcrumb from "../../../../components/Breadcrumb";
@@ -6,30 +6,32 @@ import PageHeader from "../../../../components/PageHeader";
 import { toast } from "react-toastify";
 import {
   FaCreditCard,
-  FaWallet,
-  FaMoneyBillWave,
   FaCog,
   FaSave,
   FaInfoCircle,
   FaCheckCircle,
-  FaLock,
-  FaPercentage,
-  FaDollarSign,
-  FaBan,
+  FaEdit,
+  FaTrash,
+  FaToggleOn,
+  FaToggleOff,
   FaTools,
-  FaArrowRight,
-  FaKey,
-  FaShieldAlt,
-  FaServer,
-  FaExternalLinkAlt,
 } from "react-icons/fa";
+
+const REG_FEE_CATEGORIES = ["GEN", "OBC", "SC", "ST", "EWS", "OTHER"];
+const CATEGORY_SORT_ORDER = {
+  ALL: 0,
+  GEN: 1,
+  OBC: 2,
+  SC: 3,
+  ST: 4,
+  EWS: 5,
+  OTHER: 6,
+};
+const REG_FEE_SCOPE_ALL_DEPARTMENTS = "__ALL_DEPARTMENTS__";
 
 const FeeSetting = () => {
   const navigate = useNavigate();
   const [activeGateway, setActiveGateway] = useState("stripe");
-  const [feeType, setFeeType] = useState("none");
-  const [feeValue, setFeeValue] = useState("");
-  const [isSaving, setIsSaving] = useState(false);
   const [gatewayStatuses, setGatewayStatuses] = useState({
     stripe: "not-configured",
     razorpay: "not-configured",
@@ -45,6 +47,30 @@ const FeeSetting = () => {
   const [regFeeSaving, setRegFeeSaving] = useState(false);
   const [regFeeError, setRegFeeError] = useState("");
   const [regFeeSuccess, setRegFeeSuccess] = useState("");
+
+  // Department / Course / Category registration fee rules (#608)
+  const [ruleDepartments, setRuleDepartments] = useState([]);
+  const [ruleCourses, setRuleCourses] = useState([]);
+  const [feeRules, setFeeRules] = useState([]);
+  const [rulesLoading, setRulesLoading] = useState(false);
+  const [selectedRuleDeptId, setSelectedRuleDeptId] = useState(
+    REG_FEE_SCOPE_ALL_DEPARTMENTS,
+  );
+  const [selectedRuleCourseId, setSelectedRuleCourseId] = useState("");
+  const [matrixInputs, setMatrixInputs] = useState({});
+  const [matrixErrors, setMatrixErrors] = useState({});
+  const [matrixErrorBanner, setMatrixErrorBanner] = useState("");
+  const [matrixSaving, setMatrixSaving] = useState(false);
+  const [editingRuleId, setEditingRuleId] = useState(null);
+  const [editingRuleAmount, setEditingRuleAmount] = useState("");
+  const [ruleActionBusyId, setRuleActionBusyId] = useState(null);
+  const [confirmDeleteRule, setConfirmDeleteRule] = useState(null);
+  const [previewDeptId, setPreviewDeptId] = useState("");
+  const [previewCourseId, setPreviewCourseId] = useState("");
+  const [previewCategory, setPreviewCategory] = useState("GEN");
+  const [ruleSearch, setRuleSearch] = useState("");
+  const [ruleFilterDeptId, setRuleFilterDeptId] = useState("");
+  const [onlySelectedScope, setOnlySelectedScope] = useState(false);
 
   const gateways = [
     { key: "stripe", label: "Stripe", icon: "💳" },
@@ -96,12 +122,313 @@ const FeeSetting = () => {
       }
     };
 
+    const fetchRulesAndAcademics = async () => {
+      if (mounted) setRulesLoading(true);
+      try {
+        const [deptRes, courseRes, rulesRes] = await Promise.all([
+          Promise.resolve(api.get("/departments")).catch(() => ({ data: {} })),
+          Promise.resolve(api.get("/courses")).catch(() => ({ data: {} })),
+          Promise.resolve(api.get("/college/registration-fee-rules")).catch(() => ({ data: {} })),
+        ]);
+        if (!mounted) return;
+        const depts = Array.isArray(deptRes?.data)
+          ? deptRes.data
+          : deptRes?.data?.data?.departments ||
+            deptRes?.data?.departments ||
+            [];
+        const crs = Array.isArray(courseRes?.data)
+          ? courseRes.data
+          : courseRes?.data?.data?.courses ||
+            courseRes?.data?.courses ||
+            [];
+        const rules = Array.isArray(rulesRes?.data)
+          ? rulesRes.data
+          : rulesRes?.data?.data?.rules ||
+            rulesRes?.data?.rules ||
+            [];
+        setRuleDepartments(depts);
+        setRuleCourses(crs);
+        setFeeRules(rules);
+      } finally {
+        if (mounted) setRulesLoading(false);
+      }
+    };
+
     fetchGateways();
     fetchRegistrationFeePolicy();
+    fetchRulesAndAcademics();
     return () => {
       mounted = false;
     };
   }, []);
+
+  const refreshFeeRules = useCallback(async () => {
+    setRulesLoading(true);
+    try {
+      const rulesRes = await api.get("/college/registration-fee-rules");
+      const rules = Array.isArray(rulesRes?.data)
+        ? rulesRes.data
+        : rulesRes?.data?.data?.rules ||
+          rulesRes?.data?.rules ||
+          [];
+      setFeeRules(Array.isArray(rules) ? rules : []);
+    } catch {
+      // Keep current list on transient fetch error
+    } finally {
+      setRulesLoading(false);
+    }
+  }, []);
+
+  const isGatewayBlocked =
+    !regGatewayReady &&
+    gatewayStatuses.stripe !== "active" &&
+    gatewayStatuses.razorpay !== "active";
+
+  const filteredRuleCourses = useMemo(() => {
+    if (
+      !selectedRuleDeptId ||
+      selectedRuleDeptId === REG_FEE_SCOPE_ALL_DEPARTMENTS
+    ) {
+      return [];
+    }
+    return ruleCourses.filter((c) => {
+      const deptVal = c.department_id?._id || c.department_id;
+      return String(deptVal) === String(selectedRuleDeptId);
+    });
+  }, [ruleCourses, selectedRuleDeptId]);
+
+  const formatFeeCurrency = useCallback(
+    (amt, currency = regFeeCurrency) => {
+      const sym = String(currency).toUpperCase() === "USD" ? "$" : "₹";
+      return `${sym}${Number(amt || 0).toLocaleString("en-IN")}`;
+    },
+    [regFeeCurrency],
+  );
+
+  // Populate matrix inputs whenever selection or loaded rules change
+  useEffect(() => {
+    const targetDeptId =
+      selectedRuleDeptId === REG_FEE_SCOPE_ALL_DEPARTMENTS
+        ? null
+        : selectedRuleDeptId;
+    const targetCourseId =
+      targetDeptId && selectedRuleCourseId ? selectedRuleCourseId : null;
+
+    const nextInputs = { ALL: "" };
+    REG_FEE_CATEGORIES.forEach((cat) => {
+      nextInputs[cat] = "";
+    });
+
+    feeRules.forEach((r) => {
+      const rDept = r.department_id?._id || r.department_id || null;
+      const rCourse = r.course_id?._id || r.course_id || null;
+      const deptMatch =
+        (!targetDeptId && !rDept) ||
+        (targetDeptId && rDept && String(rDept) === String(targetDeptId));
+      const courseMatch =
+        (!targetCourseId && !rCourse) ||
+        (targetCourseId && rCourse && String(rCourse) === String(targetCourseId));
+      if (deptMatch && courseMatch && r.enabled) {
+        const key = r.category || "ALL";
+        nextInputs[key] = String(r.amount);
+      }
+    });
+
+    setMatrixInputs(nextInputs);
+    setMatrixErrors({});
+    setMatrixErrorBanner("");
+  }, [selectedRuleDeptId, selectedRuleCourseId, feeRules]);
+
+  // Compute inherited placeholder per column according to 6-tier priority
+  const getInheritedPlaceholder = useCallback(
+    (colKey) => {
+      const targetDeptId =
+        selectedRuleDeptId === REG_FEE_SCOPE_ALL_DEPARTMENTS
+          ? null
+          : selectedRuleDeptId;
+      const targetCourseId =
+        targetDeptId && selectedRuleCourseId ? selectedRuleCourseId : null;
+      const cat = colKey === "ALL" ? null : colKey;
+
+      const findActiveRule = (dId, cId, k) =>
+        feeRules.find((r) => {
+          if (!r.enabled || r.isOrphaned) return false;
+          const rDept = r.department_id?._id || r.department_id || null;
+          const rCourse = r.course_id?._id || r.course_id || null;
+          const sameDept = dId ? rDept && String(rDept) === String(dId) : !rDept;
+          const sameCourse = cId ? rCourse && String(rCourse) === String(cId) : !rCourse;
+          const sameCat = k ? r.category === k : !r.category;
+          return sameDept && sameCourse && sameCat;
+        });
+
+      let parentRule = null;
+      if (targetCourseId) {
+        if (cat) {
+          parentRule =
+            findActiveRule(targetDeptId, targetCourseId, null) ||
+            findActiveRule(targetDeptId, null, cat) ||
+            findActiveRule(targetDeptId, null, null) ||
+            findActiveRule(null, null, cat);
+        } else {
+          parentRule = findActiveRule(targetDeptId, null, null);
+        }
+      } else if (targetDeptId) {
+        if (cat) {
+          parentRule =
+            findActiveRule(targetDeptId, null, null) ||
+            findActiveRule(null, null, cat);
+        }
+      }
+
+      if (parentRule) {
+        return `Inherited ${formatFeeCurrency(parentRule.amount)}`;
+      }
+      const defAmt = Number(regFeeAmount || 0);
+      return `Default ${formatFeeCurrency(defAmt)}`;
+    },
+    [
+      selectedRuleDeptId,
+      selectedRuleCourseId,
+      feeRules,
+      regFeeAmount,
+      formatFeeCurrency,
+    ],
+  );
+
+  const handleSaveRuleMatrix = async () => {
+    setMatrixErrorBanner("");
+    const targetDeptId =
+      selectedRuleDeptId === REG_FEE_SCOPE_ALL_DEPARTMENTS
+        ? null
+        : selectedRuleDeptId;
+    const targetCourseId =
+      targetDeptId && selectedRuleCourseId ? selectedRuleCourseId : null;
+
+    const columnsToSave = targetDeptId
+      ? ["ALL", ...REG_FEE_CATEGORIES]
+      : REG_FEE_CATEGORIES;
+
+    const payload = [];
+    const localErrors = {};
+
+    columnsToSave.forEach((colKey) => {
+      const rawVal = matrixInputs[colKey];
+      if (rawVal === undefined || rawVal === null || String(rawVal).trim() === "") {
+        return;
+      }
+      const numVal = Number(rawVal);
+      if (!Number.isFinite(numVal) || numVal < 0 || numVal > 1000000) {
+        localErrors[colKey] = "Enter an amount between 0 and 1,000,000";
+        return;
+      }
+      payload.push({
+        department_id: targetDeptId,
+        course_id: targetCourseId,
+        category: colKey === "ALL" ? null : colKey,
+        amount: Math.round(numVal * 100) / 100,
+        currency: regFeeCurrency,
+        enabled: true,
+        _colKey: colKey,
+      });
+    });
+
+    if (Object.keys(localErrors).length > 0) {
+      setMatrixErrors(localErrors);
+      setMatrixErrorBanner("Please fix the invalid amounts highlighted below.");
+      return;
+    }
+
+    if (payload.length === 0) {
+      setMatrixErrorBanner("Enter at least one fee amount to save rule overrides.");
+      return;
+    }
+
+    setMatrixSaving(true);
+    try {
+      await api.put("/college/registration-fee-rules/bulk", {
+        rules: payload.map((item) => ({
+          department_id: item.department_id,
+          course_id: item.course_id,
+          category: item.category,
+          amount: item.amount,
+          currency: item.currency,
+          enabled: item.enabled,
+        })),
+      });
+      await refreshFeeRules();
+      toast.success("Department / Course / Category fee rules saved");
+    } catch (err) {
+      const serverErrors = err.response?.data?.errors;
+      if (Array.isArray(serverErrors) && serverErrors.length > 0) {
+        const mapped = {};
+        serverErrors.forEach((e) => {
+          const item = payload[e.index];
+          if (item?._colKey) mapped[item._colKey] = e.message;
+        });
+        setMatrixErrors(mapped);
+      }
+      const msg =
+        err.response?.data?.message || "Failed to save fee rules";
+      setMatrixErrorBanner(msg);
+      toast.error(msg);
+    } finally {
+      setMatrixSaving(false);
+    }
+  };
+
+  const handleToggleRuleEnabled = async (rule) => {
+    setRuleActionBusyId(rule._id);
+    try {
+      await api.put(`/college/registration-fee-rules/${rule._id}`, {
+        enabled: !rule.enabled,
+      });
+      await refreshFeeRules();
+      toast.success(
+        rule.enabled ? "Registration fee rule disabled" : "Registration fee rule enabled",
+      );
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to update rule status");
+    } finally {
+      setRuleActionBusyId(null);
+    }
+  };
+
+  const handleSaveInlineRuleAmount = async (rule) => {
+    const parsed = Number(editingRuleAmount);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1000000) {
+      toast.error("Amount must be between 0 and 1,000,000");
+      return;
+    }
+    setRuleActionBusyId(rule._id);
+    try {
+      await api.put(`/college/registration-fee-rules/${rule._id}`, {
+        amount: Math.round(parsed * 100) / 100,
+      });
+      setEditingRuleId(null);
+      setEditingRuleAmount("");
+      await refreshFeeRules();
+      toast.success("Registration fee rule updated");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to update fee rule");
+    } finally {
+      setRuleActionBusyId(null);
+    }
+  };
+
+  const handleConfirmDeleteRule = async () => {
+    if (!confirmDeleteRule) return;
+    setRuleActionBusyId(confirmDeleteRule._id);
+    try {
+      await api.delete(`/college/registration-fee-rules/${confirmDeleteRule._id}`);
+      setConfirmDeleteRule(null);
+      await refreshFeeRules();
+      toast.success("Registration fee rule deleted");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to delete fee rule");
+    } finally {
+      setRuleActionBusyId(null);
+    }
+  };
 
   const GATEWAY_STATUS = gatewayStatuses;
 
@@ -117,8 +444,13 @@ const FeeSetting = () => {
     }
   };
 
-  const handleOpenStripeConfig = () => {
-    navigate("/system-settings/stripe-configuration");
+  const handleOpenGatewayConfig = (gatewayKey = activeGateway) => {
+    setActiveGateway(gatewayKey);
+    if (gatewayKey === "razorpay") {
+      navigate("/system-settings/razorpay-configuration");
+    } else {
+      navigate("/system-settings/stripe-configuration");
+    }
   };
 
   const handleSaveRegistrationFee = async () => {
@@ -159,13 +491,171 @@ const FeeSetting = () => {
     }
   };
 
-  const handleSave = async () => {
-    setIsSaving(true);
-    await handleSaveRegistrationFee();
-    setIsSaving(false);
-  };
+  const previewFilteredCourses = useMemo(() => {
+    if (!previewDeptId) return [];
+    return ruleCourses.filter((c) => {
+      const deptVal = c.department_id?._id || c.department_id;
+      return String(deptVal) === String(previewDeptId);
+    });
+  }, [ruleCourses, previewDeptId]);
 
-  const activeGatewayData = gateways.find((g) => g.key === activeGateway);
+  const previewResolved = useMemo(() => {
+    if (!regFeeEnabled) {
+      return {
+        amount: 0,
+        source: "DISABLED",
+        label: "Registration Fee Disabled",
+      };
+    }
+
+    const findRule = (dId, cId, cat) =>
+      feeRules.find((r) => {
+        if (!r.enabled || r.isOrphaned) return false;
+        const rDept = r.department_id?._id || r.department_id || null;
+        const rCourse = r.course_id?._id || r.course_id || null;
+        const sameDept = dId ? rDept && String(rDept) === String(dId) : !rDept;
+        const sameCourse = cId ? rCourse && String(rCourse) === String(cId) : !rCourse;
+        const sameCat = cat ? r.category === cat : !r.category;
+        return sameDept && sameCourse && sameCat;
+      });
+
+    if (previewDeptId && previewCourseId && previewCategory) {
+      const r = findRule(previewDeptId, previewCourseId, previewCategory);
+      if (r) return { amount: r.amount, source: "RULE", label: "Course + Category Rule" };
+    }
+    if (previewDeptId && previewCourseId) {
+      const r = findRule(previewDeptId, previewCourseId, null);
+      if (r) return { amount: r.amount, source: "RULE", label: "Course (All Categories) Rule" };
+    }
+    if (previewDeptId && previewCategory) {
+      const r = findRule(previewDeptId, null, previewCategory);
+      if (r) return { amount: r.amount, source: "RULE", label: "Department + Category Rule" };
+    }
+    if (previewDeptId) {
+      const r = findRule(previewDeptId, null, null);
+      if (r) return { amount: r.amount, source: "RULE", label: "Department (All Categories) Rule" };
+    }
+    if (previewCategory) {
+      const r = findRule(null, null, previewCategory);
+      if (r) return { amount: r.amount, source: "RULE", label: "College-wide Category Rule" };
+    }
+
+    return {
+      amount: Number(regFeeAmount || 0),
+      source: "DEFAULT",
+      label: "College Default Fee",
+    };
+  }, [feeRules, previewDeptId, previewCourseId, previewCategory, regFeeEnabled, regFeeAmount]);
+
+  const getActiveRuleForCell = useCallback(
+    (colKey) => {
+      const targetDeptId =
+        selectedRuleDeptId === REG_FEE_SCOPE_ALL_DEPARTMENTS
+          ? null
+          : selectedRuleDeptId;
+      const targetCourseId =
+        targetDeptId && selectedRuleCourseId ? selectedRuleCourseId : null;
+      const cat = colKey === "ALL" ? null : colKey;
+      return feeRules.find((r) => {
+        const rDept = r.department_id?._id || r.department_id || null;
+        const rCourse = r.course_id?._id || r.course_id || null;
+        const sameDept = targetDeptId
+          ? rDept && String(rDept) === String(targetDeptId)
+          : !rDept;
+        const sameCourse = targetCourseId
+          ? rCourse && String(rCourse) === String(targetCourseId)
+          : !rCourse;
+        const sameCat = cat ? r.category === cat : !r.category;
+        return sameDept && sameCourse && sameCat;
+      });
+    },
+    [feeRules, selectedRuleDeptId, selectedRuleCourseId],
+  );
+
+  const groupedFeeRules = useMemo(() => {
+    const q = ruleSearch.trim().toLowerCase();
+    const selDept =
+      selectedRuleDeptId === REG_FEE_SCOPE_ALL_DEPARTMENTS
+        ? null
+        : selectedRuleDeptId;
+    const selCourse = selDept && selectedRuleCourseId ? selectedRuleCourseId : null;
+
+    const filtered = feeRules.filter((r) => {
+      const rDeptId = r.department_id?._id || r.department_id || null;
+      const rCourseId = r.course_id?._id || r.course_id || null;
+
+      if (ruleFilterDeptId) {
+        if (ruleFilterDeptId === REG_FEE_SCOPE_ALL_DEPARTMENTS) {
+          if (rDeptId) return false;
+        } else if (!rDeptId || String(rDeptId) !== String(ruleFilterDeptId)) {
+          return false;
+        }
+      }
+
+      if (onlySelectedScope) {
+        const sameDept = selDept ? rDeptId && String(rDeptId) === String(selDept) : !rDeptId;
+        const sameCourse = selCourse
+          ? rCourseId && String(rCourseId) === String(selCourse)
+          : !rCourseId;
+        if (!sameDept || !sameCourse) return false;
+      }
+
+      if (q) {
+        const deptName = (r.department_id?.name || "All Departments").toLowerCase();
+        const courseName = (
+          r.course_id?.name || (r.department_id ? "All Courses" : "")
+        ).toLowerCase();
+        const catName = (r.category || "All Categories").toLowerCase();
+        if (!deptName.includes(q) && !courseName.includes(q) && !catName.includes(q)) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    const groupsMap = new Map();
+    filtered.forEach((r) => {
+      const rDeptId = r.department_id?._id || r.department_id || null;
+      const rCourseId = r.course_id?._id || r.course_id || null;
+      const groupKey = `${rDeptId ? String(rDeptId) : "ALL"}::${rCourseId ? String(rCourseId) : "ALL"}`;
+      if (!groupsMap.has(groupKey)) {
+        groupsMap.set(groupKey, {
+          groupKey,
+          deptId: rDeptId ? String(rDeptId) : null,
+          deptName: r.department_id?.name || "All Departments",
+          courseId: rCourseId ? String(rCourseId) : null,
+          courseName: r.course_id?.name || (rDeptId ? "All Courses" : "College-wide Categories"),
+          rules: [],
+        });
+      }
+      groupsMap.get(groupKey).rules.push(r);
+    });
+
+    const groups = Array.from(groupsMap.values());
+    groups.forEach((g) => {
+      g.rules.sort((a, b) => {
+        const ordA = CATEGORY_SORT_ORDER[a.category || "ALL"] ?? 99;
+        const ordB = CATEGORY_SORT_ORDER[b.category || "ALL"] ?? 99;
+        return ordA - ordB;
+      });
+    });
+
+    return groups;
+  }, [
+    feeRules,
+    ruleSearch,
+    ruleFilterDeptId,
+    onlySelectedScope,
+    selectedRuleDeptId,
+    selectedRuleCourseId,
+  ]);
+
+  const handleLoadGroupIntoMatrix = (group) => {
+    setSelectedRuleDeptId(
+      group.deptId ? String(group.deptId) : REG_FEE_SCOPE_ALL_DEPARTMENTS,
+    );
+    setSelectedRuleCourseId(group.courseId ? String(group.courseId) : "");
+  };
 
   return (
     <>
@@ -1786,49 +2276,110 @@ const FeeSetting = () => {
           className="fee-page-header"
           icon={FaCreditCard}
           title="Fee & Payment Settings"
-          subtitle="Configure payment gateways and processing fees"
-          actions={(
-            <div className="fee-header-actions">
-            <button
-              className="btn-save"
-              onClick={handleSave}
-              disabled={isSaving}
-            >
-              {isSaving ? (
-                <>
-                  <span className="spinner-icon" />
-                  <span>Saving...</span>
-                </>
-              ) : (
-                <>
-                  <FaSave className="btn-icon" />
-                  <span>Save Settings</span>
-                </>
-              )}
-            </button>
-            </div>
-          )}
+          subtitle="Configure payment gateways, registration fee policy, and department/course/category rules"
         />
 
-        {/* ================= INFO CARD ================= */}
-        <div className="info-card">
-          <div className="info-card-icon">
-            <FaInfoCircle />
+        {/* ================= PAYMENT GATEWAYS COMPACT STRIP ================= */}
+        <div
+          className="settings-card"
+          style={{
+            marginBottom: "1.25rem",
+            padding: "1rem 1.25rem",
+            background: "#ffffff",
+            borderRadius: "14px",
+            border: "1px solid #e2e8f0",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "1rem",
+              flexWrap: "wrap",
+              marginBottom: "0.75rem",
+            }}
+          >
+            <div>
+              <h5 style={{ margin: 0, fontWeight: 700, color: "#0f172a", fontSize: "1rem" }}>
+                Payment Gateways
+              </h5>
+              <p style={{ margin: "0.15rem 0 0", fontSize: "0.82rem", color: "#64748b" }}>
+                Only Stripe and Razorpay are supported. Select a gateway to check status or open credentials.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-save"
+              onClick={() => handleOpenGatewayConfig(activeGateway)}
+            >
+              <FaCog className="btn-icon" />
+              <span>
+                Configure {activeGateway === "razorpay" ? "Razorpay" : "Stripe"}
+              </span>
+            </button>
           </div>
-          <div className="info-card-content">
-            <h6>Payment Gateway Configuration</h6>
-            <ul>
-              <li>Select a payment gateway from the options below</li>
-              <li>Configure API credentials for the selected gateway</li>
-              {/* <li>Set processing fees (percentage or fixed amount)</li> */}
-              <li>
-                Only Stripe and Razorpay are supported. Configure credentials below before enabling online student payments.
-              </li>
-            </ul>
+
+          <div className="gateway-tabs" style={{ marginBottom: "0.75rem" }}>
+            {gateways.map((g) => (
+              <button
+                key={g.key}
+                type="button"
+                onClick={() => handleGatewaySelect(g.key)}
+                className={`gateway-tab ${
+                  activeGateway === g.key ? "active" : ""
+                } ${GATEWAY_STATUS[g.key] === "coming-soon" ? "coming-soon" : ""}`}
+              >
+                <span className="gateway-tab-icon">{g.icon}</span>
+                <span>{g.label}</span>
+                <span className={`gateway-tab-status ${GATEWAY_STATUS[g.key]}`}>
+                  {gatewaysLoading
+                    ? "Checking..."
+                    : GATEWAY_STATUS[g.key] === "active"
+                      ? "✓ Active"
+                      : GATEWAY_STATUS[g.key] === "not-configured"
+                        ? "Not Configured"
+                        : "⏳ Soon"}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div
+            className={`status-banner ${GATEWAY_STATUS[activeGateway]}`}
+            style={{ marginBottom: 0, padding: "0.7rem 1rem" }}
+          >
+            <span className="status-banner-icon">
+              {GATEWAY_STATUS[activeGateway] === "active" ? (
+                <FaCheckCircle />
+              ) : (
+                <FaTools />
+              )}
+            </span>
+            <div className="status-banner-content">
+              <h6 style={{ marginBottom: "0.1rem", fontSize: "0.9rem" }}>
+                {gatewaysLoading
+                  ? "Checking Gateway Status..."
+                  : GATEWAY_STATUS[activeGateway] === "active"
+                    ? "Gateway Active & Ready"
+                    : GATEWAY_STATUS[activeGateway] === "not-configured"
+                      ? "Gateway Not Configured"
+                      : "Coming Soon"}
+              </h6>
+              <p style={{ margin: 0, fontSize: "0.8rem" }}>
+                {gatewaysLoading
+                  ? `Loading ${activeGateway === "razorpay" ? "Razorpay" : "Stripe"} configuration...`
+                  : GATEWAY_STATUS[activeGateway] === "active"
+                    ? `${activeGateway === "razorpay" ? "Razorpay" : "Stripe"} is configured and ready to accept payments`
+                    : GATEWAY_STATUS[activeGateway] === "not-configured"
+                      ? `${activeGateway === "razorpay" ? "Razorpay" : "Stripe"} credentials are not configured yet. Click Configure above to enable online payments.`
+                      : "Coming soon."}
+              </p>
+            </div>
           </div>
         </div>
 
-        {/* ================= REGISTRATION FEE POLICY (PHASE 1 FLAT FEE) ================= */}
+        {/* ================= DEFAULT REGISTRATION FEE POLICY ================= */}
         <div
           className="settings-card"
           style={{
@@ -1850,11 +2401,29 @@ const FeeSetting = () => {
             }}
           >
             <div>
-              <h5 style={{ margin: 0, fontWeight: 700, color: "#0f172a" }}>
-                Student Registration Fee Policy (Phase 1 Flat Fee)
-              </h5>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+                <h5 style={{ margin: 0, fontWeight: 700, color: "#0f172a" }}>
+                  Default Registration Fee Policy
+                </h5>
+                <span
+                  style={{
+                    fontSize: "0.75rem",
+                    fontWeight: 700,
+                    padding: "0.2rem 0.6rem",
+                    borderRadius: "999px",
+                    background:
+                      regFeeEnabled && !isGatewayBlocked ? "#dcfce7" : "#fef3c7",
+                    color:
+                      regFeeEnabled && !isGatewayBlocked ? "#166534" : "#92400e",
+                  }}
+                >
+                  {regFeeEnabled && !isGatewayBlocked
+                    ? "Active on Registration Form"
+                    : "Inactive (Disabled)"}
+                </span>
+              </div>
               <p style={{ margin: "0.3rem 0 0", fontSize: "0.875rem", color: "#64748b" }}>
-                Configure a flat online fee collected via Stripe or Razorpay during public self-registration. Existing registrations retain their historical fee snapshot.
+                Set the college-wide default online fee collected via Stripe or Razorpay. Department, course, or category overrides can be configured below.
               </p>
             </div>
             <button
@@ -1957,7 +2526,7 @@ const FeeSetting = () => {
 
             <div>
               <label htmlFor="reg-fee-amount" className="form-label">
-                Flat Registration Fee Amount
+                Default Fee Amount
               </label>
               <input
                 id="reg-fee-amount"
@@ -2008,349 +2577,718 @@ const FeeSetting = () => {
           </div>
         </div>
 
-        {/* ================= GATEWAY TABS ================= */}
-        <div className="gateway-tabs">
-          {gateways.map((g) => (
-            <button
-              key={g.key}
-              onClick={() => handleGatewaySelect(g.key)}
-              className={`gateway-tab ${
-                activeGateway === g.key ? "active" : ""
-              } ${GATEWAY_STATUS[g.key] === "coming-soon" ? "coming-soon" : ""}`}
-            >
-              <span className="gateway-tab-icon">{g.icon}</span>
-              <span>{g.label}</span>
-              <span className={`gateway-tab-status ${GATEWAY_STATUS[g.key]}`}>
-                {gatewaysLoading
-                  ? "Checking..."
-                  : GATEWAY_STATUS[g.key] === "active"
-                    ? "✓ Active"
-                    : GATEWAY_STATUS[g.key] === "not-configured"
-                      ? "Not Configured"
-                      : "⏳ Soon"}
-              </span>
-            </button>
-          ))}
-        </div>
-
-        {/* ================= MAIN CONTENT ================= */}
-        <div className="settings-grid">
-          {/* LEFT - Configuration Form */}
-          <div className="settings-card">
-            <div className="card-header-custom">
-              <FaCog className="card-icon"/>
-              <h5>{activeGatewayData?.label} Configuration</h5>
-            </div>
-            <div className="card-body-custom">
-              {/* Status Banner */}
-              <div className={`status-banner ${GATEWAY_STATUS[activeGateway]}`}>
-                <span className="status-banner-icon">
-                  {GATEWAY_STATUS[activeGateway] === "active" ? (
-                    <FaCheckCircle />
-                  ) : (
-                    <FaTools />
-                  )}
+        {/* ================= DEPARTMENT / COURSE / CATEGORY WISE FEES (#608) ================= */}
+        <div
+          className="settings-card"
+          data-testid="registration-fee-rules-section"
+          style={{
+            marginBottom: "1.5rem",
+            padding: "1.5rem",
+            background: "#ffffff",
+            borderRadius: "14px",
+            border: "1px solid #e2e8f0",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+              gap: "1rem",
+              flexWrap: "wrap",
+              marginBottom: "1rem",
+            }}
+          >
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+                <h5 style={{ margin: 0, fontWeight: 700, color: "#0f172a" }}>
+                  Department / Course / Category wise fees
+                </h5>
+                <span
+                  style={{
+                    fontSize: "0.75rem",
+                    fontWeight: 700,
+                    padding: "0.18rem 0.6rem",
+                    borderRadius: "999px",
+                    background: "#f1f5f9",
+                    color: "#334155",
+                    border: "1px solid #cbd5e1",
+                  }}
+                >
+                  Currency: {regFeeCurrency}
                 </span>
-                <div className="status-banner-content">
-                  <h6>
-                    {gatewaysLoading
-                      ? "Checking Gateway Status..."
-                      : GATEWAY_STATUS[activeGateway] === "active"
-                        ? "Gateway Active & Ready"
-                        : GATEWAY_STATUS[activeGateway] === "not-configured"
-                          ? "Gateway Not Configured"
-                          : "Coming Soon"}
-                  </h6>
-                  <p>
-                    {gatewaysLoading
-                      ? `Loading ${activeGatewayData?.label} configuration...`
-                      : GATEWAY_STATUS[activeGateway] === "active"
-                        ? `${activeGatewayData?.label} is configured and ready to accept payments`
-                        : GATEWAY_STATUS[activeGateway] === "not-configured"
-                          ? `${activeGatewayData?.label} credentials are not configured yet. Open configuration below to enable online payments.`
-                          : `We're working on integrating ${activeGatewayData?.label}. Stay tuned!`}
-                  </p>
-                </div>
               </div>
+              <p style={{ margin: "0.3rem 0 0", fontSize: "0.875rem", color: "#64748b" }}>
+                Override the college default for a specific department, course, or student category. Leave a cell empty to inherit from the parent level; set 0 for no fee.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-save"
+              onClick={handleSaveRuleMatrix}
+              disabled={matrixSaving || isGatewayBlocked}
+            >
+              <FaSave className="btn-icon" />
+              <span>{matrixSaving ? "Saving Rules..." : "Save Matrix Rules"}</span>
+            </button>
+          </div>
 
-              {GATEWAY_STATUS[activeGateway] === "coming-soon" ? (
-                <div className="coming-soon-card">
-                  <div className="coming-soon-icon">
-                    <FaTools />
-                  </div>
-                  <h3 className="coming-soon-title">
-                    {activeGatewayData?.label} Coming Soon!
-                  </h3>
-                  <p className="coming-soon-text">
-                    We're working on integrating {activeGatewayData?.label}.
-                    You'll be notified when it's available.
-                  </p>
-                  <button className="btn-disabled">
-                    <FaBan />
-                    Not Available Yet
-                  </button>
-                </div>
-              ) : activeGateway === "stripe" ? (
-                /* Stripe - Simple Card with Button Only */
-                <div className="stripe-preview-card">
-                  <div style={{ textAlign: "center", padding: "2rem 1rem" }}>
-                    <div
-                      style={{
-                        width: "80px",
-                        height: "80px",
-                        margin: "0 auto 1.5rem",
-                        borderRadius: "50%",
-                        background: "linear-gradient(135deg, #635bff, #7c73ff)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontSize: "2rem",
-                        color: "#ffffff",
-                      }}
-                    >
-                      <FaCreditCard />
-                    </div>
-                    <h3
-                      style={{
-                        fontSize: "1.5rem",
-                        fontWeight: "700",
-                        color: "var(--fs-text-primary)",
-                        marginBottom: "0.5rem",
-                      }}
-                    >
-                      Stripe Payment Gateway
-                    </h3>
-                    <p
-                      style={{
-                        fontSize: "0.9375rem",
-                        color: "var(--fs-text-muted)",
-                        marginBottom: "1.5rem",
-                      }}
-                    >
-                      Configure Stripe API credentials, webhook settings, and
-                      test connection
-                    </p>
-                    <button
-                      className="btn-action btn-primary"
-                      onClick={handleOpenStripeConfig}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "0.5rem",
-                        padding: "0.875rem 2rem",
-                        fontSize: "1rem",
-                        fontWeight: "600",
-                        color: "#ffffff",
-                      }}
-                    >
-                      <FaCog />
-                      <span>Open Stripe Configuration</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {/* Gateway Credentials for other active gateways */}
-                  <h6
-                    className="fw-bold mb-3"
-                    style={{
-                      color: "var(--fs-text-primary)",
-                      fontSize: "1rem",
-                    }}
-                  >
-                    API Credentials
-                  </h6>
+          {isGatewayBlocked && (
+            <div
+              style={{
+                padding: "0.75rem 1rem",
+                borderRadius: "8px",
+                background: "#fffbeb",
+                border: "1px solid #fde68a",
+                color: "#92400e",
+                fontSize: "0.85rem",
+                marginBottom: "1rem",
+              }}
+            >
+              <FaInfoCircle style={{ marginRight: "0.4rem" }} />
+              Configure and activate at least one payment gateway (Stripe or Razorpay) above before configuring registration fee rules.
+            </div>
+          )}
 
-                  <div className="form-group">
-                    <label className="form-label">
-                      <FaLock className="text-muted" />
-                      Publishable Key <span className="required-mark">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="pk_test_..."
-                    />
-                  </div>
+          {!isGatewayBlocked && !regFeeEnabled && (
+            <div
+              style={{
+                padding: "0.75rem 1rem",
+                borderRadius: "8px",
+                background: "#fffbeb",
+                border: "1px solid #fde68a",
+                color: "#92400e",
+                fontSize: "0.85rem",
+                marginBottom: "1rem",
+              }}
+            >
+              <FaInfoCircle style={{ marginRight: "0.4rem" }} />
+              Online Registration Fee is currently disabled above. Rules saved here will not apply on the student registration form until you check{" "}
+              <strong>Enable Online Registration Fee</strong> and click{" "}
+              <strong>Save Registration Fee</strong>.
+            </div>
+          )}
 
-                  <div className="form-group">
-                    <label className="form-label">
-                      <FaLock className="text-muted" />
-                      Secret Key <span className="required-mark">*</span>
-                    </label>
-                    <input
-                      type="password"
-                      className="form-input"
-                      placeholder="sk_test_..."
-                    />
-                  </div>
+          {matrixErrorBanner && (
+            <div
+              role="alert"
+              style={{
+                padding: "0.7rem 0.95rem",
+                borderRadius: "8px",
+                background: "#fef2f2",
+                border: "1px solid #fecaca",
+                color: "#991b1b",
+                fontSize: "0.85rem",
+                marginBottom: "1rem",
+              }}
+            >
+              {matrixErrorBanner}
+            </div>
+          )}
 
-                  <div className="form-group">
-                    <label className="form-label">
-                      <FaLock className="text-muted" />
-                      Webhook Secret
-                    </label>
-                    <input
-                      type="password"
-                      className="form-input"
-                      placeholder="whsec_..."
-                    />
-                  </div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+              gap: "1rem",
+              marginBottom: "1rem",
+            }}
+          >
+            <div>
+              <label htmlFor="rule-dept-select" className="form-label">
+                Department Scope
+              </label>
+              <select
+                id="rule-dept-select"
+                className="form-input"
+                value={selectedRuleDeptId}
+                disabled={isGatewayBlocked}
+                onChange={(e) => {
+                  setSelectedRuleDeptId(e.target.value);
+                  setSelectedRuleCourseId("");
+                }}
+              >
+                <option value={REG_FEE_SCOPE_ALL_DEPARTMENTS}>
+                  College-wide (Category rules)
+                </option>
+                {ruleDepartments.map((dept) => (
+                  <option key={dept._id} value={dept._id}>
+                    {dept.name} {dept.code ? `(${dept.code})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-                  <hr
-                    style={{
-                      margin: "1.5rem 0",
-                      border: "none",
-                      borderTop: "1px solid #e2e8f0",
-                    }}
-                  />
-
-                  {/* Processing Fees */}
-                  <h6
-                    className="fw-bold mb-3"
-                    style={{
-                      color: "var(--fs-text-primary)",
-                      fontSize: "1rem",
-                    }}
-                  >
-                    Processing Fees
-                  </h6>
-
-                  <div className="fee-type-selector">
-                    <label className="fee-type-option selected">
-                      <input
-                        type="radio"
-                        name="feeType"
-                        className="fee-type-radio"
-                        checked={feeType === "none"}
-                        onChange={() => setFeeType("none")}
-                      />
-                      <span className="fee-type-icon">🚫</span>
-                      <span className="fee-type-label">None</span>
-                    </label>
-
-                    <label className="fee-type-option">
-                      <input
-                        type="radio"
-                        name="feeType"
-                        className="fee-type-radio"
-                        checked={feeType === "percentage"}
-                        onChange={() => setFeeType("percentage")}
-                      />
-                      <span className="fee-type-icon">
-                        <FaPercentage
-                          style={{
-                            fontSize: "1.5rem",
-                            color: "var(--fs-warning)",
-                          }}
-                        />
-                      </span>
-                      <span className="fee-type-label">Percentage (%)</span>
-                    </label>
-
-                    <label className="fee-type-option">
-                      <input
-                        type="radio"
-                        name="feeType"
-                        className="fee-type-radio"
-                        checked={feeType === "fixed"}
-                        onChange={() => setFeeType("fixed")}
-                      />
-                      <span className="fee-type-icon">
-                        <FaDollarSign
-                          style={{
-                            fontSize: "1.5rem",
-                            color: "var(--fs-success)",
-                          }}
-                        />
-                      </span>
-                      <span className="fee-type-label">Fixed Amount</span>
-                    </label>
-                  </div>
-
-                  {feeType !== "none" && (
-                    <div className="form-group">
-                      <label className="form-label">
-                        {feeType === "percentage" ? (
-                          <>
-                            <FaPercentage className="text-warning" />
-                            Fee Percentage
-                          </>
-                        ) : (
-                          <>
-                            <FaDollarSign className="text-success" />
-                            Fixed Fee Amount
-                          </>
-                        )}
-                      </label>
-                      <div className="input-group">
-                        <input
-                          type="number"
-                          className="form-input"
-                          placeholder={
-                            feeType === "percentage" ? "e.g. 2.5" : "e.g. 50"
-                          }
-                          value={feeValue}
-                          onChange={(e) => setFeeValue(e.target.value)}
-                        />
-                        <span className="input-suffix">
-                          {feeType === "percentage" ? "%" : "₹"}
-                        </span>
-                      </div>
-                      <small
-                        style={{
-                          color: "var(--fs-text-muted)",
-                          fontSize: "0.75rem",
-                          marginTop: "0.25rem",
-                          display: "block",
-                        }}
-                      >
-                        {feeType === "percentage"
-                          ? "Percentage of transaction amount (e.g., 2.5%)"
-                          : "Fixed amount per transaction (e.g., ₹50)"}
-                      </small>
-                    </div>
-                  )}
-                </>
-              )}
+            <div>
+              <label htmlFor="rule-course-select" className="form-label">
+                Course Scope
+              </label>
+              <select
+                id="rule-course-select"
+                className="form-input"
+                value={selectedRuleCourseId}
+                disabled={
+                  isGatewayBlocked ||
+                  selectedRuleDeptId === REG_FEE_SCOPE_ALL_DEPARTMENTS
+                }
+                onChange={(e) => setSelectedRuleCourseId(e.target.value)}
+              >
+                <option value="">
+                  {selectedRuleDeptId === REG_FEE_SCOPE_ALL_DEPARTMENTS
+                    ? "Select a department for course rules"
+                    : "All courses in this department"}
+                </option>
+                {filteredRuleCourses.map((crs) => (
+                  <option key={crs._id} value={crs._id}>
+                    {crs.name} {crs.code ? `(${crs.code})` : ""}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
-          {/* RIGHT - Gateway Selector Sidebar */}
-          <div className="sidebar-card">
-            <div className="sidebar-header">
-              <h6>
-                <FaWallet className="me-2" />
-                Quick Select
-              </h6>
-            </div>
-            <div className="sidebar-body">
-              {gateways.map((g) => (
+          {/* Category Matrix Inputs */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
+              gap: "0.75rem",
+              marginBottom: "1.1rem",
+            }}
+          >
+            {(selectedRuleDeptId !== REG_FEE_SCOPE_ALL_DEPARTMENTS
+              ? ["ALL", ...REG_FEE_CATEGORIES]
+              : REG_FEE_CATEGORIES
+            ).map((colKey) => {
+              const activeCellRule = getActiveRuleForCell(colKey);
+              const isAllCol = colKey === "ALL";
+              const isSavedActive = Boolean(activeCellRule && activeCellRule.enabled);
+              return (
                 <div
-                  key={g.key}
-                  onClick={() => handleGatewaySelect(g.key)}
-                  className={`gateway-list-item ${
-                    activeGateway === g.key ? "active" : ""
-                  }`}
+                  key={colKey}
+                  style={{
+                    padding: "0.55rem 0.65rem",
+                    borderRadius: "10px",
+                    background: isAllCol
+                      ? "#f0f9ff"
+                      : isSavedActive
+                        ? "#f0fdf4"
+                        : "#ffffff",
+                    border: `1px solid ${
+                      isAllCol
+                        ? "#7dd3fc"
+                        : isSavedActive
+                          ? "#86efac"
+                          : "#e2e8f0"
+                    }`,
+                  }}
                 >
-                  <div className="gateway-list-content">
-                    <span className="gateway-list-icon">{g.icon}</span>
-                    <span className="gateway-list-label">{g.label}</span>
-                  </div>
-                  <span
-                    className={`gateway-list-status ${GATEWAY_STATUS[g.key]}`}
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "0.35rem",
+                      marginBottom: "0.25rem",
+                    }}
                   >
-                    {gatewaysLoading
-                      ? "..."
-                      : GATEWAY_STATUS[g.key] === "active"
-                        ? "Active"
-                        : GATEWAY_STATUS[g.key] === "not-configured"
-                          ? "Setup Needed"
-                          : "Soon"}
-                  </span>
+                    <label
+                      htmlFor={`rule-cell-${colKey}`}
+                      className="form-label"
+                      style={{
+                        fontSize: "0.78rem",
+                        marginBottom: 0,
+                        fontWeight: isAllCol ? 700 : 600,
+                        color: isAllCol ? "#0369a1" : "#334155",
+                      }}
+                    >
+                      {isAllCol ? "All categories" : colKey}
+                    </label>
+                    {activeCellRule && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteRule(activeCellRule)}
+                        title="Delete override and revert to inherited fee"
+                        style={{
+                          border: "none",
+                          background: "transparent",
+                          color: "#b91c1c",
+                          fontSize: "0.72rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          padding: 0,
+                        }}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    id={`rule-cell-${colKey}`}
+                    type="number"
+                    min="0"
+                    max="1000000"
+                    step="1"
+                    className="form-input"
+                    disabled={isGatewayBlocked}
+                    placeholder={getInheritedPlaceholder(colKey)}
+                    value={matrixInputs[colKey] ?? ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setMatrixInputs((prev) => ({ ...prev, [colKey]: val }));
+                      setMatrixErrors((prev) => {
+                        if (!prev[colKey]) return prev;
+                        const next = { ...prev };
+                        delete next[colKey];
+                        return next;
+                      });
+                    }}
+                  />
+                  {isAllCol && (
+                    <div style={{ fontSize: "0.7rem", color: "#0369a1", marginTop: "0.2rem" }}>
+                      Base for this scope
+                    </div>
+                  )}
+                  {matrixErrors[colKey] && (
+                    <div style={{ color: "#b91c1c", fontSize: "0.74rem", marginTop: "0.2rem" }}>
+                      {matrixErrors[colKey]}
+                    </div>
+                  )}
                 </div>
-              ))}
+              );
+            })}
+          </div>
+
+          {confirmDeleteRule && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Confirm Delete Fee Rule"
+              style={{
+                marginBottom: "1.1rem",
+                padding: "0.9rem 1rem",
+                borderRadius: "10px",
+                background: "#fef2f2",
+                border: "1px solid #fecaca",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "1rem",
+                flexWrap: "wrap",
+              }}
+            >
+              <span style={{ color: "#991b1b", fontSize: "0.875rem", fontWeight: 600 }}>
+                Delete rule for {confirmDeleteRule.department_id?.name || "All Departments"} /{" "}
+                {confirmDeleteRule.course_id?.name || "All Courses"} /{" "}
+                {confirmDeleteRule.category || "All Categories"} (
+                {formatFeeCurrency(confirmDeleteRule.amount, confirmDeleteRule.currency)})?
+              </span>
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <button
+                  type="button"
+                  disabled={ruleActionBusyId === confirmDeleteRule._id}
+                  onClick={handleConfirmDeleteRule}
+                  style={{
+                    padding: "0.35rem 0.85rem",
+                    borderRadius: "6px",
+                    border: "none",
+                    background: "#b91c1c",
+                    color: "#fff",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  Confirm Delete
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteRule(null)}
+                  style={{
+                    padding: "0.35rem 0.85rem",
+                    borderRadius: "6px",
+                    border: "1px solid #cbd5e1",
+                    background: "#fff",
+                    color: "#334155",
+                    cursor: "pointer",
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
+          )}
+
+          {/* Live Fee Preview Simulator (immediately below Matrix) */}
+          <div
+            style={{
+              marginBottom: "1.35rem",
+              padding: "0.9rem 1rem",
+              borderRadius: "10px",
+              background: "#f8fafc",
+              border: "1px solid #e2e8f0",
+            }}
+          >
+            <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "#0f172a", marginBottom: "0.55rem" }}>
+              Live Student Fee Preview (Test Effective Rule Priority)
+            </div>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+                gap: "0.65rem",
+                alignItems: "center",
+              }}
+            >
+              <select
+                aria-label="Preview Department"
+                className="form-input"
+                value={previewDeptId}
+                onChange={(e) => {
+                  setPreviewDeptId(e.target.value);
+                  setPreviewCourseId("");
+                }}
+              >
+                <option value="">Any Department</option>
+                {ruleDepartments.map((d) => (
+                  <option key={d._id} value={d._id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Preview Course"
+                className="form-input"
+                value={previewCourseId}
+                disabled={!previewDeptId}
+                onChange={(e) => setPreviewCourseId(e.target.value)}
+              >
+                <option value="">
+                  {previewDeptId ? "Any Course" : "Select Dept for Course"}
+                </option>
+                {previewFilteredCourses.map((c) => (
+                  <option key={c._id} value={c._id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Preview Category"
+                className="form-input"
+                value={previewCategory}
+                onChange={(e) => setPreviewCategory(e.target.value)}
+              >
+                {REG_FEE_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+              <div
+                style={{
+                  padding: "0.5rem 0.75rem",
+                  borderRadius: "8px",
+                  background: previewResolved.amount > 0 ? "#eff6ff" : "#ecfdf5",
+                  border: `1px solid ${previewResolved.amount > 0 ? "#bfdbfe" : "#a7f3d0"}`,
+                  color: previewResolved.amount > 0 ? "#1e40af" : "#065f46",
+                  fontSize: "0.82rem",
+                }}
+              >
+                <strong>
+                  {previewResolved.source === "DISABLED"
+                    ? "Disabled"
+                    : previewResolved.amount === 0
+                      ? "No Fee (₹0)"
+                      : formatFeeCurrency(previewResolved.amount, regFeeCurrency)}
+                </strong>
+                <div style={{ fontSize: "0.73rem", opacity: 0.9 }}>
+                  {previewResolved.label}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Configured Rules Summary (Grouped + Filterable) */}
+          <div>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "0.75rem",
+                flexWrap: "wrap",
+                marginBottom: "0.75rem",
+              }}
+            >
+              <h6 style={{ fontWeight: 700, color: "#0f172a", margin: 0 }}>
+                Configured Fee Rules ({feeRules.length})
+              </h6>
+              {feeRules.length > 0 && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.6rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <input
+                    type="text"
+                    className="form-input"
+                    aria-label="Filter configured fee rules"
+                    placeholder="Search dept, course, category..."
+                    value={ruleSearch}
+                    onChange={(e) => setRuleSearch(e.target.value)}
+                    style={{ width: "210px", padding: "0.35rem 0.65rem", fontSize: "0.82rem" }}
+                  />
+                  <select
+                    aria-label="Filter by Department"
+                    className="form-input"
+                    value={ruleFilterDeptId}
+                    onChange={(e) => setRuleFilterDeptId(e.target.value)}
+                    style={{ width: "185px", padding: "0.35rem 0.6rem", fontSize: "0.82rem" }}
+                  >
+                    <option value="">All Departments</option>
+                    <option value={REG_FEE_SCOPE_ALL_DEPARTMENTS}>College-wide</option>
+                    {ruleDepartments.map((d) => (
+                      <option key={d._id} value={d._id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.35rem",
+                      fontSize: "0.8rem",
+                      color: "#334155",
+                      cursor: "pointer",
+                      fontWeight: 600,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={onlySelectedScope}
+                      onChange={(e) => setOnlySelectedScope(e.target.checked)}
+                    />
+                    <span>Current scope only</span>
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {rulesLoading ? (
+              <p style={{ fontSize: "0.85rem", color: "#64748b" }}>Loading rules...</p>
+            ) : feeRules.length === 0 ? (
+              <p style={{ fontSize: "0.85rem", color: "#64748b", margin: 0 }}>
+                No department, course, or category overrides configured yet. All applicants use the college default.
+              </p>
+            ) : groupedFeeRules.length === 0 ? (
+              <p style={{ fontSize: "0.85rem", color: "#64748b", margin: 0 }}>
+                No configured rules match the active filter.
+              </p>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+                {groupedFeeRules.map((group) => (
+                  <div
+                    key={group.groupKey}
+                    style={{
+                      border: "1px solid #e2e8f0",
+                      borderRadius: "10px",
+                      overflow: "hidden",
+                      background: "#ffffff",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "0.75rem",
+                        flexWrap: "wrap",
+                        padding: "0.55rem 0.85rem",
+                        background: "#f8fafc",
+                        borderBottom: "1px solid #e2e8f0",
+                      }}
+                    >
+                      <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "#0f172a" }}>
+                        {group.deptName} → {group.courseName}{" "}
+                        <span style={{ color: "#64748b", fontWeight: 500 }}>
+                          ({group.rules.length})
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleLoadGroupIntoMatrix(group)}
+                        style={{
+                          padding: "0.25rem 0.65rem",
+                          fontSize: "0.76rem",
+                          fontWeight: 600,
+                          borderRadius: "6px",
+                          border: "1px solid #cbd5e1",
+                          background: "#ffffff",
+                          color: "#0369a1",
+                          cursor: "pointer",
+                        }}
+                      >
+                        Edit in Matrix
+                      </button>
+                    </div>
+                    <div style={{ overflowX: "auto" }}>
+                      <table
+                        className="table"
+                        style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.84rem", marginBottom: 0 }}
+                      >
+                        <thead>
+                          <tr style={{ borderBottom: "1px solid #e2e8f0", textAlign: "left", background: "#ffffff" }}>
+                            <th style={{ padding: "0.45rem 0.75rem" }}>Category</th>
+                            <th style={{ padding: "0.45rem 0.75rem" }}>Amount</th>
+                            <th style={{ padding: "0.45rem 0.75rem" }}>Status</th>
+                            <th style={{ padding: "0.45rem 0.75rem" }}>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {group.rules.map((rule) => {
+                            const catLabel = rule.category || "All Categories";
+                            const isEditing = editingRuleId === rule._id;
+                            const busy = ruleActionBusyId === rule._id;
+                            return (
+                              <tr key={rule._id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                                <td style={{ padding: "0.5rem 0.75rem", fontWeight: rule.category ? 500 : 700 }}>
+                                  {catLabel}
+                                </td>
+                                <td style={{ padding: "0.5rem 0.75rem" }}>
+                                  {isEditing ? (
+                                    <div style={{ display: "flex", gap: "0.35rem", alignItems: "center" }}>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        max="1000000"
+                                        className="form-input"
+                                        aria-label={`Edit amount for ${catLabel}`}
+                                        style={{ width: "110px", padding: "0.25rem 0.45rem" }}
+                                        value={editingRuleAmount}
+                                        onChange={(e) => setEditingRuleAmount(e.target.value)}
+                                      />
+                                      <button
+                                        type="button"
+                                        className="btn-save"
+                                        style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem" }}
+                                        disabled={busy}
+                                        onClick={() => handleSaveInlineRuleAmount(rule)}
+                                      >
+                                        Save
+                                      </button>
+                                      <button
+                                        type="button"
+                                        style={{
+                                          padding: "0.25rem 0.5rem",
+                                          fontSize: "0.78rem",
+                                          border: "1px solid #cbd5e1",
+                                          borderRadius: "6px",
+                                          background: "#fff",
+                                          cursor: "pointer",
+                                        }}
+                                        onClick={() => {
+                                          setEditingRuleId(null);
+                                          setEditingRuleAmount("");
+                                        }}
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <strong>
+                                      {formatFeeCurrency(rule.amount, rule.currency)} ({rule.currency})
+                                    </strong>
+                                  )}
+                                </td>
+                                <td style={{ padding: "0.5rem 0.75rem" }}>
+                                  {rule.isOrphaned ? (
+                                    <span style={{ color: "#b45309", fontWeight: 600 }} title={rule.orphanReason || ""}>
+                                      Orphaned / Inactive
+                                    </span>
+                                  ) : rule.enabled ? (
+                                    <span style={{ color: "#047857", fontWeight: 600 }}>Enabled</span>
+                                  ) : (
+                                    <span style={{ color: "#64748b", fontWeight: 600 }}>Disabled</span>
+                                  )}
+                                </td>
+                                <td style={{ padding: "0.5rem 0.75rem" }}>
+                                  <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
+                                    <button
+                                      type="button"
+                                      disabled={busy || isGatewayBlocked}
+                                      onClick={() => {
+                                        setEditingRuleId(rule._id);
+                                        setEditingRuleAmount(String(rule.amount));
+                                      }}
+                                      style={{
+                                        padding: "0.25rem 0.55rem",
+                                        border: "1px solid #cbd5e1",
+                                        borderRadius: "6px",
+                                        background: "#fff",
+                                        cursor: "pointer",
+                                        fontSize: "0.78rem",
+                                      }}
+                                    >
+                                      <FaEdit style={{ marginRight: "0.25rem" }} />
+                                      Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy || isGatewayBlocked}
+                                      onClick={() => handleToggleRuleEnabled(rule)}
+                                      style={{
+                                        padding: "0.25rem 0.55rem",
+                                        border: "1px solid #cbd5e1",
+                                        borderRadius: "6px",
+                                        background: "#fff",
+                                        cursor: "pointer",
+                                        fontSize: "0.78rem",
+                                      }}
+                                    >
+                                      {rule.enabled ? (
+                                        <>
+                                          <FaToggleOff style={{ marginRight: "0.25rem" }} />
+                                          Disable
+                                        </>
+                                      ) : (
+                                        <>
+                                          <FaToggleOn style={{ marginRight: "0.25rem" }} />
+                                          Enable
+                                        </>
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => setConfirmDeleteRule(rule)}
+                                      style={{
+                                        padding: "0.25rem 0.55rem",
+                                        border: "1px solid #fecaca",
+                                        borderRadius: "6px",
+                                        background: "#fef2f2",
+                                        color: "#b91c1c",
+                                        cursor: "pointer",
+                                        fontSize: "0.78rem",
+                                      }}
+                                    >
+                                      <FaTrash style={{ marginRight: "0.25rem" }} />
+                                      Delete
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

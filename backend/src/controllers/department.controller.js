@@ -271,6 +271,12 @@ exports.deleteDepartment = async (req, res) => {
     college_id: req.college_id
   });
 
+  const RegistrationFeeRule = require("../models/registrationFeeRule.model");
+  await RegistrationFeeRule.updateMany(
+    { college_id: req.college_id, department_id: department._id, enabled: true },
+    { $set: { enabled: false } },
+  );
+
   AuditService.logDepartmentDeleted(req.user, departmentDataForAudit, req).catch((err) =>
     console.error("Audit log failed:", err.message)
   );
@@ -386,6 +392,12 @@ exports.deactivateDepartment = async (req, res) => {
   department.isActive = false;
   department.status = "INACTIVE";
   await department.save();
+
+  const RegistrationFeeRule = require("../models/registrationFeeRule.model");
+  await RegistrationFeeRule.updateMany(
+    { college_id: req.college_id, department_id: department._id, enabled: true },
+    { $set: { enabled: false } },
+  );
 
   AuditService.logDepartmentDeactivated(req.user, department, req).catch((err) =>
     console.error("Audit log failed:", err.message)

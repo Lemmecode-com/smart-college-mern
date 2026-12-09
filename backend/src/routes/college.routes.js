@@ -15,6 +15,13 @@ const {
   getRegistrationFeeSettings,
   updateRegistrationFeeSettings,
 } = require("../controllers/college.controller");
+const {
+  getRegistrationFeeRules,
+  createRegistrationFeeRule,
+  updateRegistrationFeeRule,
+  deleteRegistrationFeeRule,
+  bulkUpsertRegistrationFeeRules,
+} = require("../controllers/registrationFeeRule.controller");
 const { markSetupComplete } = require("../controllers/master.controller");
 const { validateEmailChangeRequest, validateEmailChangeVerify } = require("../middlewares/validators/auth.validator");
 
@@ -99,6 +106,52 @@ router.put(
   role(ROLE.COLLEGE_ADMIN),
   collegeMiddleware,
   updateRegistrationFeeSettings,
+);
+
+// REGISTRATION FEE RULES (Department / Course / Category overrides)
+router.get(
+  "/registration-fee-rules",
+  auth,
+  role(
+    ROLE.COLLEGE_ADMIN,
+    ROLE.PRINCIPAL,
+    ROLE.ACCOUNTANT,
+    ROLE.ADMISSION_OFFICER,
+  ),
+  collegeMiddleware,
+  getRegistrationFeeRules,
+);
+
+router.put(
+  "/registration-fee-rules/bulk",
+  auth,
+  role(ROLE.COLLEGE_ADMIN),
+  collegeMiddleware,
+  bulkUpsertRegistrationFeeRules,
+);
+
+router.post(
+  "/registration-fee-rules",
+  auth,
+  role(ROLE.COLLEGE_ADMIN),
+  collegeMiddleware,
+  createRegistrationFeeRule,
+);
+
+router.put(
+  "/registration-fee-rules/:id",
+  auth,
+  role(ROLE.COLLEGE_ADMIN),
+  collegeMiddleware,
+  updateRegistrationFeeRule,
+);
+
+router.delete(
+  "/registration-fee-rules/:id",
+  auth,
+  role(ROLE.COLLEGE_ADMIN),
+  collegeMiddleware,
+  deleteRegistrationFeeRule,
 );
 
 module.exports = router;

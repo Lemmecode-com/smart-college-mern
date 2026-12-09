@@ -200,6 +200,28 @@ const registrationPaymentSchema = new mongoose.Schema(
       amount: { type: Number, required: true, min: 0 },
       currency: { type: String, default: "INR", uppercase: true, trim: true },
       allowManualFeeWaiver: { type: Boolean, default: false },
+      ruleId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "RegistrationFeeRule",
+        default: null,
+      },
+      source: {
+        type: String,
+        enum: ["RULE", "DEFAULT", "DISABLED", null],
+        default: null,
+      },
+      departmentId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Department",
+        default: null,
+      },
+      courseId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Course",
+        default: null,
+      },
+      category: { type: String, default: null },
+      resolvedAt: { type: Date, default: null },
       configUpdatedAt: { type: Date, default: null },
       configUpdatedBy: {
         type: mongoose.Schema.Types.ObjectId,

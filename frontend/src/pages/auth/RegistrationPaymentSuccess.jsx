@@ -172,6 +172,20 @@ export default function RegistrationPaymentSuccess() {
               </div>
             </div>
 
+            <div
+              style={{
+                padding: "0.75rem 1rem",
+                borderRadius: "8px",
+                background: "#f8fafc",
+                border: "1px solid #e2e8f0",
+                color: "#334155",
+                fontSize: "0.875rem",
+                marginBottom: "1rem",
+              }}
+            >
+              Your application is now submitted for college review. Once approved by the admissions team, you will receive a confirmation email and can log in to the student portal.
+            </div>
+
             <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
               {storedToken && (
                 <button
@@ -197,7 +211,7 @@ export default function RegistrationPaymentSuccess() {
               )}
               <button
                 type="button"
-                onClick={() => navigate("/login")}
+                onClick={() => navigate("/")}
                 style={{
                   padding: "0.65rem 1.15rem",
                   borderRadius: "8px",
@@ -208,7 +222,7 @@ export default function RegistrationPaymentSuccess() {
                   cursor: "pointer",
                 }}
               >
-                Go to Portal Login
+                Back to Home
               </button>
             </div>
           </div>

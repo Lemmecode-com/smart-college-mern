@@ -11,15 +11,17 @@ vi.mock("react-router-dom", () => ({
   Link: ({ children, to }) => <a href={to}>{children}</a>,
 }));
 
-const { mockApiGet, mockApiPut } = vi.hoisted(() => ({
+const { mockApiGet, mockApiPut, mockApiDelete } = vi.hoisted(() => ({
   mockApiGet: vi.fn(),
   mockApiPut: vi.fn(),
+  mockApiDelete: vi.fn(),
 }));
 
 vi.mock("../../api/axios", () => ({
   default: {
     get: (...args) => mockApiGet(...args),
     put: (...args) => mockApiPut(...args),
+    delete: (...args) => mockApiDelete(...args),
   },
 }));
 
@@ -154,5 +156,146 @@ describe("FeeSetting — Phase 1 Flat Registration Fee Settings (#608)", () => {
     expect(container.textContent).toContain(
       "Registration fee settings saved successfully.",
     );
+  });
+
+  it("saves Department / Course / Category matrix rules via bulk PUT and deletes with confirm dialog", async () => {
+    const existingRule = {
+      _id: "rule1",
+      department_id: { _id: "d1", name: "Computer Science", code: "CSE" },
+      course_id: null,
+      category: "SC",
+      amount: 200,
+      currency: "INR",
+      enabled: true,
+      isOrphaned: false,
+    };
+
+    mockApiGet.mockImplementation((url) => {
+      if (url === "/admin/payment/gateways") {
+        return Promise.resolve({
+          data: { gateways: [{ code: "razorpay", enabled: true }] },
+        });
+      }
+      if (url === "/college/registration-fee-settings") {
+        return Promise.resolve({
+          data: {
+            data: {
+              enabled: true,
+              amount: 500,
+              currency: "INR",
+              allowManualFeeWaiver: false,
+              paymentGatewayConfigured: true,
+            },
+          },
+        });
+      }
+      if (url === "/departments") {
+        return Promise.resolve({
+          data: {
+            data: {
+              departments: [{ _id: "d1", name: "Computer Science", code: "CSE" }],
+            },
+          },
+        });
+      }
+      if (url === "/courses") {
+        return Promise.resolve({
+          data: {
+            data: {
+              courses: [
+                {
+                  _id: "c1",
+                  name: "B.Tech CSE",
+                  code: "BTCSE",
+                  department_id: "d1",
+                },
+              ],
+            },
+          },
+        });
+      }
+      if (url === "/college/registration-fee-rules") {
+        return Promise.resolve({
+          data: { data: { rules: [existingRule] } },
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    mockApiPut.mockResolvedValue({ data: { data: { rules: [existingRule] } } });
+    mockApiDelete.mockResolvedValue({ data: { data: { deletedId: "rule1" } } });
+
+    await act(async () => {
+      root.render(<FeeSetting />);
+    });
+
+    expect(container.textContent).toContain("Department / Course / Category wise fees");
+    expect(container.textContent).toContain("Computer Science");
+
+    const deptSelect = container.querySelector("#rule-dept-select");
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLSelectElement.prototype,
+      "value",
+    ).set;
+
+    await act(async () => {
+      setter.call(deptSelect, "d1");
+      deptSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    const genCell = container.querySelector("#rule-cell-GEN");
+    expect(genCell.placeholder).toContain("Default ₹500");
+
+    const inputSetter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set;
+
+    await act(async () => {
+      inputSetter.call(genCell, "650");
+      genCell.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    const saveMatrixBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Save Matrix Rules"),
+    );
+
+    await act(async () => {
+      saveMatrixBtn.click();
+    });
+
+    expect(mockApiPut).toHaveBeenCalledWith(
+      "/college/registration-fee-rules/bulk",
+      expect.objectContaining({
+        rules: expect.arrayContaining([
+          expect.objectContaining({
+            department_id: "d1",
+            course_id: null,
+            category: "GEN",
+            amount: 650,
+            currency: "INR",
+          }),
+        ]),
+      }),
+    );
+
+    const deleteBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.trim() === "Delete",
+    );
+    await act(async () => {
+      deleteBtn.click();
+    });
+
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog).toBeTruthy();
+
+    const confirmDeleteBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Confirm Delete"),
+    );
+    await act(async () => {
+      confirmDeleteBtn.click();
+    });
+
+    expect(mockApiDelete).toHaveBeenCalledWith("/college/registration-fee-rules/rule1");
   });
 });

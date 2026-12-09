@@ -276,4 +276,95 @@ describe("StudentRegister & RegistrationPaymentCheckout (#608)", () => {
     );
     expect(payBtn.disabled).toBe(false);
   });
+
+  it("updates live category fee quote on selection changes and handles zero-fee quote", async () => {
+    vi.useFakeTimers();
+    try {
+      mockPublicGet.mockImplementation((url, config) => {
+        if (url === "/public/departments/REGFEE01") {
+          return Promise.resolve({
+            data: {
+              collegeName: "Novaa Institute",
+              collegeCode: "REGFEE01",
+              setupCompleted: true,
+              departments: [{ _id: "d1", name: "Computer Science" }],
+              registrationFee: {
+                required: true,
+                configuredEnabled: true,
+                amount: 500,
+                currency: "INR",
+                allowManualFeeWaiver: true,
+              },
+              paymentOptions: {
+                gateways: [{ code: "razorpay", keyId: "rzp_key" }],
+                count: 1,
+                defaultGateway: "razorpay",
+                hasActiveGateway: true,
+              },
+            },
+          });
+        }
+        if (url === "/public/registration-fee/REGFEE01/quote") {
+          const cat = config?.params?.category;
+          if (cat === "SC") {
+            return Promise.resolve({
+              data: {
+                required: false,
+                amount: 0,
+                currency: "INR",
+                source: "RULE",
+              },
+            });
+          }
+          return Promise.resolve({
+            data: {
+              required: true,
+              amount: 500,
+              currency: "INR",
+              source: "DEFAULT",
+            },
+          });
+        }
+        return Promise.resolve({ data: { documents: [] } });
+      });
+
+      await act(async () => {
+        root.render(<StudentRegister />);
+      });
+
+      await act(async () => {
+        vi.advanceTimersByTime(350);
+      });
+
+      const liveBanner = container.querySelector('[data-testid="live-category-fee-banner"]');
+      expect(liveBanner).toBeTruthy();
+      expect(liveBanner.textContent).toContain("Registration Fee: ₹500");
+      expect(liveBanner.textContent).toContain("Fee may change after you select your course");
+
+      const categorySelect = container.querySelector('select[name="category"]');
+      const selectSetter = Object.getOwnPropertyDescriptor(
+        window.HTMLSelectElement.prototype,
+        "value",
+      ).set;
+
+      await act(async () => {
+        selectSetter.call(categorySelect, "SC");
+        categorySelect.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+
+      await act(async () => {
+        vi.advanceTimersByTime(350);
+      });
+
+      expect(mockPublicGet).toHaveBeenCalledWith(
+        "/public/registration-fee/REGFEE01/quote",
+        expect.objectContaining({
+          params: expect.objectContaining({ category: "SC" }),
+        }),
+      );
+      expect(liveBanner.textContent).toContain("No registration fee for your selection");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

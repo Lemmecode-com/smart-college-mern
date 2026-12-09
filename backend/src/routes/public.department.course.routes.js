@@ -1,11 +1,14 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const router = express.Router();
 const College = require("../models/college.model");
 const Department = require("../models/department.model");
 const Course = require("../models/course.model");
+const { CATEGORY } = require("../utils/constants");
 const normalizeCollegeCode = require("../middlewares/normalizeCollegeCode.middleware");
 const {
   resolveCollegeRegistrationFeePolicy,
+  resolveRegistrationFee,
   getCollegePublicPaymentOptions,
 } = require("../services/registrationPayment.service");
 
@@ -141,6 +144,66 @@ router.get("/registration-fee/:collegeCode", normalizeCollegeCode, async (req, r
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Server error" });
+  }
+});
+
+/**
+ * GET Public Live Registration Fee Quote by College Code & partial/full selection
+ * Query: ?department_id=&course_id=&category=
+ * Returns only { required, amount, currency, source } (no ruleId or internal data).
+ */
+router.get("/registration-fee/:collegeCode/quote", normalizeCollegeCode, async (req, res) => {
+  try {
+    const { collegeCode } = req.params;
+    const rawDeptId = req.query.department_id ? String(req.query.department_id).trim() : "";
+    const rawCourseId = req.query.course_id ? String(req.query.course_id).trim() : "";
+    const rawCategory = req.query.category ? String(req.query.category).trim().toUpperCase() : "";
+
+    if (rawDeptId && !mongoose.Types.ObjectId.isValid(rawDeptId)) {
+      return res.status(400).json({
+        message: "Invalid department_id",
+        code: "INVALID_DEPARTMENT_ID",
+      });
+    }
+    if (rawCourseId && !mongoose.Types.ObjectId.isValid(rawCourseId)) {
+      return res.status(400).json({
+        message: "Invalid course_id",
+        code: "INVALID_COURSE_ID",
+      });
+    }
+    if (rawCategory && !Object.values(CATEGORY).includes(rawCategory)) {
+      return res.status(400).json({
+        message: "Invalid category",
+        code: "INVALID_CATEGORY",
+      });
+    }
+
+    const college = await College.findOne({ code: collegeCode });
+    if (!college) {
+      return res.status(404).json({ message: "College not found" });
+    }
+
+    const [fee, paymentOptions] = await Promise.all([
+      resolveRegistrationFee({
+        college,
+        departmentId: rawDeptId || null,
+        courseId: rawCourseId || null,
+        category: rawCategory || null,
+      }),
+      getCollegePublicPaymentOptions(college._id),
+    ]);
+
+    const required = Boolean(fee.enabled && fee.amount > 0 && paymentOptions.hasActiveGateway);
+
+    return res.json({
+      required,
+      amount: Number(fee.amount || 0),
+      currency: fee.currency,
+      source: fee.source,
+    });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: "Server error" });
   }
 });
 
