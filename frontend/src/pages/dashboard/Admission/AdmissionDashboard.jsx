@@ -119,6 +119,17 @@ const spinVariants = {
   }
 };
 
+const getApplicationTimestamp = (createdAt) => {
+  if (createdAt === null || createdAt === undefined || createdAt === "") return null;
+  const timestamp = new Date(createdAt).getTime();
+  return Number.isFinite(timestamp) ? timestamp : null;
+};
+
+const formatApplicationDate = (createdAt) => {
+  const timestamp = getApplicationTimestamp(createdAt);
+  return timestamp === null ? "—" : new Date(timestamp).toLocaleDateString();
+};
+
 export default function AdmissionDashboard() {
   const navigate = useNavigate();
   const [stats, setStats] = useState({ pendingCount: 0, approvalsThisWeek: 0, rejectionsThisWeek: 0 });
@@ -169,9 +180,13 @@ export default function AdmissionDashboard() {
 
   const { pendingCount, approvalsThisWeek, rejectionsThisWeek } = stats;
 
-  const sortedRecent = [...recent].sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-  );
+  const sortedRecent = [...recent].sort((a, b) => {
+    const aTimestamp = getApplicationTimestamp(a?.createdAt);
+    const bTimestamp = getApplicationTimestamp(b?.createdAt);
+    if (aTimestamp === null) return bTimestamp === null ? 0 : 1;
+    if (bTimestamp === null) return -1;
+    return bTimestamp - aTimestamp;
+  });
 
   return (
     <AnimatePresence mode="wait">
@@ -374,7 +389,7 @@ export default function AdmissionDashboard() {
                                 <div className="app-status">
                                   <span className="status-badge status-pending">Pending</span>
                                 </div>
-                                <div className="app-date">Applied: {new Date(app.createdAt).toLocaleDateString()}</div>
+                                <div className="app-date">Applied: {formatApplicationDate(app.createdAt)}</div>
                               </div>
                               <div className="app-email-group">
                                 <span className="app-email-label">Email</span>
