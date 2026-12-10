@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from "react";
 import api from "../../../api/axios";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
+import "./RegistrationReconciliation.css";
 import { toast } from "react-toastify";
 import {
   FaBalanceScale,
@@ -142,7 +143,7 @@ export default function RegistrationReconciliation() {
   };
 
   return (
-    <div style={{ padding: "1.25rem" }}>
+    <div className="registration-reconciliation-page" style={{ padding: "1.25rem" }}>
       <Breadcrumb
         items={[
           { label: "Dashboard", path: "/dashboard" },
@@ -210,31 +211,56 @@ export default function RegistrationReconciliation() {
       </div>
 
       {/* Filters */}
-      <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem", flexWrap: "wrap" }}>
-        {[
-          { key: "EXCEPTIONS", label: "Exceptions & Retries" },
-          { key: "DISPUTES", label: "Disputes, Chargebacks & Refunds" },
-          { key: "ALL", label: "All Registration Payments" },
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => setFilterMode(tab.key)}
-            style={{
-              padding: "0.45rem 0.95rem",
-              borderRadius: "8px",
-              border:
-                filterMode === tab.key ? "1px solid #0284c7" : "1px solid #cbd5e1",
-              background: filterMode === tab.key ? "#0284c7" : "#ffffff",
-              color: filterMode === tab.key ? "#ffffff" : "#334155",
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+
+            <div
+               style={{
+                display: "inline-flex",
+                gap: "0.35rem",
+                flexWrap: "wrap",
+                padding: "0.35rem",
+                borderRadius: "12px",
+                background: "#f1f5f9",
+                border: "1px solid #d8dde4",
+              }}
+            >
+            {[
+              { key: "EXCEPTIONS", label: "Exceptions & Retries" },
+              { key: "DISPUTES", label: "Disputes, Chargebacks & Refunds" },
+              { key: "ALL", label: "All Registration Payments" },
+            ].map((tab) => {
+              const isActive = filterMode === tab.key;
+
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setFilterMode(tab.key)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "0.45rem",
+                    padding: "0.45rem 0.9rem",
+                    borderRadius: "8px",
+                    border: "none",
+                    background: isActive ? "#1a4b6d" : "transparent",
+                    color: isActive ? "#ffffff" : "#475569",
+                    fontWeight: 600,
+                    fontSize: "0.84rem",
+                    whiteSpace: "nowrap",
+                    cursor: "pointer",
+                    boxShadow: isActive
+                      ? "0 1px 3px rgba(15, 23, 42, 0.14)"
+                      : "none",
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
 
       {error && (
         <div

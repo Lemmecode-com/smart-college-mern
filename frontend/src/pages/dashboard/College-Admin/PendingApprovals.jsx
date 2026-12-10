@@ -1198,7 +1198,7 @@ const tableActions = {
                 padding: "0.35rem",
                 borderRadius: "12px",
                 background: "#f1f5f9",
-                border: "1px solid #e2e8f0",
+                border: "1px solid #d8dde4",
               }}
             >
               {QUEUE_TABS.map((tab) => {

@@ -105,7 +105,7 @@ export default function RegistrationWaivers() {
   };
 
   return (
-    <div style={{ padding: "1.25rem" }}>
+    <div className="registration-waivers-page" style={{ padding: "1.25rem" }}>
       <Breadcrumb
         items={[
           { label: "Dashboard", path: "/dashboard" },
@@ -141,66 +141,110 @@ export default function RegistrationWaivers() {
       />
 
       {/* Filter Tabs + Search */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: "1rem",
-          flexWrap: "wrap",
-          margin: "1rem 0",
-        }}
-      >
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-          {["PENDING_APPROVAL", "APPROVED", "REJECTED", "ALL"].map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setStatusFilter(tab)}
-              style={{
-                padding: "0.45rem 0.95rem",
-                borderRadius: "8px",
-                border:
-                  statusFilter === tab
-                    ? "1px solid #0284c7"
-                    : "1px solid #cbd5e1",
-                background: statusFilter === tab ? "#0284c7" : "#ffffff",
-                color: statusFilter === tab ? "#ffffff" : "#334155",
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
-              {tab === "PENDING_APPROVAL"
-                ? "Pending Checker Review"
-                : tab.charAt(0) + tab.slice(1).toLowerCase()}
-            </button>
-          ))}
-        </div>
 
-        <div style={{ position: "relative", minWidth: "240px" }}>
-          <FaSearch
-            style={{
-              position: "absolute",
-              left: "0.75rem",
-              top: "50%",
-              transform: "translateY(-50%)",
-              color: "#64748b",
-            }}
-          />
-          <input
-            type="text"
-            placeholder="Search student name or email..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "0.5rem 0.75rem 0.5rem 2.2rem",
-              borderRadius: "8px",
-              border: "1px solid #cbd5e1",
-            }}
-          />
-        </div>
-      </div>
+<div
+  style={{
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: "1rem",
+    flexWrap: "wrap",
+    margin: "1rem 0",
+    borderRadius: "12px",
+    border: "1px solid #d8dde4",
+  }}
+>
+  <div
+    style={{
+      display: "flex",
+      alignItems: "center",
+      gap: "0.25rem",
+      padding: "0.3rem",
+      background: "#f1f5f9",
+      borderRadius: "10px",
+      flexWrap: "wrap",
+    }}
+  >
+    {["PENDING_APPROVAL", "APPROVED", "REJECTED", "ALL"].map((tab) => {
+      const isActive = statusFilter === tab;
+
+      return (
+        <button
+          key={tab}
+          type="button"
+          onClick={() => setStatusFilter(tab)}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.45rem",
+            padding: "0.45rem 0.9rem",
+            borderRadius: "8px",
+            border: "none",
+            background: isActive ? "#1a4b6d" : "transparent",
+            color: isActive ? "#ffffff" : "#475569",
+            fontWeight: 600,
+            fontSize: "0.84rem",
+            cursor: "pointer",
+            boxShadow: isActive
+              ? "0 1px 3px rgba(15, 23, 42, 0.14)"
+              : "none",
+            transition: "all 0.15s ease",
+          }}
+        >
+          {tab === "PENDING_APPROVAL"
+            ? "Pending Checker Review"
+            : tab.charAt(0) + tab.slice(1).toLowerCase()}
+        </button>
+      );
+    })}
+  </div>
+
+
+<div
+  style={{
+    position: "relative",
+    width: "300px",
+    maxWidth: "100%",
+    minWidth: "240px",
+  }}
+>
+  <FaSearch
+    style={{
+      position: "absolute",
+      left: "14px",
+      top: "50%",
+      transform: "translateY(-50%)",
+      color: "#64748b",
+      fontSize: "15px",
+      pointerEvents: "none",
+    }}
+  />
+
+  <input
+    type="text"
+    placeholder="Search student name or email..."
+    value={search}
+    onChange={(e) => setSearch(e.target.value)}
+    style={{
+      width: "100%",
+      boxSizing: "border-box",
+      height: "42px",
+      padding: "0 14px 0 40px",
+      borderRadius: "10px",
+      border: "1px solid #D5DEE7",
+      background: "#FFFFFF",
+      color: "#334155",
+      fontSize: "13.5px",
+      fontWeight: 500,
+      outline: "none",
+      boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04)",
+      transition: "border-color 0.2s ease, box-shadow 0.2s ease",
+    }}
+  />
+</div>
+
+</div>
+
 
       {error && (
         <div
@@ -240,18 +284,19 @@ export default function RegistrationWaivers() {
           style={{
             background: "#ffffff",
             borderRadius: "12px",
-            border: "1px solid #e2e8f0",
+            border: "1px solid #E2E8F0",
             overflowX: "auto",
+            boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)",
           }}
         >
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
             <thead>
-              <tr style={{ background: "#f8fafc", textAlign: "left", borderBottom: "1px solid #e2e8f0" }}>
-                <th style={{ padding: "0.85rem 1rem" }}>Applicant</th>
-                <th style={{ padding: "0.85rem 1rem" }}>Course & Snapshot Fee</th>
-                <th style={{ padding: "0.85rem 1rem" }}>Maker Request</th>
-                <th style={{ padding: "0.85rem 1rem" }}>Status & Reviewer</th>
-                <th style={{ padding: "0.85rem 1rem" }}>Checker Actions</th>
+              <tr style={{ background: "#F1F5F9", textAlign: "left", borderBottom: "1px solid #E2E8F0" }}>
+                <th style={{ padding: "0.75rem 1rem", color: "#334155", fontWeight: 600, fontSize: "13px" }}>Applicant</th>
+                <th style={{ padding: "0.75rem 1rem", color: "#334155", fontWeight: 600, fontSize: "13px" }}>Course & Snapshot Fee</th>
+                <th style={{ padding: "0.75rem 1rem", color: "#334155", fontWeight: 600, fontSize: "13px" }}>Maker Request</th>
+                <th style={{ padding: "0.75rem 1rem", color: "#334155", fontWeight: 600, fontSize: "13px" }}>Status & Reviewer</th>
+                <th style={{ padding: "0.75rem 1rem", color: "#334155", fontWeight: 600, fontSize: "13px" }}>Checker Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -271,24 +316,24 @@ export default function RegistrationWaivers() {
                   !isSelfMaker;
 
                 return (
-                  <tr key={w._id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                  <tr key={w._id} style={{ borderBottom: "1px solid #E9EEF3", background: "#ffffff", transition: "background-color 0.12s ease" }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = "#F8FAFC"; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "#ffffff"; }}>
                     <td style={{ padding: "0.85rem 1rem" }}>
-                      <strong>{w.student_id?.fullName || "N/A"}</strong>
-                      <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
+                      <div style={{ fontWeight: 600, color: "#0f172a", fontSize: "13px" }}>{w.student_id?.fullName || "N/A"}</div>
+                      <div style={{ fontSize: "0.78rem", color: "#64748b", marginTop: "0.15rem" }}>
                         {w.student_id?.email}
                       </div>
                     </td>
                     <td style={{ padding: "0.85rem 1rem" }}>
-                      <div>{w.student_id?.course_id?.name || "—"}</div>
-                      <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "#0f172a" }}>
+                      <div style={{ color: "#1e293b", fontSize: "13px" }}>{w.student_id?.course_id?.name || "—"}</div>
+                      <div style={{ fontSize: "13px", fontWeight: 600, color: "#0f172a", marginTop: "0.2rem" }}>
                         {w.currency || "INR"} {w.amount}
                       </div>
                     </td>
                     <td style={{ padding: "0.85rem 1rem", maxWidth: "300px" }}>
-                      <div style={{ fontWeight: 700, color: "#1e293b" }}>
+                      <div style={{ fontWeight: 600, color: "#1e293b", fontSize: "13px" }}>
                         {w.waiver?.reasonCategory}
                       </div>
-                      <div style={{ fontSize: "0.8rem", color: "#475569", margin: "0.2rem 0" }}>
+                      <div style={{ fontSize: "0.8rem", color: "#475569", margin: "0.25rem 0" }}>
                         {w.waiver?.reasonDetails}
                       </div>
                       <div style={{ fontSize: "0.74rem", color: "#64748b" }}>
@@ -300,45 +345,51 @@ export default function RegistrationWaivers() {
                       <span
                         style={{
                           display: "inline-block",
-                          padding: "0.25rem 0.6rem",
+                          padding: "0.25rem 0.65rem",
                           borderRadius: "999px",
-                          fontSize: "0.75rem",
+                          fontSize: "0.72rem",
                           fontWeight: 700,
                           background: badge.bg,
                           color: badge.color,
+                          letterSpacing: "0.01em",
                         }}
                       >
                         {badge.label}
                       </span>
                       {w.waiver?.reviewedBy && (
-                        <div style={{ fontSize: "0.75rem", color: "#475569", marginTop: "0.3rem" }}>
-                          By: {w.waiver.reviewedBy.name} ({w.waiver.reviewedByRole})
+                        <div style={{ fontSize: "0.75rem", color: "#475569", marginTop: "0.35rem", lineHeight: 1.5 }}>
+                          <div>By: {w.waiver.reviewedBy.name} ({w.waiver.reviewedByRole})</div>
                           {w.waiver.reviewRemarks && (
-                            <div>Notes: {w.waiver.reviewRemarks}</div>
+                            <div style={{ marginTop: "0.2rem" }}>Notes: {w.waiver.reviewRemarks}</div>
                           )}
                         </div>
                       )}
                     </td>
                     <td style={{ padding: "0.85rem 1rem" }}>
                       {canReview ? (
-                        <div style={{ display: "flex", gap: "0.45rem" }}>
+                        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
                           <button
                             type="button"
                             onClick={() => handleOpenReview(w, "APPROVE")}
                             style={{
                               display: "inline-flex",
                               alignItems: "center",
-                              gap: "0.3rem",
-                              padding: "0.4rem 0.7rem",
-                              borderRadius: "7px",
+                              gap: "0.35rem",
+                              padding: "0.75rem 0.85rem",
+                              borderRadius: "8px",
                               border: "none",
                               background: "#059669",
                               color: "#ffffff",
                               fontWeight: 600,
+                              fontSize: "0.82rem",
                               cursor: "pointer",
+                              lineHeight: 1,
+                              transition: "background-color 0.15s ease, box-shadow 0.15s ease",
                             }}
+                            onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = "#047857"; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "#059669"; }}
                           >
-                            <FaCheckCircle /> Approve
+                            <FaCheckCircle style={{ fontSize: "14px" }} /> Approve
                           </button>
                           <button
                             type="button"
@@ -346,22 +397,27 @@ export default function RegistrationWaivers() {
                             style={{
                               display: "inline-flex",
                               alignItems: "center",
-                              gap: "0.3rem",
-                              padding: "0.4rem 0.7rem",
-                              borderRadius: "7px",
+                              gap: "0.35rem",
+                              padding: "0.75rem 0.85rem",
+                              borderRadius: "8px",
                               border: "none",
                               background: "#dc2626",
                               color: "#ffffff",
                               fontWeight: 600,
+                              fontSize: "0.82rem",
                               cursor: "pointer",
+                              lineHeight: 1,
+                              transition: "background-color 0.15s ease, box-shadow 0.15s ease",
                             }}
+                            onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = "#b91c1c"; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "#dc2626"; }}
                           >
-                            <FaTimesCircle /> Reject
+                            <FaTimesCircle style={{ fontSize: "14px" }} /> Reject
                           </button>
                         </div>
                       ) : ["PENDING_APPROVAL", "REQUESTED"].includes(w.waiver?.status) && isSelfMaker ? (
-                        <span style={{ fontSize: "0.78rem", color: "#b45309", fontWeight: 600 }}>
-                          <FaClock style={{ marginRight: "0.3rem" }} />
+                        <span style={{ fontSize: "0.78rem", color: "#b45309", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+                          <FaClock style={{ fontSize: "12px" }} />
                           Awaiting another Checker (Maker-Checker)
                         </span>
                       ) : (
