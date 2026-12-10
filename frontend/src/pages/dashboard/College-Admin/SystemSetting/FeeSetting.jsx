@@ -434,6 +434,9 @@ const FeeSetting = () => {
   };
 
   const GATEWAY_STATUS = gatewayStatuses;
+  const activeGatewayCount = gateways.filter(
+    (gateway) => GATEWAY_STATUS[gateway.key] === "active",
+  ).length;
 
   const handleGatewaySelect = (gatewayKey) => {
     if (gatewayKey === "stripe") {
@@ -698,6 +701,10 @@ const FeeSetting = () => {
     selectedRuleDeptId,
     selectedRuleCourseId,
   ]);
+
+  const [expandedFeeRuleGroups, setExpandedFeeRuleGroups] = useState(
+    () => new Set(),
+  );
 
   const handleLoadGroupIntoMatrix = (group) => {
     setSelectedRuleDeptId(
@@ -2287,9 +2294,631 @@ const FeeSetting = () => {
 .fee-settings-page .gateway-list-item { padding: 0.75rem; border: 1px solid #e8edf2; border-radius: 9px; }
 .fee-settings-page .gateway-list-item.active { border-color: #16809a; background: #eff8fa; }
 
+.fee-settings-page .gateway-settings-card,
+.fee-settings-page .registration-fee-card {
+  padding: 1.25rem !important;
+  border-radius: 14px !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 2px 10px rgba(15, 58, 74, 0.04) !important;
+}
+.fee-settings-page .gateway-heading-row,
+.fee-settings-page .registration-fee-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.35rem;
+}
+.fee-settings-page .gateway-heading-row h5,
+.fee-settings-page .registration-fee-heading-row h5 {
+  color: #123f4e !important;
+  font-size: 1rem;
+}
+.fee-settings-page .gateway-active-count,
+.fee-settings-page .registration-fee-status {
+  flex: 0 0 auto;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.fee-settings-page .gateway-active-count.active {
+  background: #e7f6ed;
+  color: #21834d;
+}
+.fee-settings-page .gateway-active-count.inactive {
+  background: #f1f5f9;
+  color: #64748b;
+}
+.fee-settings-page .gateway-description,
+.fee-settings-page .registration-fee-description {
+  margin: 0 0 0.9rem !important;
+  color: #64748b;
+  font-size: 0.84rem !important;
+}
+.fee-settings-page .gateway-settings-card .gateway-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+.fee-settings-page .gateway-settings-card .gateway-tab {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 58px;
+  padding: 0.75rem;
+  border: 1px solid #dce5eb;
+  border-radius: 11px;
+  box-shadow: none;
+}
+.fee-settings-page .gateway-settings-card .gateway-tab:hover {
+  transform: none;
+  border-color: #8db9bd;
+  box-shadow: 0 2px 8px rgba(15, 58, 74, 0.06);
+}
+.fee-settings-page .gateway-settings-card .gateway-tab.active {
+  border-color: #8db9bd;
+  background: #f0f8f7;
+  color: #123f4e;
+  box-shadow: inset 0 0 0 1px #8db9bd;
+}
+.fee-settings-page .gateway-settings-card .gateway-tab-status.active {
+  background: #e7f6ed;
+  color: #21834d;
+}
+.fee-settings-page .gateway-settings-card .status-banner {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 !important;
+  padding: 0.75rem 0.9rem !important;
+  border-radius: 9px;
+}
+.fee-settings-page .gateway-settings-card .status-banner.active {
+  border-color: #b7e4c7;
+  background: #f0f9f2;
+  color: #166534;
+}
+.fee-settings-page .gateway-action-row,
+.fee-settings-page .registration-fee-action-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.85rem;
+}
+.fee-settings-page .gateway-settings-card .btn-save,
+.fee-settings-page .registration-fee-card .btn-save {
+  min-height: 40px;
+}
+.fee-settings-page .registration-fee-heading-row {
+  justify-content: flex-start;
+  margin-bottom: 0;
+}
+.fee-settings-page .registration-fee-status.active {
+  background: #e7f6ed;
+  color: #21834d;
+}
+.fee-settings-page .registration-fee-status.inactive {
+  background: #fef3c7;
+  color: #92400e;
+}
+.fee-settings-page .registration-fee-fields {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  grid-template-areas:
+    "amount currency"
+    "enabled enabled"
+    "waiver waiver";
+  gap: 0.75rem 1rem !important;
+}
+.fee-settings-page .registration-fee-fields > label:first-child {
+  grid-area: enabled;
+}
+.fee-settings-page .registration-fee-fields > div:nth-child(2) {
+  grid-area: amount;
+}
+.fee-settings-page .registration-fee-fields > div:nth-child(3) {
+  grid-area: currency;
+}
+.fee-settings-page .registration-fee-fields > label:last-child {
+  grid-area: waiver;
+}
+.fee-settings-page .registration-fee-fields > label {
+  min-height: 42px;
+  box-sizing: border-box;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #e5ebef;
+  border-radius: 8px;
+  background: #f8fafb;
+}
+.fee-settings-page .registration-fee-rules-section {
+  padding: 1.25rem !important;
+  border-radius: 14px !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 2px 10px rgba(15, 58, 74, 0.04) !important;
+}
+.fee-settings-page .fee-rules-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 1rem;
+  padding-bottom: 0.9rem;
+  margin-bottom: 0.85rem;
+  border-bottom: 1px solid #e5ebef;
+}
+.fee-settings-page .fee-rules-heading h5,
+.fee-settings-page .fee-rule-scope h6,
+.fee-settings-page .fee-category-heading h6,
+.fee-settings-page .fee-preview-heading h6 {
+  margin: 0;
+  color: #123f4e;
+  font-weight: 700;
+}
+.fee-settings-page .fee-rules-description {
+  margin: 0.3rem 0 0 !important;
+  color: #64748b;
+  font-size: 0.84rem !important;
+  line-height: 1.5;
+}
+.fee-settings-page .fee-rules-badges {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.fee-settings-page .fee-rules-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.fee-settings-page .fee-rules-toolbar .btn-save {
+  min-height: 40px;
+}
+.fee-settings-page .fee-rule-scope {
+  padding: 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+}
+.fee-settings-page .fee-rule-scope h6,
+.fee-settings-page .fee-category-heading h6,
+.fee-settings-page .fee-preview-heading h6 {
+  font-size: 0.96rem;
+}
+.fee-settings-page .fee-rule-scope-fields {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 0.85rem 1rem !important;
+  margin: 0 !important;
+}
+.fee-settings-page .fee-rule-scope-fields .form-label,
+.fee-settings-page .fee-preview-field .form-label {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: #334155;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.fee-settings-page .fee-rule-scope-fields .form-input,
+.fee-settings-page .fee-category-card .form-input,
+.fee-settings-page .fee-preview-field .form-input {
+  box-sizing: border-box;
+  width: 100% !important;
+  min-height: 44px !important;
+  padding: 0.6rem 0.75rem !important;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background-color: #ffffff;
+  color: #1e293b;
+}
+.fee-settings-page .fee-category-section {
+  margin-bottom: 1rem;
+}
+.fee-settings-page .fee-category-heading {
+  margin-bottom: 0.75rem;
+}
+.fee-settings-page .fee-category-heading p {
+  margin: 0.25rem 0 0;
+  color: #64748b;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.fee-settings-page .fee-category-grid {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 0.8rem !important;
+  margin-bottom: 1rem !important;
+}
+.fee-settings-page .fee-category-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 0.9rem !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 12px !important;
+  background: #ffffff !important;
+}
+.fee-settings-page .fee-category-card.is-base {
+  border-color: #8db9bd !important;
+  background: #f0f8f7 !important;
+}
+.fee-settings-page .fee-category-card .form-label {
+  color: #123f4e !important;
+  font-size: 0.82rem !important;
+}
+.fee-settings-page .fee-category-card.is-base .form-label,
+.fee-settings-page .fee-category-card.is-base .fee-category-helper {
+  color: #0f6177 !important;
+}
+.fee-settings-page .fee-category-helper {
+  margin-top: 0.35rem;
+  color: #64748b;
+  font-size: 0.72rem;
+}
+.fee-settings-page .fee-preview-panel {
+  padding: 1rem;
+  margin-bottom: 1.25rem;
+  border: 1px solid #d7e5ed;
+  border-radius: 12px;
+  background: #f3f8fc;
+}
+.fee-settings-page .fee-preview-heading {
+  margin-bottom: 0.75rem;
+}
+.fee-settings-page .fee-preview-heading p {
+  margin: 0.2rem 0 0;
+  color: #64748b;
+  font-size: 0.78rem;
+}
+.fee-settings-page .fee-preview-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 0.75rem 1rem !important;
+  align-items: end;
+}
+.fee-settings-page .fee-preview-result {
+  display: flex;
+  min-height: 44px;
+  flex-direction: column;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1e3a5f;
+  font-size: 0.82rem;
+}
+.fee-settings-page .fee-preview-result-label {
+  margin-bottom: 0.1rem;
+  color: #475569;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.fee-settings-page .fee-preview-result strong {
+  color: #1e40af;
+}
+.fee-settings-page .fee-preview-result-description {
+  margin-top: 0.15rem;
+  color: #475569;
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+.fee-settings-page .configured-rules-section {
+  margin-top: 1rem;
+}
+.fee-settings-page .configured-rules-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.85rem;
+  margin-bottom: 0.85rem !important;
+}
+.fee-settings-page .configured-rules-toolbar h6 {
+  color: #123f4e !important;
+  font-size: 1rem;
+}
+.fee-settings-page .configured-rules-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.fee-settings-page .configured-rules-controls .form-input {
+  box-sizing: border-box;
+  min-height: 40px !important;
+  padding: 0.45rem 0.65rem !important;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+}
+.fee-settings-page .configured-rules-current-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fee-settings-page .configured-rule-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+.fee-settings-page .configured-rule-group {
+  overflow: hidden;
+  border: 1px solid #dfe7ed !important;
+  border-radius: 12px !important;
+  background: #ffffff;
+}
+.fee-settings-page .configured-rule-group-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem 0.9rem !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  background: #f4f7f9 !important;
+}
+.fee-settings-page .configured-rule-group-title {
+  color: #123f4e !important;
+  font-size: 0.86rem !important;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.fee-settings-page .configured-rule-group-title span {
+  color: #64748b !important;
+}
+.fee-settings-page .configured-rule-toggle {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fee-settings-page .configured-rule-toggle:focus-visible {
+  outline: 2px solid #16809a;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.fee-settings-page .configured-rule-chevron {
+  width: 0.5rem;
+  height: 0.5rem;
+  flex: 0 0 0.5rem;
+  margin: 0 0.2rem 0.25rem 0;
+  border-right: 2px solid #64748b;
+  border-bottom: 2px solid #64748b;
+  transform: rotate(45deg);
+  transition: transform 220ms ease, margin 220ms ease;
+}
+.fee-settings-page .configured-rule-toggle[aria-expanded="true"] .configured-rule-chevron {
+  margin-bottom: -0.25rem;
+  transform: rotate(225deg);
+}
+.fee-settings-page .configured-rule-edit-matrix {
+  padding: 0.35rem 0.7rem !important;
+  border: 1px solid #b8d5d8 !important;
+  border-radius: 7px !important;
+  background: #f0f8f7 !important;
+  color: #0f6177 !important;
+  font-size: 0.78rem !important;
+  font-weight: 600 !important;
+  white-space: nowrap;
+}
+.fee-settings-page .configured-rule-table-wrap {
+  overflow-x: auto;
+}
+.fee-settings-page .configured-rule-table-expander {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 260ms ease, opacity 180ms ease;
+}
+.fee-settings-page .configured-rule-table-expander.is-expanded {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.fee-settings-page .configured-rule-table-expander-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+.fee-settings-page .configured-rule-table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse !important;
+  table-layout: fixed;
+  font-size: 0.84rem !important;
+}
+.fee-settings-page .configured-rule-table th {
+  padding: 0.6rem 0.8rem !important;
+  background: #fbfcfd !important;
+  color: #475569;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+}
+.fee-settings-page .configured-rule-table th:nth-child(1) { width: 22%; }
+.fee-settings-page .configured-rule-table th:nth-child(2) { width: 20%; }
+.fee-settings-page .configured-rule-table th:nth-child(3) { width: 17%; }
+.fee-settings-page .configured-rule-table th:nth-child(4) { width: 41%; }
+.fee-settings-page .configured-rule-table td {
+  padding: 0.65rem 0.8rem !important;
+  border-top: 1px solid #edf1f4;
+  color: #334155;
+  vertical-align: middle;
+}
+.fee-settings-page .configured-rule-table .configured-rule-row.is-disabled {
+  background: #fff8f8;
+}
+.fee-settings-page .configured-rule-table .configured-rule-row.is-disabled td:first-child {
+  border-left: 3px solid #ef9a9a;
+}
+.fee-settings-page .configured-rule-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.24rem 0.55rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.73rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.fee-settings-page .configured-rule-status.enabled {
+  border-color: #b7e4c7;
+  background: #eaf7ee;
+  color: #197342;
+}
+.fee-settings-page .configured-rule-status.disabled {
+  border-color: #f0a3a3;
+  background: #fff1f1;
+  color: #b42323;
+}
+.fee-settings-page .configured-rule-status.orphaned {
+  border-color: #f5d28c;
+  background: #fffaeb;
+  color: #9a5b00;
+}
+.fee-settings-page .configured-rule-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.fee-settings-page .configured-rule-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0.3rem 0.55rem !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 7px !important;
+  background: #ffffff !important;
+  color: #334155 !important;
+  font-size: 0.76rem !important;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fee-settings-page .configured-rule-action.action-edit {
+  border-color: #b8d5d8 !important;
+  background: #f0f8f7 !important;
+  color: #0f6177 !important;
+}
+.fee-settings-page .configured-rule-action.action-disable {
+  border-color: #f0d39a !important;
+  background: #fff9eb !important;
+  color: #8a5a00 !important;
+}
+.fee-settings-page .configured-rule-action.action-enable {
+  border-color: #b7e4c7 !important;
+  background: #eff9f1 !important;
+  color: #197342 !important;
+}
+.fee-settings-page .configured-rule-action.action-delete {
+  border-color: #f0a3a3 !important;
+  background: #fff1f1 !important;
+  color: #b42323 !important;
+}
+.fee-settings-page .configured-rule-action.action-cancel {
+  border-color: #cbd5e1 !important;
+  background: #ffffff !important;
+  color: #475569 !important;
+}
+.fee-settings-page .configured-rule-edit-amount {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.fee-settings-page .configured-rule-edit-amount .form-input {
+  min-height: 34px !important;
+  padding: 0.3rem 0.45rem !important;
+}
+
 @media (max-width: 850px) {
   .fee-settings-page .settings-grid { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 760px) {
+  .fee-settings-page .fee-category-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+@media (max-width: 600px) {
+  .fee-settings-page .registration-fee-rules-section {
+    padding: 1rem !important;
+  }
+  .fee-settings-page .fee-rules-heading {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fee-settings-page .fee-rules-badges {
+    justify-content: flex-start;
+  }
+  .fee-settings-page .fee-rules-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .fee-settings-page .fee-rules-toolbar > * {
+    justify-content: center;
+  }
+  .fee-settings-page .fee-rule-scope-fields,
+  .fee-settings-page .fee-preview-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .fee-settings-page .fee-category-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+@media (max-width: 760px) {
+  .fee-settings-page .configured-rules-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .fee-settings-page .configured-rules-controls {
+    justify-content: flex-start;
+  }
+  .fee-settings-page .configured-rules-controls .form-input {
+    width: 100% !important;
+  }
+}
+@media (max-width: 600px) {
+  .fee-settings-page .configured-rule-group-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .fee-settings-page .configured-rule-toggle {
+    width: 100%;
+    flex: 0 0 auto;
+  }
+  .fee-settings-page .configured-rule-actions {
+    min-width: 245px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fee-settings-page .configured-rule-chevron,
+  .fee-settings-page .configured-rule-table-expander {
+    transition: none;
+  }
+}
+
 @media (max-width: 767px) {
   .fee-settings-page { padding: 0.5rem 0.7rem 1rem; }
   .fee-settings-page .fee-header-actions,
@@ -2330,7 +2959,7 @@ const FeeSetting = () => {
 
         {/* ================= PAYMENT GATEWAYS COMPACT STRIP ================= */}
         <div
-          className="settings-card"
+          className="settings-card gateway-settings-card"
           style={{
             marginBottom: "1.25rem",
             padding: "1rem 1.25rem",
@@ -2339,37 +2968,24 @@ const FeeSetting = () => {
             border: "1px solid #e2e8f0",
           }}
         >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: "1rem",
-              flexWrap: "wrap",
-              marginBottom: "0.75rem",
-            }}
-          >
-            <div>
-              <h5 style={{ margin: 0, fontWeight: 700, color: "#0f172a", fontSize: "1rem" }}>
-                Payment Gateways
-              </h5>
-              <p style={{ margin: "0.15rem 0 0", fontSize: "0.82rem", color: "#64748b" }}>
-                Only Stripe and Razorpay are supported. Select a gateway to check status or open credentials.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn-save"
-              onClick={() => handleOpenGatewayConfig(activeGateway)}
+          <div className="gateway-heading-row">
+            <h5 style={{ margin: 0, fontWeight: 700, color: "#0f172a", fontSize: "1rem" }}>
+              Payment Gateways
+            </h5>
+            <span
+              className={`gateway-active-count ${
+                activeGatewayCount > 0 ? "active" : "inactive"
+              }`}
             >
-              <FaCog className="btn-icon" />
-              <span>
-                Configure {activeGateway === "razorpay" ? "Razorpay" : "Stripe"}
-              </span>
-            </button>
+              {activeGatewayCount} Active
+            </span>
           </div>
 
-          <div className="gateway-tabs" style={{ marginBottom: "0.75rem" }}>
+          <p className="gateway-description">
+            Only Stripe and Razorpay are supported. Select a gateway to check status or open credentials.
+          </p>
+
+          <div className="gateway-tabs">
             {gateways.map((g) => (
               <button
                 key={g.key}
@@ -2421,16 +3037,29 @@ const FeeSetting = () => {
                   : GATEWAY_STATUS[activeGateway] === "active"
                     ? `${activeGateway === "razorpay" ? "Razorpay" : "Stripe"} is configured and ready to accept payments`
                     : GATEWAY_STATUS[activeGateway] === "not-configured"
-                      ? `${activeGateway === "razorpay" ? "Razorpay" : "Stripe"} credentials are not configured yet. Click Configure above to enable online payments.`
+                      ? `${activeGateway === "razorpay" ? "Razorpay" : "Stripe"} credentials are not configured yet. Click Configure below to enable online payments.`
                       : "Coming soon."}
               </p>
             </div>
+          </div>
+
+          <div className="gateway-action-row">
+            <button
+              type="button"
+              className="btn-save"
+              onClick={() => handleOpenGatewayConfig(activeGateway)}
+            >
+              <FaCog className="btn-icon" />
+              <span>
+                Configure {activeGateway === "razorpay" ? "Razorpay" : "Stripe"}
+              </span>
+            </button>
           </div>
         </div>
 
         {/* ================= DEFAULT REGISTRATION FEE POLICY ================= */}
         <div
-          className="settings-card"
+          className="settings-card registration-fee-card"
           style={{
             marginBottom: "1.5rem",
             padding: "1.5rem",
@@ -2443,48 +3072,30 @@ const FeeSetting = () => {
             style={{
               display: "flex",
               justifyContent: "space-between",
-              alignItems: "flex-start",
+              alignItems: "center",
               gap: "1rem",
               flexWrap: "wrap",
-              marginBottom: "1rem",
+              marginBottom: "0.35rem",
             }}
           >
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
-                <h5 style={{ margin: 0, fontWeight: 700, color: "#0f172a" }}>
-                  Default Registration Fee Policy
-                </h5>
-                <span
-                  style={{
-                    fontSize: "0.75rem",
-                    fontWeight: 700,
-                    padding: "0.2rem 0.6rem",
-                    borderRadius: "999px",
-                    background:
-                      regFeeEnabled && !isGatewayBlocked ? "#dcfce7" : "#fef3c7",
-                    color:
-                      regFeeEnabled && !isGatewayBlocked ? "#166534" : "#92400e",
-                  }}
-                >
-                  {regFeeEnabled && !isGatewayBlocked
-                    ? "Active on Registration Form"
-                    : "Inactive (Disabled)"}
-                </span>
-              </div>
-              <p style={{ margin: "0.3rem 0 0", fontSize: "0.875rem", color: "#64748b" }}>
-                Set the college-wide default online fee collected via Stripe or Razorpay. Department, course, or category overrides can be configured below.
-              </p>
+            <div className="registration-fee-heading-row">
+              <h5 style={{ margin: 0, fontWeight: 700, color: "#0f172a" }}>
+                Default Registration Fee
+              </h5>
+              <span
+                className={`registration-fee-status ${
+                  regFeeEnabled && !isGatewayBlocked ? "active" : "inactive"
+                }`}
+              >
+                {regFeeEnabled && !isGatewayBlocked
+                  ? "Active on Registration Form"
+                  : "Inactive (Disabled)"}
+              </span>
             </div>
-            <button
-              type="button"
-              className="btn-save"
-              onClick={handleSaveRegistrationFee}
-              disabled={regFeeSaving}
-            >
-              <FaSave className="btn-icon" />
-              <span>{regFeeSaving ? "Saving..." : "Save Registration Fee"}</span>
-            </button>
           </div>
+          <p className="registration-fee-description">
+            Set the college-wide default online fee collected via Stripe or Razorpay. Department, course, or category overrides can be configured below.
+          </p>
 
           {!regGatewayReady &&
             gatewayStatuses.stripe !== "active" &&
@@ -2542,10 +3153,11 @@ const FeeSetting = () => {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-              gap: "1rem",
+              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+              gap: "0.75rem 1rem",
               alignItems: "end",
             }}
+            className="registration-fee-fields"
           >
             <label
               htmlFor="reg-fee-enabled"
@@ -2624,11 +3236,23 @@ const FeeSetting = () => {
               <span>Allow Manual Fee Waiver (Principal / Admin Approval)</span>
             </label>
           </div>
+
+          <div className="registration-fee-action-row">
+            <button
+              type="button"
+              className="btn-save"
+              onClick={handleSaveRegistrationFee}
+              disabled={regFeeSaving}
+            >
+              <FaSave className="btn-icon" />
+              <span>{regFeeSaving ? "Saving..." : "Save Registration Fee"}</span>
+            </button>
+          </div>
         </div>
 
         {/* ================= DEPARTMENT / COURSE / CATEGORY WISE FEES (#608) ================= */}
         <div
-          className="settings-card"
+          className="settings-card registration-fee-rules-section"
           data-testid="registration-fee-rules-section"
           style={{
             marginBottom: "1.5rem",
@@ -2638,92 +3262,85 @@ const FeeSetting = () => {
             border: "1px solid #e2e8f0",
           }}
         >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "flex-start",
-              gap: "1rem",
-              flexWrap: "wrap",
-              marginBottom: "1rem",
-            }}
-          >
+          <div className="fee-rules-heading">
             <div>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
-                <h5 style={{ margin: 0, fontWeight: 700, color: "#0f172a" }}>
-                  Department / Course / Category wise fees
-                </h5>
-                <span
-                  style={{
-                    fontSize: "0.75rem",
-                    fontWeight: 700,
-                    padding: "0.18rem 0.6rem",
-                    borderRadius: "999px",
-                    background: enableRuleOverrides ? "#dcfce7" : "#fef3c7",
-                    color: enableRuleOverrides ? "#166534" : "#92400e",
-                  }}
-                >
-                  {enableRuleOverrides ? "Rules Active" : "Rules Paused (Using Default)"}
-                </span>
-                <span
-                  style={{
-                    fontSize: "0.75rem",
-                    fontWeight: 700,
-                    padding: "0.18rem 0.6rem",
-                    borderRadius: "999px",
-                    background: "#f1f5f9",
-                    color: "#334155",
-                    border: "1px solid #cbd5e1",
-                  }}
-                >
-                  Currency: {regFeeCurrency}
-                </span>
-              </div>
-              <p style={{ margin: "0.3rem 0 0", fontSize: "0.875rem", color: "#64748b" }}>
+              <h5 style={{ margin: 0, fontWeight: 700, color: "#0f172a" }}>
+                Department / Course / Category wise fees
+              </h5>
+              <p className="fee-rules-description">
                 Override the college default for a specific department, course, or student category. Leave a cell empty to inherit from the parent level; set 0 for no fee.
               </p>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-              <label
-                htmlFor="reg-fee-rules-master-toggle"
+            <div className="fee-rules-badges">
+              <span
                 style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.45rem",
-                  padding: "0.42rem 0.85rem",
-                  borderRadius: "9px",
-                  border: `1px solid ${enableRuleOverrides ? "#86efac" : "#cbd5e1"}`,
-                  background: enableRuleOverrides ? "#f0fdf4" : "#f8fafc",
-                  color: "#0f172a",
-                  fontSize: "0.82rem",
-                  fontWeight: 600,
-                  cursor: ruleOverridesSaving || isGatewayBlocked ? "not-allowed" : "pointer",
-                  userSelect: "none",
+                  fontSize: "0.75rem",
+                  fontWeight: 700,
+                  padding: "0.18rem 0.6rem",
+                  borderRadius: "999px",
+                  background: enableRuleOverrides ? "#dcfce7" : "#fef3c7",
+                  color: enableRuleOverrides ? "#166534" : "#92400e",
                 }}
               >
-                <input
-                  id="reg-fee-rules-master-toggle"
-                  type="checkbox"
-                  checked={enableRuleOverrides}
-                  disabled={ruleOverridesSaving || isGatewayBlocked}
-                  onChange={handleToggleRuleOverrides}
-                />
-                <span>
-                  {ruleOverridesSaving
-                    ? "Updating..."
-                    : "Use Custom Rules"}
-                </span>
-              </label>
-              <button
-                type="button"
-                className="btn-save"
-                onClick={handleSaveRuleMatrix}
-                disabled={matrixSaving || isGatewayBlocked}
+                {enableRuleOverrides ? "Rules Active" : "Rules Paused (Using Default)"}
+              </span>
+              <span
+                style={{
+                  fontSize: "0.75rem",
+                  fontWeight: 700,
+                  padding: "0.18rem 0.6rem",
+                  borderRadius: "999px",
+                  background: "#f1f5f9",
+                  color: "#334155",
+                  border: "1px solid #cbd5e1",
+                }}
               >
-                <FaSave className="btn-icon" />
-                <span>{matrixSaving ? "Saving Rules..." : "Save Matrix Rules"}</span>
-              </button>
+                Currency: {regFeeCurrency}
+              </span>
             </div>
+          </div>
+
+          <div className="fee-rules-toolbar">
+            <label
+              className="fee-rules-toggle"
+              htmlFor="reg-fee-rules-master-toggle"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.45rem",
+                padding: "0.42rem 0.85rem",
+                borderRadius: "9px",
+                border: `1px solid ${enableRuleOverrides ? "#86efac" : "#cbd5e1"}`,
+                background: enableRuleOverrides ? "#f0fdf4" : "#f8fafc",
+                color: "#0f172a",
+                fontSize: "0.82rem",
+                fontWeight: 600,
+                cursor: ruleOverridesSaving || isGatewayBlocked ? "not-allowed" : "pointer",
+                userSelect: "none",
+              }}
+            >
+              <input
+                id="reg-fee-rules-master-toggle"
+                type="checkbox"
+                checked={enableRuleOverrides}
+                disabled={ruleOverridesSaving || isGatewayBlocked}
+                onChange={handleToggleRuleOverrides}
+              />
+              <span>
+                {ruleOverridesSaving
+                  ? "Updating..."
+                  : "Use Custom Rules"}
+              </span>
+            </label>
+            <button
+              type="button"
+              className="btn-save"
+              onClick={handleSaveRuleMatrix}
+              disabled={matrixSaving || isGatewayBlocked}
+            >
+              <FaSave className="btn-icon" />
+              <span>{matrixSaving ? "Saving Rules..." : "Save Matrix Rules"}</span>
+            </button>
           </div>
 
           {!isGatewayBlocked && regFeeEnabled && !enableRuleOverrides && (
@@ -2796,178 +3413,194 @@ const FeeSetting = () => {
             </div>
           )}
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
-              gap: "1rem",
-              marginBottom: "1rem",
-            }}
-          >
-            <div>
-              <label htmlFor="rule-dept-select" className="form-label">
-                Department Scope
-              </label>
-              <select
-                id="rule-dept-select"
-                className="form-input"
-                value={selectedRuleDeptId}
-                disabled={isGatewayBlocked}
-                onChange={(e) => {
-                  setSelectedRuleDeptId(e.target.value);
-                  setSelectedRuleCourseId("");
-                }}
-              >
-                <option value={REG_FEE_SCOPE_ALL_DEPARTMENTS}>
-                  College-wide (Category rules)
-                </option>
-                {ruleDepartments.map((dept) => (
-                  <option key={dept._id} value={dept._id}>
-                    {dept.name} {dept.code ? `(${dept.code})` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="rule-course-select" className="form-label">
-                Course Scope
-              </label>
-              <select
-                id="rule-course-select"
-                className="form-input"
-                value={selectedRuleCourseId}
-                disabled={
-                  isGatewayBlocked ||
-                  selectedRuleDeptId === REG_FEE_SCOPE_ALL_DEPARTMENTS
-                }
-                onChange={(e) => setSelectedRuleCourseId(e.target.value)}
-              >
-                <option value="">
-                  {selectedRuleDeptId === REG_FEE_SCOPE_ALL_DEPARTMENTS
-                    ? "Select a department for course rules"
-                    : "All courses in this department"}
-                </option>
-                {filteredRuleCourses.map((crs) => (
-                  <option key={crs._id} value={crs._id}>
-                    {crs.name} {crs.code ? `(${crs.code})` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Category Matrix Inputs */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
-              gap: "0.75rem",
-              marginBottom: "1.1rem",
-            }}
-          >
-            {(selectedRuleDeptId !== REG_FEE_SCOPE_ALL_DEPARTMENTS
-              ? ["ALL", ...REG_FEE_CATEGORIES]
-              : REG_FEE_CATEGORIES
-            ).map((colKey) => {
-              const activeCellRule = getActiveRuleForCell(colKey);
-              const isAllCol = colKey === "ALL";
-              const isSavedActive = Boolean(activeCellRule && activeCellRule.enabled);
-              return (
-                <div
-                  key={colKey}
-                  style={{
-                    padding: "0.55rem 0.65rem",
-                    borderRadius: "10px",
-                    background: isAllCol
-                      ? "#f0f9ff"
-                      : isSavedActive
-                        ? "#f0fdf4"
-                        : "#ffffff",
-                    border: `1px solid ${
-                      isAllCol
-                        ? "#7dd3fc"
-                        : isSavedActive
-                          ? "#86efac"
-                          : "#e2e8f0"
-                    }`,
+          <section className="fee-rule-scope" aria-labelledby="fee-rule-scope-heading">
+            <h6 id="fee-rule-scope-heading" style={{ marginBottom: "0.75rem" }}>
+              Fee Rule Scope
+            </h6>
+            <div
+              className="fee-rule-scope-fields"
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                gap: "1rem",
+                marginBottom: "1rem",
+              }}
+            >
+              <div>
+                <label htmlFor="rule-dept-select" className="form-label">
+                  Department Scope
+                </label>
+                <select
+                  id="rule-dept-select"
+                  className="form-input"
+                  value={selectedRuleDeptId}
+                  disabled={isGatewayBlocked}
+                  onChange={(e) => {
+                    setSelectedRuleDeptId(e.target.value);
+                    setSelectedRuleCourseId("");
                   }}
                 >
+                  <option value={REG_FEE_SCOPE_ALL_DEPARTMENTS}>
+                    College-wide (Category rules)
+                  </option>
+                  {ruleDepartments.map((dept) => (
+                    <option key={dept._id} value={dept._id}>
+                      {dept.name} {dept.code ? `(${dept.code})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="rule-course-select" className="form-label">
+                  Course Scope
+                </label>
+                <select
+                  id="rule-course-select"
+                  className="form-input"
+                  value={selectedRuleCourseId}
+                  disabled={
+                    isGatewayBlocked ||
+                    selectedRuleDeptId === REG_FEE_SCOPE_ALL_DEPARTMENTS
+                  }
+                  onChange={(e) => setSelectedRuleCourseId(e.target.value)}
+                >
+                  <option value="">
+                    {selectedRuleDeptId === REG_FEE_SCOPE_ALL_DEPARTMENTS
+                      ? "Select a department for course rules"
+                      : "All courses in this department"}
+                  </option>
+                  {filteredRuleCourses.map((crs) => (
+                    <option key={crs._id} value={crs._id}>
+                      {crs.name} {crs.code ? `(${crs.code})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </section>
+
+          {/* Category Matrix Inputs */}
+          <section className="fee-category-section" aria-labelledby="fee-category-heading">
+            <div className="fee-category-heading">
+              <h6 id="fee-category-heading">Category Fee Matrix</h6>
+              <p>
+                Enter a category fee or leave the field blank to inherit the applicable parent or college default.
+              </p>
+            </div>
+            <div
+              className="fee-category-grid"
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
+                gap: "0.75rem",
+                marginBottom: "1.1rem",
+              }}
+            >
+              {(selectedRuleDeptId !== REG_FEE_SCOPE_ALL_DEPARTMENTS
+                ? ["ALL", ...REG_FEE_CATEGORIES]
+                : REG_FEE_CATEGORIES
+              ).map((colKey) => {
+                const activeCellRule = getActiveRuleForCell(colKey);
+                const isAllCol = colKey === "ALL";
+                const isSavedActive = Boolean(activeCellRule && activeCellRule.enabled);
+                return (
                   <div
+                    key={colKey}
+                    className={`fee-category-card ${isAllCol ? "is-base" : ""}`}
                     style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: "0.35rem",
-                      marginBottom: "0.25rem",
+                      padding: "0.55rem 0.65rem",
+                      borderRadius: "10px",
+                      background: isAllCol
+                        ? "#f0f9ff"
+                        : isSavedActive
+                          ? "#f0fdf4"
+                          : "#ffffff",
+                      border: `1px solid ${
+                        isAllCol
+                          ? "#7dd3fc"
+                          : isSavedActive
+                            ? "#86efac"
+                            : "#e2e8f0"
+                      }`,
                     }}
                   >
-                    <label
-                      htmlFor={`rule-cell-${colKey}`}
-                      className="form-label"
+                    <div
                       style={{
-                        fontSize: "0.78rem",
-                        marginBottom: 0,
-                        fontWeight: isAllCol ? 700 : 600,
-                        color: isAllCol ? "#0369a1" : "#334155",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "0.35rem",
+                        marginBottom: "0.25rem",
                       }}
                     >
-                      {isAllCol ? "All categories" : colKey}
-                    </label>
-                    {activeCellRule && (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteRule(activeCellRule)}
-                        title="Delete override and revert to inherited fee"
+                      <label
+                        htmlFor={`rule-cell-${colKey}`}
+                        className="form-label"
                         style={{
-                          border: "none",
-                          background: "transparent",
-                          color: "#b91c1c",
-                          fontSize: "0.72rem",
-                          fontWeight: 600,
-                          cursor: "pointer",
-                          padding: 0,
+                          fontSize: "0.78rem",
+                          marginBottom: 0,
+                          fontWeight: isAllCol ? 700 : 600,
+                          color: isAllCol ? "#0369a1" : "#334155",
                         }}
                       >
-                        Clear
-                      </button>
+                        {isAllCol ? "All categories" : colKey}
+                      </label>
+                      {activeCellRule && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteRule(activeCellRule)}
+                          title="Delete override and revert to inherited fee"
+                          style={{
+                            border: "none",
+                            background: "transparent",
+                            color: "#b91c1c",
+                            fontSize: "0.72rem",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            padding: 0,
+                          }}
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id={`rule-cell-${colKey}`}
+                      type="number"
+                      min="0"
+                      max="1000000"
+                      step="1"
+                      className="form-input"
+                      disabled={isGatewayBlocked}
+                      placeholder={getInheritedPlaceholder(colKey)}
+                      value={matrixInputs[colKey] ?? ""}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setMatrixInputs((prev) => ({ ...prev, [colKey]: val }));
+                        setMatrixErrors((prev) => {
+                          if (!prev[colKey]) return prev;
+                          const next = { ...prev };
+                          delete next[colKey];
+                          return next;
+                        });
+                      }}
+                    />
+                    {isAllCol && (
+                      <div className="fee-category-helper" style={{ fontSize: "0.7rem", color: "#0369a1", marginTop: "0.2rem" }}>
+                        Base for this scope
+                      </div>
+                    )}
+                    {matrixErrors[colKey] && (
+                      <div style={{ color: "#b91c1c", fontSize: "0.74rem", marginTop: "0.2rem" }}>
+                        {matrixErrors[colKey]}
+                      </div>
                     )}
                   </div>
-                  <input
-                    id={`rule-cell-${colKey}`}
-                    type="number"
-                    min="0"
-                    max="1000000"
-                    step="1"
-                    className="form-input"
-                    disabled={isGatewayBlocked}
-                    placeholder={getInheritedPlaceholder(colKey)}
-                    value={matrixInputs[colKey] ?? ""}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setMatrixInputs((prev) => ({ ...prev, [colKey]: val }));
-                      setMatrixErrors((prev) => {
-                        if (!prev[colKey]) return prev;
-                        const next = { ...prev };
-                        delete next[colKey];
-                        return next;
-                      });
-                    }}
-                  />
-                  {isAllCol && (
-                    <div style={{ fontSize: "0.7rem", color: "#0369a1", marginTop: "0.2rem" }}>
-                      Base for this scope
-                    </div>
-                  )}
-                  {matrixErrors[colKey] && (
-                    <div style={{ color: "#b91c1c", fontSize: "0.74rem", marginTop: "0.2rem" }}>
-                      {matrixErrors[colKey]}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          </section>
 
           {confirmDeleteRule && (
             <div
@@ -3029,19 +3662,13 @@ const FeeSetting = () => {
           )}
 
           {/* Live Fee Preview Simulator (immediately below Matrix) */}
-          <div
-            style={{
-              marginBottom: "1.35rem",
-              padding: "0.9rem 1rem",
-              borderRadius: "10px",
-              background: "#f8fafc",
-              border: "1px solid #e2e8f0",
-            }}
-          >
-            <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "#0f172a", marginBottom: "0.55rem" }}>
-              Live Student Fee Preview (Test Effective Rule Priority)
+          <div className="fee-preview-panel">
+            <div className="fee-preview-heading">
+              <h6>Live Student Fee Preview</h6>
+              <p>Test Effective Rule Priority</p>
             </div>
             <div
+              className="fee-preview-grid"
               style={{
                 display: "grid",
                 gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
@@ -3049,60 +3676,70 @@ const FeeSetting = () => {
                 alignItems: "center",
               }}
             >
-              <select
-                aria-label="Preview Department"
-                className="form-input"
-                value={previewDeptId}
-                onChange={(e) => {
-                  setPreviewDeptId(e.target.value);
-                  setPreviewCourseId("");
-                }}
-              >
-                <option value="">Any Department</option>
-                {ruleDepartments.map((d) => (
-                  <option key={d._id} value={d._id}>
-                    {d.name}
+              <div className="fee-preview-field">
+                <label htmlFor="fee-preview-department" className="form-label">
+                  Department
+                </label>
+                <select
+                  id="fee-preview-department"
+                  aria-label="Preview Department"
+                  className="form-input"
+                  value={previewDeptId}
+                  onChange={(e) => {
+                    setPreviewDeptId(e.target.value);
+                    setPreviewCourseId("");
+                  }}
+                >
+                  <option value="">Any Department</option>
+                  {ruleDepartments.map((d) => (
+                    <option key={d._id} value={d._id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="fee-preview-field">
+                <label htmlFor="fee-preview-course" className="form-label">
+                  Course
+                </label>
+                <select
+                  id="fee-preview-course"
+                  aria-label="Preview Course"
+                  className="form-input"
+                  value={previewCourseId}
+                  disabled={!previewDeptId}
+                  onChange={(e) => setPreviewCourseId(e.target.value)}
+                >
+                  <option value="">
+                    {previewDeptId ? "Any Course" : "Select Dept for Course"}
                   </option>
-                ))}
-              </select>
-              <select
-                aria-label="Preview Course"
-                className="form-input"
-                value={previewCourseId}
-                disabled={!previewDeptId}
-                onChange={(e) => setPreviewCourseId(e.target.value)}
-              >
-                <option value="">
-                  {previewDeptId ? "Any Course" : "Select Dept for Course"}
-                </option>
-                {previewFilteredCourses.map((c) => (
-                  <option key={c._id} value={c._id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Preview Category"
-                className="form-input"
-                value={previewCategory}
-                onChange={(e) => setPreviewCategory(e.target.value)}
-              >
-                {REG_FEE_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
-              <div
-                style={{
-                  padding: "0.5rem 0.75rem",
-                  borderRadius: "8px",
-                  background: previewResolved.amount > 0 ? "#eff6ff" : "#ecfdf5",
-                  border: `1px solid ${previewResolved.amount > 0 ? "#bfdbfe" : "#a7f3d0"}`,
-                  color: previewResolved.amount > 0 ? "#1e40af" : "#065f46",
-                  fontSize: "0.82rem",
-                }}
-              >
+                  {previewFilteredCourses.map((c) => (
+                    <option key={c._id} value={c._id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="fee-preview-field">
+                <label htmlFor="fee-preview-category" className="form-label">
+                  Category
+                </label>
+                <select
+                  id="fee-preview-category"
+                  aria-label="Preview Category"
+                  className="form-input"
+                  value={previewCategory}
+                  onChange={(e) => setPreviewCategory(e.target.value)}
+                >
+                  {REG_FEE_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="fee-preview-result">
+                <span className="fee-preview-result-label">Effective Fee</span>
                 <strong>
                   {previewResolved.source === "DISABLED"
                     ? "Disabled"
@@ -3110,7 +3747,7 @@ const FeeSetting = () => {
                       ? "No Fee (₹0)"
                       : formatFeeCurrency(previewResolved.amount, regFeeCurrency)}
                 </strong>
-                <div style={{ fontSize: "0.73rem", opacity: 0.9 }}>
+                <div className="fee-preview-result-description">
                   {previewResolved.label}
                 </div>
               </div>
@@ -3118,8 +3755,9 @@ const FeeSetting = () => {
           </div>
 
           {/* Configured Rules Summary (Grouped + Filterable) */}
-          <div>
+          <div className="configured-rules-section">
             <div
+              className="configured-rules-toolbar"
               style={{
                 display: "flex",
                 justifyContent: "space-between",
@@ -3134,6 +3772,7 @@ const FeeSetting = () => {
               </h6>
               {feeRules.length > 0 && (
                 <div
+                  className="configured-rules-controls"
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -3166,6 +3805,7 @@ const FeeSetting = () => {
                     ))}
                   </select>
                   <label
+                    className="configured-rules-current-scope"
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
@@ -3198,37 +3838,62 @@ const FeeSetting = () => {
                 No configured rules match the active filter.
               </p>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
-                {groupedFeeRules.map((group) => (
-                  <div
-                    key={group.groupKey}
-                    style={{
-                      border: "1px solid #e2e8f0",
-                      borderRadius: "10px",
-                      overflow: "hidden",
-                      background: "#ffffff",
-                    }}
-                  >
+              <div className="configured-rule-group-list" style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+                {groupedFeeRules.map((group) => {
+                  const isExpanded = expandedFeeRuleGroups.has(group.groupKey);
+                  const tableId = `configured-rule-table-${group.groupKey}`;
+                  return (
                     <div
+                      key={group.groupKey}
+                      className="configured-rule-group"
                       style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "0.75rem",
-                        flexWrap: "wrap",
-                        padding: "0.55rem 0.85rem",
-                        background: "#f8fafc",
-                        borderBottom: "1px solid #e2e8f0",
+                        border: "1px solid #e2e8f0",
+                        borderRadius: "10px",
+                        overflow: "hidden",
+                        background: "#ffffff",
                       }}
                     >
-                      <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "#0f172a" }}>
-                        {group.deptName} → {group.courseName}{" "}
-                        <span style={{ color: "#64748b", fontWeight: 500 }}>
-                          ({group.rules.length})
-                        </span>
-                      </div>
+                      <div
+                        className="configured-rule-group-header"
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "0.75rem",
+                          flexWrap: "wrap",
+                          padding: "0.55rem 0.85rem",
+                          background: "#f8fafc",
+                          borderBottom: "1px solid #e2e8f0",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="configured-rule-toggle"
+                          aria-expanded={isExpanded}
+                          aria-controls={tableId}
+                          onClick={() => {
+                            setExpandedFeeRuleGroups((current) => {
+                              const next = new Set(current);
+                              if (next.has(group.groupKey)) {
+                                next.delete(group.groupKey);
+                              } else {
+                                next.add(group.groupKey);
+                              }
+                              return next;
+                            });
+                          }}
+                        >
+                          <span className="configured-rule-group-title">
+                            {group.deptName} → {group.courseName}{" "}
+                            <span style={{ color: "#64748b", fontWeight: 500 }}>
+                              ({group.rules.length})
+                            </span>
+                          </span>
+                          <span className="configured-rule-chevron" aria-hidden="true" />
+                        </button>
                       <button
                         type="button"
+                        className="configured-rule-edit-matrix"
                         onClick={() => handleLoadGroupIntoMatrix(group)}
                         style={{
                           padding: "0.25rem 0.65rem",
@@ -3244,9 +3909,18 @@ const FeeSetting = () => {
                         Edit in Matrix
                       </button>
                     </div>
-                    <div style={{ overflowX: "auto" }}>
+                    <div
+                      id={tableId}
+                      className={`configured-rule-table-expander ${
+                        isExpanded ? "is-expanded" : ""
+                      }`}
+                      aria-hidden={!isExpanded}
+                      inert={!isExpanded}
+                    >
+                      <div className="configured-rule-table-expander-inner">
+                        <div className="configured-rule-table-wrap" style={{ overflowX: "auto" }}>
                       <table
-                        className="table"
+                        className="table configured-rule-table"
                         style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.84rem", marginBottom: 0 }}
                       >
                         <thead>
@@ -3263,13 +3937,19 @@ const FeeSetting = () => {
                             const isEditing = editingRuleId === rule._id;
                             const busy = ruleActionBusyId === rule._id;
                             return (
-                              <tr key={rule._id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                              <tr
+                                key={rule._id}
+                                className={`configured-rule-row ${
+                                  !rule.enabled && !rule.isOrphaned ? "is-disabled" : ""
+                                }`}
+                                style={{ borderBottom: "1px solid #f1f5f9" }}
+                              >
                                 <td style={{ padding: "0.5rem 0.75rem", fontWeight: rule.category ? 500 : 700 }}>
                                   {catLabel}
                                 </td>
                                 <td style={{ padding: "0.5rem 0.75rem" }}>
                                   {isEditing ? (
-                                    <div style={{ display: "flex", gap: "0.35rem", alignItems: "center" }}>
+                                    <div className="configured-rule-edit-amount" style={{ display: "flex", gap: "0.35rem", alignItems: "center" }}>
                                       <input
                                         type="number"
                                         min="0"
@@ -3282,7 +3962,7 @@ const FeeSetting = () => {
                                       />
                                       <button
                                         type="button"
-                                        className="btn-save"
+                                        className="btn-save configured-rule-action action-edit"
                                         style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem" }}
                                         disabled={busy}
                                         onClick={() => handleSaveInlineRuleAmount(rule)}
@@ -3291,6 +3971,7 @@ const FeeSetting = () => {
                                       </button>
                                       <button
                                         type="button"
+                                        className="configured-rule-action action-cancel"
                                         style={{
                                           padding: "0.25rem 0.5rem",
                                           fontSize: "0.78rem",
@@ -3315,19 +3996,20 @@ const FeeSetting = () => {
                                 </td>
                                 <td style={{ padding: "0.5rem 0.75rem" }}>
                                   {rule.isOrphaned ? (
-                                    <span style={{ color: "#b45309", fontWeight: 600 }} title={rule.orphanReason || ""}>
+                                    <span className="configured-rule-status orphaned" title={rule.orphanReason || ""}>
                                       Orphaned / Inactive
                                     </span>
                                   ) : rule.enabled ? (
-                                    <span style={{ color: "#047857", fontWeight: 600 }}>Enabled</span>
+                                    <span className="configured-rule-status enabled">Enabled</span>
                                   ) : (
-                                    <span style={{ color: "#64748b", fontWeight: 600 }}>Disabled</span>
+                                    <span className="configured-rule-status disabled">Disabled</span>
                                   )}
                                 </td>
                                 <td style={{ padding: "0.5rem 0.75rem" }}>
-                                  <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
+                                  <div className="configured-rule-actions" style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
                                     <button
                                       type="button"
+                                      className="configured-rule-action action-edit"
                                       disabled={busy || isGatewayBlocked}
                                       onClick={() => {
                                         setEditingRuleId(rule._id);
@@ -3347,6 +4029,9 @@ const FeeSetting = () => {
                                     </button>
                                     <button
                                       type="button"
+                                      className={`configured-rule-action ${
+                                        rule.enabled ? "action-disable" : "action-enable"
+                                      }`}
                                       disabled={busy || isGatewayBlocked}
                                       onClick={() => handleToggleRuleEnabled(rule)}
                                       style={{
@@ -3372,6 +4057,7 @@ const FeeSetting = () => {
                                     </button>
                                     <button
                                       type="button"
+                                      className="configured-rule-action action-delete"
                                       disabled={busy}
                                       onClick={() => setConfirmDeleteRule(rule)}
                                       style={{
@@ -3394,9 +4080,12 @@ const FeeSetting = () => {
                           })}
                         </tbody>
                       </table>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
