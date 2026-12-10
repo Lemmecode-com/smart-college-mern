@@ -343,6 +343,18 @@ const registrationPaymentSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    resumeLinkTokenHash: {
+      type: String,
+      default: null,
+    },
+    resumeLinkTokenExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    resumeLinkTokenUsedAt: {
+      type: Date,
+      default: null,
+    },
     processedWebhookEventIds: {
       type: [String],
       default: [],
@@ -466,6 +478,7 @@ registrationPaymentSchema.index({ stripeSessionId: 1 }, { sparse: true });
 registrationPaymentSchema.index({ stripePaymentIntentId: 1 }, { sparse: true });
 registrationPaymentSchema.index({ transactionId: 1 }, { sparse: true });
 registrationPaymentSchema.index({ paymentTokenHash: 1 }, { sparse: true });
+registrationPaymentSchema.index({ resumeLinkTokenHash: 1 }, { sparse: true });
 registrationPaymentSchema.index({ "attempts.orderId": 1 }, { sparse: true });
 registrationPaymentSchema.index({ "attempts.sessionId": 1 }, { sparse: true });
 registrationPaymentSchema.index({ processedWebhookEventIds: 1 }, { sparse: true });

@@ -1,5 +1,4 @@
 const mongoose = require("mongoose");
-const bcrypt = require("bcryptjs");
 
 const Department = require("../models/department.model");
 const Course = require("../models/course.model");
@@ -22,18 +21,23 @@ const {
 } = require("../utils/constants");
 const emailService = require("../services/email.service");
 const {
-  SETTLED_STATUSES,
   generatePaymentTokenPair,
+  issueRegistrationResumeLinkToken,
+  dispatchRegistrationResumeLinkEmail,
   resolveRegistrationFee,
   buildFeeConfigSnapshot,
   buildTransactionEvent,
   getCollegePublicPaymentOptions,
   sanitizePublicRegistrationPayment,
-  probeGatewayAndReconcileIfPaid,
 } = require("../services/registrationPayment.service");
+const {
+  REGISTRATION_RESUME_LINK_MESSAGE,
+} = require("../utils/registrationResume.utils");
 const collegeService = require("../services/college.service");
 const logger = require("../utils/logger");
 const auditLogService = require("../services/auditLog.service");
+const securityAuditService = require("../services/securityAudit.service");
+const { hashRegistrationResumeEmail } = require("../utils/registrationResume.utils");
 const { getStorageProvider } = require("../services/storage");
 const { createPromotionDecision } = require("../services/promotionDecision.service");
 const { checkAlumniEligibility } = require("../services/alumniEligibility.service");
@@ -49,6 +53,31 @@ const {
 const { expandAllowedFormats } = require("../utils/fileValidation");
 const DocumentService = require("../services/document.service");
 const Document = require("../models/document.model");
+
+async function logRegistrationResumeRequested({ req, college, email, ineligible = false }) {
+  try {
+    await securityAuditService.logEvent({
+      eventType: ineligible
+        ? "REGISTRATION_RESUME_LINK_INELIGIBLE"
+        : "REGISTRATION_RESUME_LINK_REQUESTED",
+      category: "AUTHENTICATION",
+      severity: "LOW",
+      collegeId: college?._id || null,
+      ipAddress: req.ip || req.connection?.remoteAddress || "unknown",
+      userAgent: req.get?.("user-agent"),
+      endpoint: req.originalUrl,
+      method: req.method,
+      statusCode: 200,
+      metadata: {
+        hashedEmail: hashRegistrationResumeEmail(college?.code, email),
+      },
+    });
+  } catch {
+    logger.logWarning("Could not audit registration payment resume request", {
+      collegeId: college?._id,
+    });
+  }
+}
 
 const resolveDocumentRef = async (student, fieldPath) => {
   if (!fieldPath) return null;
@@ -241,105 +270,64 @@ exports.registerStudent = async (req, res, next) => {
       throw new AppError("Course is inactive and not accepting registrations", 400, "COURSE_INACTIVE");
     }
 
-    // 3️⃣ Prevent duplicate email BEFORE touching storage, OR resume PENDING_PAYMENT draft with password proof
+    // 3️⃣ Prevent duplicate email BEFORE touching storage, or resend a resume link for pending payment
     const normalizedEmail = String(email || "").trim().toLowerCase();
-    const existingUser = await User.findOne({ email: normalizedEmail });
+    const existingUser = await User.findOne({ email: normalizedEmail }).select("_id");
     const exists = await Student.findOne({
       email: normalizedEmail,
       college_id: college._id,
     });
 
     if (exists && exists.status === STUDENT_STATUS.PENDING_PAYMENT) {
-      const passwordMatches =
-        existingUser &&
-        password &&
-        String(existingUser._id) === String(exists.user_id) &&
-        (await bcrypt.compare(String(password), existingUser.password));
-
-      if (!passwordMatches) {
-        throw new AppError(
-          "A registration draft with this email already awaits payment. Enter your registration email and password to resume payment.",
-          409,
-          "DUPLICATE_EMAIL",
-        );
-      }
-
-      let existingPayment = await RegistrationPayment.findOne({
-        college_id: college._id,
-        student_id: exists._id,
-      });
-
-      if (!existingPayment) {
-        const snapshot = buildFeeConfigSnapshot(college);
-        const tokenPair = generatePaymentTokenPair();
-        existingPayment = await RegistrationPayment.create({
+      const [existingPayment, linkedUser] = await Promise.all([
+        RegistrationPayment.findOne({
           college_id: college._id,
           student_id: exists._id,
-          feeConfigSnapshot: snapshot,
-          amount: snapshot.amount,
-          currency: snapshot.currency,
-          status: REGISTRATION_PAYMENT_STATUS.INITIATED,
-          paymentTokenHash: tokenPair.tokenHash,
-          paymentTokenExpiresAt: tokenPair.expiresAt,
-          events: [
-            buildTransactionEvent({
-              eventType: "REGISTRATION_PAYMENT_INITIATED",
-              source: "REGISTRATION_INIT",
-              previousStatus: null,
-              newStatus: REGISTRATION_PAYMENT_STATUS.INITIATED,
-              notes: "Created missing registration fee ledger during draft resume",
-              metadata: { feeConfigSnapshot: snapshot },
-            }),
-          ],
-        });
-        await Student.updateOne(
-          { _id: exists._id },
-          {
-            $set: {
-              registrationPaymentId: existingPayment._id,
-              registrationFeeStatus: STUDENT_REGISTRATION_FEE_STATUS.PENDING,
-            },
-          },
-        );
-      }
-
-      // Layer-2 gateway check: if student already paid at gateway before DB sync, recover cleanly
-      if (!SETTLED_STATUSES.has(existingPayment.status)) {
-        await probeGatewayAndReconcileIfPaid(existingPayment, {
-          source: "CHECKOUT_API",
-          req,
-        });
-      }
-
-      const refreshedStudent = await Student.findById(exists._id);
-      const refreshedPayment = await RegistrationPayment.findById(existingPayment._id);
-      const paymentOptions = await getCollegePublicPaymentOptions(college._id);
-      const tokenPair = generatePaymentTokenPair();
-
-      refreshedPayment.paymentTokenHash = tokenPair.tokenHash;
-      refreshedPayment.paymentTokenExpiresAt = tokenPair.expiresAt;
-      await refreshedPayment.save();
-
-      const alreadySettled =
-        SETTLED_STATUSES.has(refreshedPayment.status) ||
-        refreshedStudent.status !== STUDENT_STATUS.PENDING_PAYMENT;
-
-      return ApiResponse.success(
-        res,
-        {
-          resumed: true,
-          alreadySettled,
-          requiresPayment: !alreadySettled,
-          student: refreshedStudent,
-          registrationPayment: sanitizePublicRegistrationPayment(refreshedPayment),
-          paymentToken: tokenPair.rawToken,
-          paymentTokenExpiresAt: tokenPair.expiresAt,
-          paymentOptions,
-        },
-        alreadySettled
-          ? "Your registration fee payment was verified. Your application is in the college approval queue."
-          : "Resumed pending registration draft. Complete fee payment to submit your application.",
+        }),
+        User.findById(exists.user_id).select("isActive"),
+      ]);
+      const ineligiblePaymentStatuses = new Set([
+        REGISTRATION_PAYMENT_STATUS.SUCCESSFUL,
+        REGISTRATION_PAYMENT_STATUS.PAID,
+        REGISTRATION_PAYMENT_STATUS.WAIVED,
+        REGISTRATION_PAYMENT_STATUS.REFUNDED,
+        REGISTRATION_PAYMENT_STATUS.PARTIALLY_REFUNDED,
+        REGISTRATION_PAYMENT_STATUS.DISPUTED,
+        REGISTRATION_PAYMENT_STATUS.CHARGED_BACK,
+      ]);
+      const canIssueResumeLink = Boolean(
+        existingPayment &&
+        linkedUser?.isActive === true &&
+        exists.disputeHold === false &&
+        !ineligiblePaymentStatuses.has(existingPayment.status) &&
+        existingPayment.dispute?.status !== "OPEN" &&
+        existingPayment.dispute?.status !== "UNDER_REVIEW",
       );
+      await logRegistrationResumeRequested({
+        req,
+        college,
+        email: exists.email,
+        ineligible: !canIssueResumeLink,
+      });
+      if (canIssueResumeLink) {
+        try {
+          const issued = await issueRegistrationResumeLinkToken(existingPayment._id);
+          if (issued) {
+            dispatchRegistrationResumeLinkEmail({
+              rawToken: issued.rawToken,
+              payment: issued.payment,
+              student: exists,
+              college,
+            });
+          }
+        } catch {
+          logger.logError("Could not issue registration payment resume link", {
+            collegeId: college._id,
+          });
+        }
+      }
+
+      return ApiResponse.success(res, null, REGISTRATION_RESUME_LINK_MESSAGE);
     }
 
     if (exists || existingUser) {
@@ -722,6 +710,29 @@ exports.registerStudent = async (req, res, next) => {
 
           registeredStud.registrationPaymentId = registrationPaymentRecord._id;
           await registeredStud.save();
+
+          try {
+            const resumeLink = await issueRegistrationResumeLinkToken(
+              registrationPaymentRecord._id,
+            );
+            if (resumeLink) {
+              await logRegistrationResumeRequested({
+                req,
+                college,
+                email: registeredStud.email,
+              });
+              dispatchRegistrationResumeLinkEmail({
+                rawToken: resumeLink.rawToken,
+                payment: resumeLink.payment,
+                student: registeredStud,
+                college,
+              });
+            }
+          } catch {
+            logger.logError("Could not issue registration payment resume link", {
+              collegeId: college._id,
+            });
+          }
         } catch (regPayError) {
           await Student.deleteOne({ _id: registeredStud._id });
           await User.deleteOne({ _id: user._id });

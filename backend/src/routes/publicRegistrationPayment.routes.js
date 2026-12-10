@@ -1,8 +1,13 @@
 const express = require("express");
 const router = express.Router();
-const { publicLimiter } = require("../middlewares/rateLimit.middleware");
+const {
+  registrationResumeEmailLimiter,
+  registrationResumeIpLimiter,
+} = require("../middlewares/rateLimit.middleware");
 const {
   resumeRegistrationPayment,
+  requestRegistrationPaymentResumeLink,
+  redeemRegistrationPaymentResumeLink,
   getCheckoutSessionDetails,
   createCheckoutOrder,
   cancelActiveAttempt,
@@ -13,7 +18,14 @@ const {
 } = require("../controllers/registrationPayment.controller");
 
 // Public scoped endpoints under /api/public/registration-fee
-router.post("/resume", publicLimiter, resumeRegistrationPayment);
+router.post("/resume", resumeRegistrationPayment);
+router.post(
+  "/resume-link",
+  registrationResumeIpLimiter,
+  registrationResumeEmailLimiter,
+  requestRegistrationPaymentResumeLink,
+);
+router.post("/resume-link/redeem", redeemRegistrationPaymentResumeLink);
 router.get("/:paymentId/status", getCheckoutSessionDetails);
 router.post("/:paymentId/checkout", createCheckoutOrder);
 router.post("/:paymentId/cancel-attempt", cancelActiveAttempt);

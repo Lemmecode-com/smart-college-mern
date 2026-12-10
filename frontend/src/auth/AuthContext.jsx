@@ -13,6 +13,8 @@ const PUBLIC_EXACT_ROUTES = new Set([
   "/forgot-password",
   "/verify-otp",
   "/register",
+  "/registration-payment/success",
+  "/registration-payment/cancel",
 ]);
 const PUBLIC_PREFIX_ROUTES = ["/register/", "/reupload-document/"];
 

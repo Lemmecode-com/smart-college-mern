@@ -56,6 +56,7 @@ import LandingPage from "./pages/LandingPage";
 /* ================= AUTH ================= */
 import Login from "./pages/auth/Login";
 import StudentRegister from "./pages/auth/StudentRegister";
+import RegistrationPaymentLink from "./pages/auth/RegistrationPaymentLink";
 import RegistrationPaymentSuccess from "./pages/auth/RegistrationPaymentSuccess";
 import RegistrationPaymentCancel from "./pages/auth/RegistrationPaymentCancel";
 import ReuploadDocument from "./pages/auth/ReuploadDocument";
@@ -671,6 +672,10 @@ function AppContent({
                   <StudentRegister />
                 </GuestRoute>
               }
+            />
+            <Route
+              path="/register/pay/:token"
+              element={<RegistrationPaymentLink />}
             />
             <Route
               path="/registration-payment/success"

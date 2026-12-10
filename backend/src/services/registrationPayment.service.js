@@ -14,6 +14,7 @@ const logger = require("../utils/logger");
 const auditLogService = require("./auditLog.service");
 const securityAuditService = require("./securityAudit.service");
 const emailService = require("./email.service");
+const { buildFrontendUrl } = require("../utils/urlBuilder");
 const {
   STUDENT_STATUS,
   REGISTRATION_PAYMENT_STATUS,
@@ -22,6 +23,7 @@ const {
 } = require("../utils/constants");
 
 const PAYMENT_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
+const REGISTRATION_RESUME_LINK_TTL_MS = 45 * 60 * 1000;
 
 const SETTLED_STATUSES = new Set([
   REGISTRATION_PAYMENT_STATUS.SUCCESSFUL,
@@ -74,6 +76,82 @@ function generatePaymentTokenPair() {
     tokenHash: hashPaymentToken(rawToken),
     expiresAt: new Date(Date.now() + PAYMENT_TOKEN_TTL_MS),
   };
+}
+
+function hashRegistrationResumeToken(rawToken) {
+  return crypto
+    .createHash("sha256")
+    .update(String(rawToken || ""))
+    .digest("hex");
+}
+
+function generateRegistrationResumeTokenPair() {
+  const rawToken = crypto.randomBytes(32).toString("hex");
+  return {
+    rawToken,
+    tokenHash: hashRegistrationResumeToken(rawToken),
+    expiresAt: new Date(Date.now() + REGISTRATION_RESUME_LINK_TTL_MS),
+  };
+}
+
+async function issueRegistrationResumeLinkToken(paymentId) {
+  const tokenPair = generateRegistrationResumeTokenPair();
+  const payment = await RegistrationPayment.findOneAndUpdate(
+    { _id: paymentId },
+    {
+      $set: {
+        resumeLinkTokenHash: tokenPair.tokenHash,
+        resumeLinkTokenExpiresAt: tokenPair.expiresAt,
+        resumeLinkTokenUsedAt: null,
+      },
+    },
+    { new: true },
+  );
+
+  if (!payment) return null;
+  return { ...tokenPair, payment };
+}
+
+function dispatchRegistrationResumeLinkEmail({ rawToken, payment, student, college }) {
+  setImmediate(() => {
+    let resumeUrl;
+    try {
+      resumeUrl = buildFrontendUrl(`/register/pay/${encodeURIComponent(rawToken)}`);
+    } catch {
+      logger.logError("Could not build registration payment resume link", {
+        collegeId: college?._id,
+        registrationPaymentId: payment?._id,
+      });
+      return;
+    }
+
+    emailService
+      .sendRegistrationPaymentResumeLink({
+        to: student.email,
+        studentName: student.fullName,
+        collegeName: college.name,
+        collegeId: college._id,
+        resumeUrl,
+      })
+      .catch(() => {
+        logger.logError("Failed to send registration payment resume link", {
+          collegeId: college?._id,
+          registrationPaymentId: payment?._id,
+        });
+      });
+  });
+}
+
+async function markRegistrationResumeLinkUsed(paymentId) {
+  return RegistrationPayment.findOneAndUpdate(
+    {
+      _id: paymentId,
+      resumeLinkTokenHash: { $ne: null },
+      resumeLinkTokenUsedAt: null,
+    },
+    { $set: { resumeLinkTokenUsedAt: new Date() } },
+    { new: true },
+  );
 }
 
 /**
@@ -401,6 +479,9 @@ function sanitizePublicRegistrationPayment(payment) {
   if (!payment) return null;
   const obj = payment.toObject ? payment.toObject() : { ...payment };
   delete obj.paymentTokenHash;
+  delete obj.resumeLinkTokenHash;
+  delete obj.resumeLinkTokenExpiresAt;
+  delete obj.resumeLinkTokenUsedAt;
   return obj;
 }
 
@@ -426,7 +507,7 @@ async function verifyScopedPaymentToken({ rawToken, studentId = null, collegeId 
     new Date(payment.paymentTokenExpiresAt).getTime() < Date.now()
   ) {
     throw new AppError(
-      "Registration payment link expired. Re-submit your registration email and password to resume payment.",
+      "Registration payment link expired. Request a new email link to continue.",
       401,
       "PAYMENT_TOKEN_EXPIRED",
     );
@@ -759,6 +840,7 @@ async function settleRegistrationPaymentSuccess({
       student.status = STUDENT_STATUS.PENDING;
     }
     if (SETTLED_STATUSES.has(existing.status)) {
+      await markRegistrationResumeLinkUsed(existing._id);
       await dispatchPostPaymentEmails({ payment: existing, student });
     }
     return { payment: existing, student, alreadyPaid: SETTLED_STATUSES.has(existing.status) };
@@ -820,6 +902,7 @@ async function settleRegistrationPaymentSuccess({
 
   // Idempotent return if already settled
   if (SETTLED_STATUSES.has(existing.status)) {
+    await markRegistrationResumeLinkUsed(existing._id);
     if (student.status === STUDENT_STATUS.PENDING_PAYMENT) {
       await Student.updateOne(
         { _id: student._id, status: STUDENT_STATUS.PENDING_PAYMENT },
@@ -878,6 +961,9 @@ async function settleRegistrationPaymentSuccess({
       ...(stripePaymentIntentId ? { stripePaymentIntentId } : {}),
       receiptNumber,
       paidAt: existing.paidAt || now,
+      ...(existing.resumeLinkTokenHash
+        ? { resumeLinkTokenUsedAt: existing.resumeLinkTokenUsedAt || now }
+        : {}),
       activeOrderId: null,
       activeSessionId: null,
       ...(source === "CRON" || source === "MANUAL_RECONCILE"
@@ -907,6 +993,9 @@ async function settleRegistrationPaymentSuccess({
 
   if (!updatedPayment) {
     const reloaded = await RegistrationPayment.findById(existing._id);
+    if (reloaded && SETTLED_STATUSES.has(reloaded.status)) {
+      await markRegistrationResumeLinkUsed(reloaded._id);
+    }
     if (student.status === STUDENT_STATUS.PENDING_PAYMENT && reloaded && SETTLED_STATUSES.has(reloaded.status)) {
       await Student.updateOne(
         { _id: student._id, status: STUDENT_STATUS.PENDING_PAYMENT },
@@ -1627,6 +1716,11 @@ module.exports = {
   RETRIABLE_STATUSES,
   hashPaymentToken,
   generatePaymentTokenPair,
+  hashRegistrationResumeToken,
+  generateRegistrationResumeTokenPair,
+  issueRegistrationResumeLinkToken,
+  dispatchRegistrationResumeLinkEmail,
+  markRegistrationResumeLinkUsed,
   resolveCollegeRegistrationFeePolicy,
   resolveRegistrationFee,
   buildFeeConfigSnapshot,

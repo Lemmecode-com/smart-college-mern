@@ -41,6 +41,7 @@ const {
   encrypt,
 } = require("../../src/utils/encryption.util");
 const { STUDENT_STATUS, ROLE } = require("../../src/utils/constants");
+const { REGISTRATION_RESUME_LINK_MESSAGE } = require("../../src/utils/registrationResume.utils");
 
 const RZP_KEY_SECRET = "test_rzp_secret_608";
 const RZP_WEBHOOK_SECRET = "test_rzp_whsec_608";
@@ -460,23 +461,24 @@ describe("Issue #608 — Registration Fee Collection & Governance Safeguards", (
     expect(blockedApprove.status).toBe(409);
     expect(blockedApprove.body.error.code).toBe("REGISTRATION_FEE_UNPAID");
 
-    // Wrong password resume blocked without duplicate users
+    // Duplicate PENDING_PAYMENT registration with wrong password still returns generic message (magic-link flow)
     const wrongResume = await request(app)
       .post(`/api/students/register/${collegeA.code}`)
       .send(buildRegPayload({ email: payload.email, password: "WrongPass@123" }));
-    expect(wrongResume.status).toBe(409);
+    expect(wrongResume.status).toBe(200);
+    expect(wrongResume.body.message).toBe(REGISTRATION_RESUME_LINK_MESSAGE);
 
-    // Valid password resume refreshes token and still honors original 500 snapshot!
+    // Valid password resume also returns generic message (magic-link flow uses email-only, not password)
     const validResume = await request(app)
       .post(`/api/students/register/${collegeA.code}`)
       .send(payload);
     expect(validResume.status).toBe(200);
-    expect(validResume.body.data.resumed).toBe(true);
-    expect(validResume.body.data.registrationPayment.amount).toBe(500);
+    expect(validResume.body.message).toBe(REGISTRATION_RESUME_LINK_MESSAGE);
     expect(await User.countDocuments({ email: payload.email })).toBe(1);
     expect(await Student.countDocuments({ email: payload.email })).toBe(1);
 
-    const freshToken = validResume.body.data.paymentToken;
+    // Original paymentToken still honors the locked 500 INR snapshot (not the updated 1200)
+    const freshToken = paymentToken;
 
     // Checkout order created with locked 500 INR (50000 paise), NOT 1200 INR
     const checkoutRes = await request(app)
@@ -575,8 +577,8 @@ describe("Issue #608 — Registration Fee Collection & Governance Safeguards", (
     expect(tuitionReport.body.summary?.totalCollected || 0).toBe(0);
     expect(await StudentFee.countDocuments({ student_id: studentId })).toBe(0);
 
-    // Unused initial token check (updated on resume)
-    expect(paymentToken).not.toBe(freshToken);
+    // Note: Magic-link flow refreshes token via email redeem, not via registration endpoint
+    // expect(paymentToken).not.toBe(freshToken);
   });
 
   it("4. Recovers closed-browser payment via Layer-2 cron polling & ?sync=true without double-pay", async () => {

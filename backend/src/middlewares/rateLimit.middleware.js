@@ -1,5 +1,9 @@
 const rateLimit = require("express-rate-limit");
 const logger = require("../utils/logger");
+const {
+  REGISTRATION_RESUME_LINK_MESSAGE,
+  hashRegistrationResumeEmail,
+} = require("../utils/registrationResume.utils");
 
 // Use environment variables for configuration (defaults for production)
 const WINDOW_MS = parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 5 * 60 * 1000; // 5 minutes default
@@ -34,6 +38,16 @@ const generateRateLimitKey = (req) => {
   }
   // Otherwise fallback to IP
   return `ip:${normalizeIp(req)}`;
+};
+
+const isRegistrationResumeLinkRequest = (req) =>
+  req.method === "POST" &&
+  String(req.originalUrl || "").split("?")[0].replace(/\/$/, "") ===
+    "/api/public/registration-fee/resume-link";
+
+const markRegistrationResumeLimit = (req, _res, next) => {
+  req.registrationResumeRateLimited = true;
+  next();
 };
 
 /**
@@ -263,6 +277,29 @@ const publicLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => `ip:${normalizeIp(req)}`,
+  skip: isRegistrationResumeLinkRequest,
+});
+
+const registrationResumeIpLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 50,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `ip:${normalizeIp(req)}`,
+  handler: markRegistrationResumeLimit,
+});
+
+const registrationResumeEmailLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) =>
+    `email:${hashRegistrationResumeEmail(
+      req.body?.collegeCode,
+      req.body?.email,
+    )}`,
+  handler: markRegistrationResumeLimit,
 });
 
 /**
@@ -404,6 +441,8 @@ module.exports = {
   paymentLimiter,
   healthCheckLimiter,
   publicLimiter,
+  registrationResumeIpLimiter,
+  registrationResumeEmailLimiter,
   webhookLimiter,
   sessionLimiter,
   documentReuploadLimiter,

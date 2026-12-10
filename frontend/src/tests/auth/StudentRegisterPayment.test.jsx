@@ -58,7 +58,7 @@ describe("StudentRegister & RegistrationPaymentCheckout (#608)", () => {
     container.remove();
   });
 
-  it("shows clear application-fee text and opens the payment continuation form", async () => {
+  it("shows the compact email-only payment-link request for required fees", async () => {
     mockPublicGet.mockImplementation((url) => {
       if (url === "/public/departments/REGFEE01") {
         return Promise.resolve({
@@ -95,7 +95,7 @@ describe("StudentRegister & RegistrationPaymentCheckout (#608)", () => {
     expect(container.textContent).toContain("500");
 
     const resumeToggle = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent.includes("payment didn't go through"),
+      b.textContent.includes("Already applied? Get your payment link"),
     );
     expect(resumeToggle).toBeTruthy();
 
@@ -103,21 +103,39 @@ describe("StudentRegister & RegistrationPaymentCheckout (#608)", () => {
       resumeToggle.click();
     });
 
-    expect(container.textContent).toContain("Complete Your Unpaid Application");
-    expect(container.textContent).toContain(
-      "Enter the email and password you used when filling out the form.",
-    );
-    expect(container.textContent).toContain("Continue to Payment");
-
-    const resumeEmail = container.querySelector("#registration-resume-email");
-    const resumePassword = container.querySelector("#registration-resume-password");
-    expect(resumeEmail.name).toBe("registrationResumeEmail");
-    expect(resumePassword.name).toBe("registrationResumePassword");
+    const resumeEmail = container.querySelector("#resumeEmail");
+    expect(resumeEmail.name).toBe("resumeEmail");
     expect(resumeEmail.autocomplete).toBe("off");
-    expect(resumePassword.autocomplete).toBe("off");
+    expect(container.querySelector("#registration-resume-password")).toBeNull();
+    expect(container.textContent).not.toContain("email and password");
 
     const registrationPassword = container.querySelector('input[name="password"]');
     expect(registrationPassword.autocomplete).toBe("new-password");
+    expect(registrationPassword.id).toBeTruthy();
+
+    const inputSetter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set;
+    inputSetter.call(resumeEmail, "test@student.com");
+    resumeEmail.dispatchEvent(new Event("input", { bubbles: true }));
+
+    mockPublicPost.mockResolvedValueOnce({ data: {} });
+
+    await act(async () => {
+      Array.from(container.querySelectorAll("button"))
+        .find((button) => button.textContent.trim() === "Send link")
+        .click();
+    });
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(container.textContent).toContain(
+      "If an application is waiting for payment, we have emailed a link to that address.",
+    );
+    expect(container.textContent).toContain("Check your spam folder");
 
     await act(async () => {
       Array.from(container.querySelectorAll("button"))
@@ -125,7 +143,40 @@ describe("StudentRegister & RegistrationPaymentCheckout (#608)", () => {
         .click();
     });
 
-    expect(container.querySelector("#registration-resume-email")).toBeNull();
+    expect(container.querySelector("#resumeEmail")).toBeNull();
+  });
+
+  it("blocks registration early when a required fee has no active gateway", async () => {
+    mockPublicGet.mockImplementation((url) => {
+      if (url === "/public/departments/REGFEE01") {
+        return Promise.resolve({
+          data: {
+            collegeName: "Novaa Institute",
+            collegeCode: "REGFEE01",
+            setupCompleted: true,
+            departments: [{ _id: "d1", name: "CS" }],
+            registrationFee: {
+              required: true,
+              configuredEnabled: true,
+              amount: 500,
+              currency: "INR",
+            },
+            paymentOptions: { gateways: [], count: 0, hasActiveGateway: false },
+          },
+        });
+      }
+      return Promise.resolve({ data: { documents: [] } });
+    });
+
+    await act(async () => {
+      root.render(<StudentRegister />);
+    });
+
+    expect(container.textContent).toContain(
+      "no payment gateway is currently active",
+    );
+    expect(container.querySelector(".sr-stepper")).toBeNull();
+    expect(container.textContent).not.toContain("You can pay online after filling out the form.");
   });
 
   it("locks checkout distinctly on CHARGED_BACK and DISPUTED states", async () => {

@@ -95,7 +95,7 @@ export default function RegistrationPaymentSuccess() {
       link.remove();
       window.URL.revokeObjectURL(url);
     } catch {
-      setError("Please sign in or resume via email+password to download receipt PDF.");
+      setError("Could not download the receipt. Request a new payment link by email and try again.");
     } finally {
       setDownloading(false);
     }
@@ -183,7 +183,7 @@ export default function RegistrationPaymentSuccess() {
                 marginBottom: "1rem",
               }}
             >
-              Your application is now submitted for college review. Once approved by the admissions team, you will receive a confirmation email and can log in to the student portal.
+              Your application is awaiting college review. The admissions team will email you after reviewing it.
             </div>
 
             <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>

@@ -2,6 +2,43 @@ const nodemailer = require("nodemailer");
 const logger = require("../utils/logger");
 const { getCollegeTransporter, getGlobalTransporter } = require("./collegeEmail.service");
 
+exports.sendRegistrationPaymentResumeLink = async ({
+  to,
+  studentName,
+  collegeName,
+  collegeId,
+  resumeUrl,
+}) => {
+  if (!collegeId) {
+    throw new Error("collegeId is required for sending emails");
+  }
+
+  const { transporter, fromName, fromEmail } = await getCollegeTransporter(collegeId);
+  const escapeHtml = (value) =>
+    String(value || "").replace(/[&<>"']/g, (character) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    })[character]);
+
+  await transporter.sendMail({
+    from: `"${fromName}" <${fromEmail}>`,
+    to,
+    subject: `Complete your registration payment - ${collegeName}`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+        <h2>Complete your registration payment</h2>
+        <p>Dear ${escapeHtml(studentName)},</p>
+        <p>Your application to ${escapeHtml(collegeName)} is saved and waiting for payment.</p>
+        <p><a href="${escapeHtml(resumeUrl)}">Continue to payment</a></p>
+        <p>This link expires in 45 minutes. If you did not request it, you can ignore this email.</p>
+      </div>
+    `,
+  });
+};
+
 exports.sendPaymentReminderEmail = async ({ to, studentName, installment, collegeId }) => {
   if (!collegeId) {
     throw new Error("collegeId is required for sending emails");

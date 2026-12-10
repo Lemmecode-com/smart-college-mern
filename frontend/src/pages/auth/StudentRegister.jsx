@@ -4,6 +4,7 @@ import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
 import ConfirmModal from "../../components/ConfirmModal";
 import RegistrationPaymentCheckout from "../../components/RegistrationPaymentCheckout";
+import RegistrationPaymentResumeLinkRequest from "../../components/RegistrationPaymentResumeLinkRequest";
 import {
   validateFileObject,
   getAcceptAttribute,
@@ -91,10 +92,7 @@ export default function StudentRegister() {
   });
   const [paymentOptions, setPaymentOptions] = useState(null);
   const [activeCheckoutSession, setActiveCheckoutSession] = useState(null);
-  const [showResumeBox, setShowResumeBox] = useState(Boolean(initialResumeParam));
-  const [resumeEmail, setResumeEmail] = useState("");
-  const [resumePassword, setResumePassword] = useState("");
-  const [resumingDraft, setResumingDraft] = useState(false);
+  const [showResumeBox, setShowResumeBox] = useState(false);
   const [liveFeeQuote, setLiveFeeQuote] = useState(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [feeChangedModal, setFeeChangedModal] = useState(null);
@@ -175,6 +173,12 @@ export default function StudentRegister() {
   }, [fetchCollegePublicData]);
 
   useEffect(() => {
+    if (initialResumeParam && registrationFee.required) {
+      setShowResumeBox(true);
+    }
+  }, [initialResumeParam, registrationFee.required]);
+
+  useEffect(() => {
     if (!collegeCode) return;
     setConfigLoading(true);
     cachedGet(`/document-config/${collegeCode}`, `doc-config-${collegeCode}`)
@@ -204,9 +208,10 @@ export default function StudentRegister() {
     effectiveFee?.required && effectiveFeeAmount > 0,
   );
   const showFeeBanner = Boolean(
-    registrationFee?.required ||
-      registrationFee?.configuredEnabled ||
-      liveFeeQuote?.source === "RULE",
+    registrationFee?.required,
+  );
+  const feeGatewayUnavailable = Boolean(
+    registrationFee?.configuredEnabled && !paymentOptions?.hasActiveGateway,
   );
 
   // Live Department / Course / Category registration fee quote (debounced 300ms + cancel stale)
@@ -910,6 +915,7 @@ export default function StudentRegister() {
           </label>
           <input
             className={`sr-input ${errors.fullName ? "sr-input--error" : ""}`}
+            id="registrationFullName"
             name="fullName"
             placeholder="Enter your full name"
             value={form.fullName}
@@ -925,8 +931,9 @@ export default function StudentRegister() {
           <input
             type="email"
             className={`sr-input ${errors.email ? "sr-input--error" : ""}`}
+            id="registrationEmail"
             name="email"
-            autoComplete="email"
+            autoComplete="off"
             placeholder="your.email@example.com"
             value={form.email}
             onChange={handleChange}
@@ -942,6 +949,7 @@ export default function StudentRegister() {
             <input
               type={showPassword ? "text" : "password"}
               className={`sr-input sr-input--password ${errors.password ? "sr-input--error" : ""}`}
+              id="registrationPassword"
               name="password"
               autoComplete="new-password"
               placeholder="Create a strong password"
@@ -966,6 +974,7 @@ export default function StudentRegister() {
           </label>
           <input
             className={`sr-input ${errors.mobileNumber ? "sr-input--error" : ""}`}
+            id="registrationMobileNumber"
             name="mobileNumber"
             placeholder="10-digit mobile number"
             value={form.mobileNumber}
@@ -1001,6 +1010,7 @@ export default function StudentRegister() {
             type="date"
             className={`sr-input ${errors.dateOfBirth ? "sr-input--error" : ""}`}
             name="dateOfBirth"
+            id="dateOfBirth"
             value={form.dateOfBirth}
             onChange={handleChange}
             required
@@ -1027,6 +1037,7 @@ export default function StudentRegister() {
           <input
             className={`sr-input ${errors.religion ? "sr-input--error" : ""}`}
             name="religion"
+            id="religion"
             placeholder="e.g. Hindu, Muslim, Christian"
             value={form.religion}
             onChange={handleChange}
@@ -1038,6 +1049,7 @@ export default function StudentRegister() {
           <input
             className={`sr-input ${errors.nationality ? "sr-input--error" : ""}`}
             name="nationality"
+            id="nationality"
             placeholder="e.g. Indian"
             value={form.nationality || "Indian"}
             onChange={handleChange}
@@ -1083,6 +1095,7 @@ export default function StudentRegister() {
               <input
                 className={`sr-input ${errors.pwdDisability ? "sr-input--error" : ""}`}
                 name="pwdDisability"
+                id="pwdDisability"
                 placeholder="e.g. 40"
                 value={form.pwdDisability}
                 onChange={handleChange}
@@ -1098,6 +1111,7 @@ export default function StudentRegister() {
                 <input
                   type="file"
                   name="disabilityCertificate"
+                  id="disabilityCertificate"
                   accept={getAcceptAttribute(
                     documentConfig?.find((doc) => doc.type === "physically_challenged_certificate")?.allowedFormats || ["pdf", "jpg", "jpeg", "png"]
                   )}
@@ -1166,6 +1180,7 @@ export default function StudentRegister() {
           <input
             className={`sr-input ${errors.fatherName ? "sr-input--error" : ""}`}
             name="fatherName"
+            id="fatherName"
             placeholder="Enter father's full name"
             value={form.fatherName}
             onChange={handleChange}
@@ -1180,6 +1195,7 @@ export default function StudentRegister() {
           <input
             className={`sr-input ${errors.fatherMobile ? "sr-input--error" : ""}`}
             name="fatherMobile"
+            id="fatherMobile"
             placeholder="10-digit mobile number"
             value={form.fatherMobile}
             onChange={handleChange}
@@ -1196,6 +1212,7 @@ export default function StudentRegister() {
             type="email"
             className={`sr-input ${errors.fatherEmail ? "sr-input--error" : ""}`}
             name="fatherEmail"
+            id="fatherEmail"
             placeholder="father.email@example.com"
             value={form.fatherEmail}
             onChange={handleChange}
@@ -1212,6 +1229,7 @@ export default function StudentRegister() {
           <input
             className={`sr-input ${errors.motherName ? "sr-input--error" : ""}`}
             name="motherName"
+            id="motherName"
             placeholder="Enter mother's full name"
             value={form.motherName}
             onChange={handleChange}
@@ -1226,6 +1244,7 @@ export default function StudentRegister() {
           <input
             className={`sr-input ${errors.motherMobile ? "sr-input--error" : ""}`}
             name="motherMobile"
+            id="motherMobile"
             placeholder="10-digit mobile number"
             value={form.motherMobile}
             onChange={handleChange}
@@ -1242,6 +1261,7 @@ export default function StudentRegister() {
             type="email"
             className={`sr-input ${errors.motherEmail ? "sr-input--error" : ""}`}
             name="motherEmail"
+            id="motherEmail"
             placeholder="mother.email@example.com"
             value={form.motherEmail}
             onChange={handleChange}
@@ -1274,6 +1294,7 @@ export default function StudentRegister() {
           <input
             className={`sr-input ${errors.addressLine ? "sr-input--error" : ""}`}
             name="addressLine"
+            id="addressLine"
             placeholder="House/Flat No., Building, Street, Landmark"
             value={form.addressLine}
             onChange={handleChange}
@@ -1288,6 +1309,7 @@ export default function StudentRegister() {
           <input
             className={`sr-input ${errors.city ? "sr-input--error" : ""}`}
             name="city"
+            id="city"
             placeholder="Enter your city"
             value={form.city}
             onChange={handleChange}
@@ -1302,6 +1324,7 @@ export default function StudentRegister() {
           <input
             className={`sr-input ${errors.state ? "sr-input--error" : ""}`}
             name="state"
+            id="state"
             placeholder="Enter your state"
             value={form.state}
             onChange={handleChange}
@@ -1317,6 +1340,7 @@ export default function StudentRegister() {
             type="text"
             className={`sr-input ${errors.pincode ? "sr-input--error" : ""}`}
             name="pincode"
+            id="pincode"
             placeholder="6-digit pincode"
             value={form.pincode}
             onChange={handleChange}
@@ -1376,6 +1400,7 @@ export default function StudentRegister() {
                 <input
                   className={`sr-input ${errors.sscSchoolName ? "sr-input--error" : ""}`}
                   name="sscSchoolName"
+                  id="sscSchoolName"
                   placeholder="Enter your 10th school name"
                   value={form.sscSchoolName}
                   onChange={handleChange}
@@ -1390,6 +1415,7 @@ export default function StudentRegister() {
                 <input
                   className={`sr-input ${errors.sscBoard ? "sr-input--error" : ""}`}
                   name="sscBoard"
+                  id="sscBoard"
                   placeholder="e.g., State Board, CBSE, ICSE"
                   value={form.sscBoard}
                   onChange={handleChange}
@@ -1405,6 +1431,7 @@ export default function StudentRegister() {
                   type="number"
                   className={`sr-input ${errors.sscPassingYear ? "sr-input--error" : ""}`}
                   name="sscPassingYear"
+                  id="sscPassingYear"
                   placeholder="YYYY"
                   value={form.sscPassingYear}
                   onChange={handleChange}
@@ -1423,6 +1450,7 @@ export default function StudentRegister() {
                   step="0.01"
                   className={`sr-input ${errors.sscPercentage ? "sr-input--error" : ""}`}
                   name="sscPercentage"
+                  id="sscPercentage"
                   placeholder="e.g., 75.50 or 8.5"
                   value={form.sscPercentage}
                   onChange={handleChange}
@@ -1439,6 +1467,7 @@ export default function StudentRegister() {
                 <input
                   className={`sr-input ${errors.sscRollNumber ? "sr-input--error" : ""}`}
                   name="sscRollNumber"
+                  id="sscRollNumber"
                   placeholder="Enter your 10th roll number"
                   value={form.sscRollNumber}
                   onChange={handleChange}
@@ -1467,6 +1496,7 @@ export default function StudentRegister() {
                 <input
                   className={`sr-input ${errors.hscSchoolName ? "sr-input--error" : ""}`}
                   name="hscSchoolName"
+                  id="hscSchoolName"
                   placeholder="Enter your 12th school/college name"
                   value={form.hscSchoolName}
                   onChange={handleChange}
@@ -1481,6 +1511,7 @@ export default function StudentRegister() {
                 <input
                   className={`sr-input ${errors.hscBoard ? "sr-input--error" : ""}`}
                   name="hscBoard"
+                  id="hscBoard"
                   placeholder="e.g., State Board, CBSE, ICSE"
                   value={form.hscBoard}
                   onChange={handleChange}
@@ -1516,6 +1547,7 @@ export default function StudentRegister() {
                   type="number"
                   className={`sr-input ${errors.hscPassingYear ? "sr-input--error" : ""}`}
                   name="hscPassingYear"
+                  id="hscPassingYear"
                   placeholder="YYYY"
                   value={form.hscPassingYear}
                   onChange={handleChange}
@@ -1534,6 +1566,7 @@ export default function StudentRegister() {
                   step="0.01"
                   className={`sr-input ${errors.hscPercentage ? "sr-input--error" : ""}`}
                   name="hscPercentage"
+                  id="hscPercentage"
                   placeholder="e.g., 75.50 or 8.5"
                   value={form.hscPercentage}
                   onChange={handleChange}
@@ -1550,6 +1583,7 @@ export default function StudentRegister() {
                 <input
                   className={`sr-input ${errors.hscRollNumber ? "sr-input--error" : ""}`}
                   name="hscRollNumber"
+                  id="hscRollNumber"
                   placeholder="Enter your 12th roll number"
                   value={form.hscRollNumber}
                   onChange={handleChange}
@@ -1649,6 +1683,7 @@ export default function StudentRegister() {
             type="number"
             className={`sr-input ${errors.admissionYear ? "sr-input--error" : ""}`}
             name="admissionYear"
+            id="admissionYear"
             value={form.admissionYear}
             onChange={handleChange}
             min="1900"
@@ -1672,51 +1707,29 @@ export default function StudentRegister() {
       {showFeeBanner && (
         <div
           data-testid="live-course-fee-banner"
-          style={{
-            marginTop: "0.75rem",
-            padding: "0.75rem 1rem",
-            borderRadius: "10px",
-            background: effectiveFeeRequired ? "#f0f9ff" : "#ecfdf5",
-            border: `1px solid ${effectiveFeeRequired ? "#bae6fd" : "#a7f3d0"}`,
-            color: effectiveFeeRequired ? "#0369a1" : "#065f46",
-            fontSize: "0.88rem",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "0.6rem",
-            flexWrap: "wrap",
-          }}
+          className={`sr-course-fee-banner ${effectiveFeeRequired ? "sr-course-fee-banner--required" : "sr-course-fee-banner--exempt"}`}
         >
           {quoteLoading ? (
-            <span data-testid="fee-quote-skeleton" style={{ opacity: 0.75 }}>
+            <span data-testid="fee-quote-skeleton" className="sr-fee-quote-skeleton">
               Updating applicable application fee for your selection...
             </span>
           ) : (
             <>
               <span>
-                <FaCreditCard aria-hidden="true" style={{ marginRight: "0.45rem" }} />
+                <FaCreditCard aria-hidden="true" className="sr-fee-card-icon" />
                 <strong>
                   {effectiveFeeRequired
                     ? `Application Fee (${form.category}): ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")} (${effectiveFeeCurrency})`
                     : `No application fee required for ${form.category}${form.course_id ? " in this course" : ""}`}
                 </strong>
                 {(!form.department_id || !form.course_id) && effectiveFeeRequired && (
-                  <span style={{ marginLeft: "0.45rem", fontSize: "0.82rem", color: "#475569" }}>
+                  <span className="sr-fee-select-hint">
                     — Select Department & Course above to confirm final fee
                   </span>
                 )}
               </span>
               {effectiveFee?.source === "RULE" && (
-                <span
-                  style={{
-                    fontSize: "0.74rem",
-                    fontWeight: 700,
-                    padding: "0.18rem 0.55rem",
-                    borderRadius: "999px",
-                    background: effectiveFeeRequired ? "#dbeafe" : "#d1fae5",
-                    color: effectiveFeeRequired ? "#1e40af" : "#065f46",
-                  }}
-                >
+                <span className={`sr-fee-rule-badge ${effectiveFeeRequired ? "sr-fee-rule-badge--required" : "sr-fee-rule-badge--exempt"}`}>
                   {effectiveFeeRequired ? "Special Rate Applied" : "Fee Exempted"}
                 </span>
               )}
@@ -1781,6 +1794,7 @@ export default function StudentRegister() {
                 <input
                   type="file"
                   name={doc.type}
+                  id={`registration-document-${doc.type}`}
                   accept={getAcceptAttribute(doc.allowedFormats)}
                   onChange={handleFileChange}
                   className="sr-upload-input"
@@ -1826,20 +1840,7 @@ export default function StudentRegister() {
         {showFeeBanner && (
           <div
             data-testid="final-fee-summary-strip"
-            style={{
-              marginTop: "0.85rem",
-              padding: "0.75rem 1rem",
-              borderRadius: "10px",
-              background: effectiveFeeRequired ? "#f0f9ff" : "#ecfdf5",
-              border: `1px solid ${effectiveFeeRequired ? "#bae6fd" : "#a7f3d0"}`,
-              color: effectiveFeeRequired ? "#0369a1" : "#065f46",
-              fontSize: "0.86rem",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: "0.75rem",
-              flexWrap: "wrap",
-            }}
+            className={`sr-final-fee-summary-strip ${effectiveFeeRequired ? "sr-course-fee-banner--required" : "sr-course-fee-banner--exempt"}`}
           >
             <span>
               <strong>Summary:</strong>{" "}
@@ -1862,45 +1863,6 @@ export default function StudentRegister() {
         </div>
       </div>
     );
-  };
-
-  const handleResumeDraftSubmit = async (e) => {
-    e.preventDefault();
-    if (!resumeEmail.trim() || !resumePassword) {
-      setError("Enter both your registered email and password to resume payment.");
-      return;
-    }
-
-    setResumingDraft(true);
-    setError("");
-    try {
-      const res = await publicApi.post("/public/registration-fee/resume", {
-        collegeCode,
-        email: resumeEmail.trim(),
-        password: resumePassword,
-      });
-      const data = res.data?.data || res.data || {};
-      if (!data.registrationPayment?._id || !data.paymentToken) {
-        throw new Error("Could not restore payment session");
-      }
-      setActiveCheckoutSession({
-        paymentId: data.registrationPayment._id,
-        token: data.paymentToken,
-        payment: data.registrationPayment,
-        student: data.student,
-        college: data.college || { name: collegeName || collegeCode, code: collegeCode },
-        paymentOptions: data.paymentOptions || paymentOptions,
-      });
-      setShowResumeBox(false);
-    } catch (err) {
-      setError(
-        err.response?.data?.message ||
-          err.message ||
-          "Unable to verify draft credentials.",
-      );
-    } finally {
-      setResumingDraft(false);
-    }
   };
 
   /* ── Render current step content ── */
@@ -2028,6 +1990,28 @@ export default function StudentRegister() {
                 </button>
               </div>
             </div>
+          ) : feeGatewayUnavailable ? (
+            <div className="sr-closed-state" role="alert">
+              <div className="sr-closed-icon" aria-hidden="true">
+                <FaExclamationTriangle />
+              </div>
+              <h2 className="sr-closed-title">Online Registration Temporarily Unavailable</h2>
+              <p className="sr-closed-desc">
+                This college requires an online registration fee, but no payment
+                gateway is currently active. Please contact the college admissions
+                office and try again later.
+              </p>
+              <div className="sr-closed-actions">
+                <button
+                  type="button"
+                  className="sr-btn-prev"
+                  onClick={() => navigate("/")}
+                >
+                  <FaHome />
+                  <span>Go to Home</span>
+                </button>
+              </div>
+            </div>
           ) : activeCheckoutSession ? (
             <RegistrationPaymentCheckout
               paymentId={activeCheckoutSession.paymentId}
@@ -2042,23 +2026,11 @@ export default function StudentRegister() {
             <>
               {/* Application fee and payment continuation */}
               {showFeeBanner && (
-                <section style={{ marginBottom: "1rem" }}>
-                  <div
-                    style={{
-                      padding: "0.9rem 1rem",
-                      borderRadius: "10px",
-                      background: "#f0f9ff",
-                      border: "1px solid #bae6fd",
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: "0.75rem",
-                      flexWrap: "wrap",
-                    }}
-                  >
+                <section className="sr-fee-top">
+                  <div className="sr-fee-top__bar">
                       <div
                         data-testid="top-fee-banner-summary"
-                        style={{ display: "flex", alignItems: "center", gap: "0.55rem", color: "#0369a1", fontSize: "0.88rem", flexWrap: "wrap" }}
+                        className="sr-fee-top__summary"
                       >
                         <FaCreditCard aria-hidden="true" />
                         {registrationFee?.hasCustomRules && (!form.department_id || !form.course_id) ? (
@@ -2079,16 +2051,7 @@ export default function StudentRegister() {
                                 : ""}
                             </span>
                             {effectiveFee?.source === "RULE" && (
-                              <span
-                                style={{
-                                  fontSize: "0.72rem",
-                                  fontWeight: 700,
-                                  padding: "0.14rem 0.5rem",
-                                  borderRadius: "999px",
-                                  background: effectiveFeeRequired ? "#dbeafe" : "#d1fae5",
-                                  color: effectiveFeeRequired ? "#1e40af" : "#065f46",
-                                }}
-                              >
+                              <span className={`sr-fee-rule-badge ${effectiveFeeRequired ? "sr-fee-rule-badge--required" : "sr-fee-rule-badge--exempt"}`}>
                                 {effectiveFeeRequired ? `Special Rate (${form.category})` : `Fee Exempted (${form.category})`}
                               </span>
                             )}
@@ -2099,78 +2062,19 @@ export default function StudentRegister() {
                       type="button"
                       onClick={() => setShowResumeBox((prev) => !prev)}
                       aria-expanded={showResumeBox}
-                      style={{
-                        padding: "0.35rem 0.1rem",
-                        border: "none",
-                        background: "transparent",
-                        color: "#0369a1",
-                        fontSize: "0.85rem",
-                        fontWeight: 700,
-                        textAlign: "left",
-                        textDecoration: "underline",
-                        cursor: "pointer",
-                      }}
+                      className="sr-fee-resume-toggle"
                     >
                       {showResumeBox
                         ? "Close"
-                        : "Already submitted your form and payment didn't go through? Complete payment →"}
+                        : "Already applied? Get your payment link"}
                     </button>
                   </div>
 
                   {showResumeBox && (
-                    <form
-                      onSubmit={handleResumeDraftSubmit}
-                      autoComplete="off"
-                      style={{
-                        marginTop: "0.75rem",
-                        padding: "1rem",
-                        borderRadius: "10px",
-                        background: "#f8fafc",
-                        border: "1px solid #cbd5e1",
-                      }}
-                    >
-                      <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "#0f172a", marginBottom: "0.35rem" }}>
-                        Complete Your Unpaid Application
-                      </div>
-                      <p style={{ fontSize: "0.85rem", color: "#475569", marginBottom: "0.75rem" }}>
-                        Enter the email and password you used when filling out the form.
-                      </p>
-                      <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
-                        <input
-                          id="registration-resume-email"
-                          name="registrationResumeEmail"
-                          type="email"
-                          className="sr-input"
-                          placeholder="Email used for your application"
-                          aria-label="Email used for your application"
-                          autoComplete="off"
-                          value={resumeEmail}
-                          onChange={(e) => setResumeEmail(e.target.value)}
-                          required
-                          style={{ flex: "1 1 200px" }}
-                        />
-                        <input
-                          id="registration-resume-password"
-                          name="registrationResumePassword"
-                          type="password"
-                          className="sr-input"
-                          placeholder="Password used for your application"
-                          aria-label="Password used for your application"
-                          autoComplete="off"
-                          value={resumePassword}
-                          onChange={(e) => setResumePassword(e.target.value)}
-                          required
-                          style={{ flex: "1 1 180px" }}
-                        />
-                        <button
-                          type="submit"
-                          className="sr-btn-next"
-                          disabled={resumingDraft}
-                        >
-                          <span>{resumingDraft ? "Checking your application..." : "Continue to Payment"}</span>
-                        </button>
-                      </div>
-                    </form>
+                    <RegistrationPaymentResumeLinkRequest
+                      collegeCode={collegeCode}
+                      compact
+                    />
                   )}
                 </section>
               )}

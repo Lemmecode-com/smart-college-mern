@@ -1,0 +1,49 @@
+.registration-cancel-page {
+  box-sizing: border-box;
+  display: flex;
+  min-height: 100vh;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: linear-gradient(145deg, #e8f6fd 0%, #cce8f6 100%);
+}
+
+.registration-cancel-content {
+  width: min(100%, 42rem);
+}
+
+.registration-cancel-notice,
+.registration-cancel-card {
+  box-sizing: border-box;
+  display: grid;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border: 1px solid #fdba74;
+  border-radius: 0.75rem;
+  background: #fff7ed;
+  color: #9a3412;
+  line-height: 1.5;
+}
+
+.registration-cancel-card {
+  border-color: #cbd5e1;
+  background: #fff;
+  color: #0f172a;
+}
+
+.registration-cancel-card h1 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.registration-cancel-card p {
+  margin: 0;
+  color: #475569;
+}
+
+@media (max-width: 375px) {
+  .registration-cancel-page {
+    padding: 0.65rem;
+  }
+}

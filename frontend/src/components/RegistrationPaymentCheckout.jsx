@@ -12,6 +12,7 @@ import {
   FaHistory,
   FaBan,
 } from "react-icons/fa";
+import RegistrationPaymentResumeLinkRequest from "./RegistrationPaymentResumeLinkRequest";
 
 const publicApi = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL });
 
@@ -159,6 +160,8 @@ export default function RegistrationPaymentCheckout({
   const [error, setError] = useState("");
   const [infoMessage, setInfoMessage] = useState("");
   const [showTimeline, setShowTimeline] = useState(false);
+  const [linkNeedsRenewal, setLinkNeedsRenewal] = useState(false);
+  const [showNewLinkForm, setShowNewLinkForm] = useState(false);
 
   const effectiveId = paymentId || payment?._id;
   const isSettled = ["SUCCESSFUL", "PAID", "WAIVED"].includes(payment?.status);
@@ -202,8 +205,18 @@ export default function RegistrationPaymentCheckout({
           onPaid?.(payload);
         }
       } catch (err) {
+        const code = err.response?.data?.code || err.response?.data?.error?.code;
+        const expired =
+          code === "PAYMENT_TOKEN_EXPIRED" ||
+          code === "RESUME_LINK_INVALID" ||
+          /request a new email link|expired or was already used/i.test(
+            err.response?.data?.message || "",
+          );
+        setLinkNeedsRenewal(expired);
         setError(
-          err.response?.data?.message || "Failed to refresh payment status",
+          expired
+            ? "This payment link has expired or was already used. Request a new email link to continue."
+            : err.response?.data?.message || "Failed to refresh payment status",
         );
       } finally {
         setSyncing(false);
@@ -409,8 +422,18 @@ export default function RegistrationPaymentCheckout({
         rzp.open();
       }
     } catch (err) {
+      const code = err.response?.data?.code || err.response?.data?.error?.code;
+      const expired =
+        code === "PAYMENT_TOKEN_EXPIRED" ||
+        code === "RESUME_LINK_INVALID" ||
+        /request a new email link|expired or was already used/i.test(
+          err.response?.data?.message || "",
+        );
+      setLinkNeedsRenewal(expired);
       setError(
-        err.response?.data?.message || "Could not start payment checkout",
+        expired
+          ? "This payment link has expired or was already used. Request a new email link to continue."
+          : err.response?.data?.message || "Could not start payment checkout",
       );
       setBusyGateway("");
     }
@@ -573,6 +596,25 @@ export default function RegistrationPaymentCheckout({
         >
           <FaTimesCircle />
           <span>{error}</span>
+        </div>
+      )}
+      {linkNeedsRenewal && (
+        <div className="registration-resume-renewal">
+          {!showNewLinkForm ? (
+            <button
+              type="button"
+              aria-expanded={showNewLinkForm}
+              onClick={() => setShowNewLinkForm(true)}
+            >
+              Get a new link
+            </button>
+          ) : (
+            <RegistrationPaymentResumeLinkRequest
+              collegeCode={college?.code || ""}
+              initialEmail={student?.email || ""}
+              compact
+            />
+          )}
         </div>
       )}
 
