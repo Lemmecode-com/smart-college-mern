@@ -113,6 +113,8 @@ describe("PendingApprovals — Registration Fee Queue & Maker Waiver (#608)", ()
       awaitingTab.click();
     });
 
+    // Header and tabs stay mounted (no full-page unmount/flicker) and table title updates
+    expect(container.textContent).toContain("Pending Student Approvals");
     expect(container.textContent).toContain("Rohan Unpaid");
     expect(container.textContent).toContain("Awaiting Payment");
 
@@ -153,5 +155,117 @@ describe("PendingApprovals — Registration Fee Queue & Maker Waiver (#608)", ()
         reasonDetails: "Verified national merit scholarship exemption document",
       },
     );
+  });
+
+  it("keeps stats cards, tabs, and toolbar mounted during tab switches without full-page reload", async () => {
+    let resolveWaiverFetch;
+    mockApiGet.mockImplementation((url) => {
+      if (url === "/students/registered") {
+        return Promise.resolve({
+          data: {
+            data: [
+              {
+                _id: "stud_ready_1",
+                fullName: "Meera Ready",
+                email: "meera@test.com",
+                status: "PENDING",
+                registrationFeeStatus: "PAID",
+                department_id: { name: "IT" },
+                course_id: { name: "B.Sc IT" },
+                admissionYear: 2026,
+                documentSummary: { status: "ALL_VERIFIED", uploadedRequired: 1, totalRequired: 1 },
+              },
+            ],
+          },
+        });
+      }
+      if (url === "/students/registered?status=ALL&limit=200") {
+        return Promise.resolve({
+          data: {
+            data: [
+              {
+                _id: "stud_ready_1",
+                status: "PENDING",
+                department_id: { name: "IT" },
+                course_id: { name: "B.Sc IT" },
+                admissionYear: 2026,
+              },
+              {
+                _id: "stud_waiver_1",
+                status: "PENDING_PAYMENT",
+                department_id: { name: "CS" },
+                course_id: { name: "B.Tech" },
+                admissionYear: 2026,
+                registrationPayment: { waiver: { status: "PENDING_APPROVAL" } },
+              },
+            ],
+          },
+        });
+      }
+      if (url === "/students/registered?status=ALL&waiverStatus=PENDING_APPROVAL") {
+        return new Promise((resolve) => {
+          resolveWaiverFetch = resolve;
+        });
+      }
+      return Promise.resolve({ data: { data: [] } });
+    });
+
+    await act(async () => {
+      root.render(
+        <AuthContext.Provider value={{ user: { id: "u1", role: "COLLEGE_ADMIN" } }}>
+          <PendingApprovals />
+        </AuthContext.Provider>,
+      );
+    });
+
+    const tablist = container.querySelector('[role="tablist"]');
+    expect(tablist).toBeTruthy();
+    expect(container.textContent).toContain("Pending Approvals");
+    expect(container.textContent).toContain("Meera Ready");
+
+    const waiverTab = Array.from(container.querySelectorAll('[role="tab"]')).find((b) =>
+      b.textContent.includes("Waiver Pending"),
+    );
+    expect(waiverTab.textContent).toContain("1");
+
+    await act(async () => {
+      waiverTab.click();
+    });
+
+    // While in-flight, tabs, stats cards, and search bar MUST stay mounted (no full-page spinner)
+    expect(container.textContent).not.toContain("Loading pending approvals...");
+    expect(container.querySelector('[role="tablist"]')).toBeTruthy();
+    expect(container.querySelector('input[aria-label="Search pending students"]')).toBeTruthy();
+    expect(container.querySelector('[aria-busy="true"]')).toBeTruthy();
+
+    await act(async () => {
+      resolveWaiverFetch({
+        data: {
+          data: [
+            {
+              _id: "stud_waiver_1",
+              fullName: "Kiran Waiver",
+              email: "kiran@test.com",
+              status: "PENDING_PAYMENT",
+              registrationFeeStatus: "WAIVER_PENDING",
+              department_id: { name: "CS" },
+              course_id: { name: "B.Tech" },
+              admissionYear: 2026,
+              documentSummary: { status: "ALL_VERIFIED", uploadedRequired: 1, totalRequired: 1 },
+              registrationPayment: {
+                _id: "pay_w1",
+                amount: 500,
+                currency: "INR",
+                waiver: { status: "PENDING_APPROVAL" },
+              },
+            },
+          ],
+        },
+      });
+    });
+
+    expect(container.querySelector('[aria-busy="false"]')).toBeTruthy();
+    expect(container.textContent).toContain("Kiran Waiver");
+    expect(container.textContent).toContain("Fee Waiver Approval Queue");
   });
 });

@@ -277,7 +277,7 @@ describe("StudentRegister & RegistrationPaymentCheckout (#608)", () => {
     expect(payBtn.disabled).toBe(false);
   });
 
-  it("updates live category fee quote on selection changes and handles zero-fee quote", async () => {
+  it("renders Category in Step 2 alongside Department/Course and updates live fee quote", async () => {
     vi.useFakeTimers();
     try {
       mockPublicGet.mockImplementation((url, config) => {
@@ -336,20 +336,56 @@ describe("StudentRegister & RegistrationPaymentCheckout (#608)", () => {
         vi.advanceTimersByTime(350);
       });
 
-      const liveBanner = container.querySelector('[data-testid="live-category-fee-banner"]');
-      expect(liveBanner).toBeTruthy();
-      expect(liveBanner.textContent).toContain("Registration Fee: ₹500");
-      expect(liveBanner.textContent).toContain("Fee may change after you select your course");
+      // Step 1 no longer renders Category or redundant inline fee box
+      expect(container.querySelector('[data-testid="live-category-fee-banner"]')).toBeNull();
+      expect(container.querySelector('select[name="category"]')).toBeNull();
 
-      const categorySelect = container.querySelector('select[name="category"]');
+      // Fill required Step 1 fields to advance to Step 2 (Course & Category)
+      const inputSetter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value",
+      ).set;
       const selectSetter = Object.getOwnPropertyDescriptor(
         window.HTMLSelectElement.prototype,
         "value",
       ).set;
 
+      const setInput = (name, val) => {
+        const el = container.querySelector(`input[name="${name}"]`);
+        inputSetter.call(el, val);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      const setSelect = (name, val) => {
+        const el = container.querySelector(`select[name="${name}"]`);
+        selectSetter.call(el, val);
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+
       await act(async () => {
-        selectSetter.call(categorySelect, "SC");
-        categorySelect.dispatchEvent(new Event("change", { bubbles: true }));
+        setInput("fullName", "Aarav Deshmukh");
+        setInput("email", "aarav@student.com");
+        setInput("password", "Student@123");
+        setInput("mobileNumber", "9876543210");
+        setSelect("gender", "Male");
+        setInput("dateOfBirth", "2003-05-15");
+      });
+
+      const nextBtn = container.querySelector(".sr-btn-next");
+      expect(nextBtn).toBeTruthy();
+
+      await act(async () => {
+        nextBtn.click();
+      });
+
+      const courseFeeBanner = container.querySelector('[data-testid="live-course-fee-banner"]');
+      expect(courseFeeBanner).toBeTruthy();
+      expect(courseFeeBanner.textContent).toContain("Application Fee (GEN): ₹500");
+
+      const categorySelect = container.querySelector('select[name="category"]');
+      expect(categorySelect).toBeTruthy();
+
+      await act(async () => {
+        setSelect("category", "SC");
       });
 
       await act(async () => {
@@ -362,9 +398,49 @@ describe("StudentRegister & RegistrationPaymentCheckout (#608)", () => {
           params: expect.objectContaining({ category: "SC" }),
         }),
       );
-      expect(liveBanner.textContent).toContain("No registration fee for your selection");
+      expect(courseFeeBanner.textContent).toContain("No application fee required for SC");
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("shows varies-by-course top banner when college has custom rules and department/course not yet picked", async () => {
+    mockPublicGet.mockImplementation((url) => {
+      if (url === "/public/departments/REGFEE01") {
+        return Promise.resolve({
+          data: {
+            collegeName: "Novaa Institute",
+            collegeCode: "REGFEE01",
+            setupCompleted: true,
+            departments: [{ _id: "d1", name: "Computer Science" }],
+            registrationFee: {
+              required: true,
+              configuredEnabled: true,
+              amount: 1050,
+              currency: "INR",
+              allowManualFeeWaiver: true,
+              hasCustomRules: true,
+            },
+            paymentOptions: {
+              gateways: [{ code: "razorpay", keyId: "rzp_key" }],
+              count: 1,
+              defaultGateway: "razorpay",
+              hasActiveGateway: true,
+            },
+          },
+        });
+      }
+      return Promise.resolve({ data: { documents: [] } });
+    });
+
+    await act(async () => {
+      root.render(<StudentRegister />);
+    });
+
+    const topSummary = container.querySelector('[data-testid="top-fee-banner-summary"]');
+    expect(topSummary).toBeTruthy();
+    expect(topSummary.textContent).toContain(
+      "Application Fee applies (varies by course & category) — your exact fee will be shown in the next step.",
+    );
   });
 });

@@ -70,6 +70,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   const [page, setPage] = useState(1);
   const ITEMS_PER_PAGE = 10;
   const [loading, setLoading] = useState(true);
+  const [tableLoading, setTableLoading] = useState(false);
   const [error, setError] = useState(null);
   const [processingId, setProcessingId] = useState(null);
   const [showRejectModal, setShowRejectModal] = useState(false);
@@ -92,6 +93,12 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   const [assigningStudentId, setAssigningStudentId] = useState(null);
   const [approveOnlyReady, setApproveOnlyReady] = useState(false);
   const [activeQueueTab, setActiveQueueTab] = useState("READY");
+  const [queueCounts, setQueueCounts] = useState({
+    READY: 0,
+    AWAITING_PAYMENT: 0,
+    WAIVER_PENDING: 0,
+    DISPUTE_HOLD: 0,
+  });
   const [showWaiverModal, setShowWaiverModal] = useState(false);
   const [waiverTargetStudent, setWaiverTargetStudent] = useState(null);
   const [waiverCategory, setWaiverCategory] = useState("ECONOMIC_HARDSHIP");
@@ -104,6 +111,8 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
     byYear: {},
   });
   const tableSectionRef = useRef(null);
+  const hasLoadedOnceRef = useRef(false);
+  const latestFetchIdRef = useRef(0);
 
   const selectedStudentList = useMemo(() => {
     return students.filter((s) => selectedStudents.has(s._id));
@@ -168,21 +177,54 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
     return false;
   };
 
-  const fetchPendingStudents = async (tabOverride = activeQueueTab) => {
+  const fetchQueueSummary = async () => {
     try {
-      setLoading(true);
+      const res = await Promise.resolve(
+        api.get("/students/registered?status=ALL&limit=200"),
+      ).catch(() => null);
+      const raw = res?.data?.data || (Array.isArray(res?.data) ? res.data : null);
+      if (!Array.isArray(raw)) return;
+
+      const nextCounts = {
+        READY: raw.filter((s) => s.status === "PENDING").length,
+        AWAITING_PAYMENT: raw.filter((s) => s.status === "PENDING_PAYMENT").length,
+        WAIVER_PENDING: raw.filter((s) =>
+          ["PENDING_APPROVAL", "REQUESTED"].includes(
+            s.registrationPayment?.waiver?.status,
+          ),
+        ).length,
+        DISPUTE_HOLD: raw.filter((s) => Boolean(s.disputeHold)).length,
+      };
+      setQueueCounts(nextCounts);
+      calculateStats(raw);
+    } catch {
+      // Keep counts non-blocking if summary endpoint fails
+    }
+  };
+
+  const fetchPendingStudents = async (tabOverride = activeQueueTab) => {
+    const resolvedTab = typeof tabOverride === "string" ? tabOverride : activeQueueTab;
+    const fetchId = ++latestFetchIdRef.current;
+
+    try {
+      if (!hasLoadedOnceRef.current) {
+        setLoading(true);
+      } else {
+        setTableLoading(true);
+      }
       setError("");
 
       let endpoint = "/students/registered";
-      if (tabOverride === "AWAITING_PAYMENT") {
+      if (resolvedTab === "AWAITING_PAYMENT") {
         endpoint = "/students/registered?status=PENDING_PAYMENT";
-      } else if (tabOverride === "WAIVER_PENDING") {
+      } else if (resolvedTab === "WAIVER_PENDING") {
         endpoint = "/students/registered?status=ALL&waiverStatus=PENDING_APPROVAL";
-      } else if (tabOverride === "DISPUTE_HOLD") {
+      } else if (resolvedTab === "DISPUTE_HOLD") {
         endpoint = "/students/registered?status=ALL&disputeHold=true";
       }
 
       const res = await api.get(endpoint);
+      if (fetchId !== latestFetchIdRef.current) return;
 
       let data;
       if (res.data.data) {
@@ -194,13 +236,17 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
       }
 
       const list =
-        tabOverride === "READY"
+        resolvedTab === "READY"
           ? data.filter((s) => s.status === "PENDING")
           : data;
       setStudents(list);
+      setQueueCounts((prev) => ({ ...prev, [resolvedTab]: list.length }));
 
-      calculateStats(list);
+      if (!hasLoadedOnceRef.current) {
+        calculateStats(list);
+      }
     } catch (err) {
+      if (fetchId !== latestFetchIdRef.current) return;
       const statusCode = err.response?.status;
       const errorCode = err.response?.data?.code;
       const backendMessage = err.response?.data?.message;
@@ -222,7 +268,11 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
         toast.error(errorMessage);
       }
     } finally {
-      setLoading(false);
+      if (fetchId === latestFetchIdRef.current) {
+        hasLoadedOnceRef.current = true;
+        setLoading(false);
+        setTableLoading(false);
+      }
     }
   };
 
@@ -365,6 +415,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
       }
       setSelectedStudents(new Set());
       fetchPendingStudents();
+      fetchQueueSummary();
     } catch (err) {
       toast.error(err.response?.data?.message || "Bulk approve failed");
     } finally {
@@ -405,17 +456,21 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   };
 
   useEffect(() => {
+    fetchQueueSummary();
+  }, []);
+
+  useEffect(() => {
     fetchPendingStudents(activeQueueTab);
   }, [activeQueueTab]);
 
   useLayoutEffect(() => {
-    if (loading) return;
+    if (loading || tableLoading) return;
 
     const tableContainer = tableSectionRef.current?.querySelector(
       ".standard-table-container",
     );
     if (tableContainer) tableContainer.scrollLeft = 0;
-  }, [loading, students]);
+  }, [loading, tableLoading, students]);
 
   /* ================= WAIVER REQUEST HANDLER ================= */
   const handleOpenWaiverModal = (student) => {
@@ -448,6 +503,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
       setShowWaiverModal(false);
       setWaiverTargetStudent(null);
       fetchPendingStudents(activeQueueTab);
+      fetchQueueSummary();
     } catch (err) {
       toast.error(
         err.response?.data?.message || "Failed to submit waiver request",
@@ -513,6 +569,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
       }
 
       await fetchPendingStudents();
+      fetchQueueSummary();
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to approve student", {
         position: "top-right",
@@ -550,6 +607,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
       });
       setShowRejectModal(false);
       fetchPendingStudents();
+      fetchQueueSummary();
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to reject student", {
         position: "top-right",
@@ -945,7 +1003,10 @@ const tableActions = {
         actions={
           <button
             type="button"
-            onClick={fetchPendingStudents}
+            onClick={() => {
+              fetchPendingStudents(activeQueueTab);
+              fetchQueueSummary();
+            }}
             aria-label="Refresh list"
             title="Refresh list"
             style={{
@@ -1099,46 +1160,111 @@ const tableActions = {
       </div>
 
       {/* QUEUE TABS (#608) */}
-      <div
-        style={{
-          display: "flex",
-          gap: "0.5rem",
-          flexWrap: "wrap",
-          marginBottom: "1rem",
-        }}
-      >
-        {[
-          { key: "READY", label: "Ready for Review" },
-          { key: "AWAITING_PAYMENT", label: "Awaiting Fee Payment" },
-          { key: "WAIVER_PENDING", label: "Waiver Pending" },
-          { key: "DISPUTE_HOLD", label: "Dispute / Chargeback Hold" },
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => {
-              setSelectedStudents(new Set());
-              setPage(1);
-              setActiveQueueTab(tab.key);
-            }}
-            style={{
-              padding: "0.45rem 0.95rem",
-              borderRadius: "8px",
-              border:
-                activeQueueTab === tab.key
-                  ? "1px solid #1a4b6d"
-                  : "1px solid #cbd5e1",
-              background: activeQueueTab === tab.key ? "#1a4b6d" : "#ffffff",
-              color: activeQueueTab === tab.key ? "#ffffff" : "#334155",
-              fontWeight: 600,
-              fontSize: "0.85rem",
-              cursor: "pointer",
-            }}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {(() => {
+        const QUEUE_TABS = [
+          {
+            key: "READY",
+            label: "Ready for Review",
+            hint: "Applications with completed fee (or fee exempt) ready for final admission approval.",
+          },
+          {
+            key: "AWAITING_PAYMENT",
+            label: "Awaiting Fee Payment",
+            hint: "Applicants have not yet completed online fee payment. Approve stays locked until paid or waived.",
+          },
+          {
+            key: "WAIVER_PENDING",
+            label: "Waiver Pending",
+            hint: "Fee waiver requests awaiting Principal or College Admin approval.",
+          },
+          {
+            key: "DISPUTE_HOLD",
+            label: "Dispute / Chargeback Hold",
+            hint: "Applications paused due to an active payment dispute or chargeback.",
+          },
+        ];
+        const currentTabMeta =
+          QUEUE_TABS.find((t) => t.key === activeQueueTab) || QUEUE_TABS[0];
+
+        return (
+          <div style={{ marginBottom: "1rem" }}>
+            <div
+              role="tablist"
+              aria-label="Approval queues"
+              style={{
+                display: "inline-flex",
+                gap: "0.35rem",
+                flexWrap: "wrap",
+                padding: "0.35rem",
+                borderRadius: "12px",
+                background: "#f1f5f9",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              {QUEUE_TABS.map((tab) => {
+                const isActive = activeQueueTab === tab.key;
+                const count = queueCounts[tab.key] ?? 0;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => {
+                      if (tab.key === activeQueueTab) return;
+                      setSelectedStudents(new Set());
+                      setPage(1);
+                      setActiveQueueTab(tab.key);
+                    }}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.45rem",
+                      padding: "0.45rem 0.9rem",
+                      borderRadius: "8px",
+                      border: "none",
+                      background: isActive ? "#1a4b6d" : "transparent",
+                      color: isActive ? "#ffffff" : "#475569",
+                      fontWeight: 600,
+                      fontSize: "0.84rem",
+                      cursor: "pointer",
+                      boxShadow: isActive
+                        ? "0 1px 3px rgba(15, 23, 42, 0.14)"
+                        : "none",
+                      transition: "all 0.15s ease",
+                    }}
+                  >
+                    <span>{tab.label}</span>
+                    <span
+                      style={{
+                        fontSize: "0.73rem",
+                        fontWeight: 700,
+                        padding: "0.08rem 0.45rem",
+                        borderRadius: "999px",
+                        background: isActive
+                          ? "rgba(255, 255, 255, 0.22)"
+                          : "#e2e8f0",
+                        color: isActive ? "#ffffff" : "#334155",
+                      }}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div
+              style={{
+                marginTop: "0.45rem",
+                fontSize: "0.8rem",
+                color: "#64748b",
+              }}
+            >
+              {currentTabMeta.hint}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* CONTROLS + BULK ACTIONS */}
       <div className="erp-card erp-toolbar-card">
@@ -1220,10 +1346,18 @@ const tableActions = {
 
 {/* ================= STANDARD STUDENT LIST ================= */}
 
-<div ref={tableSectionRef}>
+<div ref={tableSectionRef} aria-busy={tableLoading}>
   <StandardListView
     className="pending-approvals-list"
-    title="Awaiting Your Review"
+    title={
+      activeQueueTab === "AWAITING_PAYMENT"
+        ? "Awaiting Fee Payment"
+        : activeQueueTab === "WAIVER_PENDING"
+          ? "Fee Waiver Approval Queue"
+          : activeQueueTab === "DISPUTE_HOLD"
+            ? "Payment Dispute Hold Queue"
+            : "Awaiting Your Review"
+    }
     icon={FaClock}
     count={filteredStudents.length}
     columns={columns}
@@ -1235,16 +1369,22 @@ const tableActions = {
       onToggle: toggleStudent,
       onToggleAll: toggleSelectAll,
     }}
-    loading={false}
+    loading={tableLoading}
     emptyState={{
       icon: search ? FaSearch : FaClipboardCheck,
       title: search ? "No matching applications" : "You're all caught up!",
       description: search ? (
-        "No pending applications match your current search."
+        "No applications match your current search."
       ) : (
         <>
-          There are currently no student applications waiting for your review.
-          <span className="pa-empty-badge">0 pending applications</span>
+          {activeQueueTab === "AWAITING_PAYMENT"
+            ? "No applicants are currently waiting to complete payment."
+            : activeQueueTab === "WAIVER_PENDING"
+              ? "No registration fee waiver requests are pending approval."
+              : activeQueueTab === "DISPUTE_HOLD"
+                ? "No applications are currently on payment dispute hold."
+                : "There are currently no student applications waiting for your review."}
+          <span className="pa-empty-badge">0 applications</span>
           <span className="pa-empty-hint">
             Refresh to check for newly submitted applications.
           </span>

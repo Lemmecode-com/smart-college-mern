@@ -478,7 +478,6 @@ export default function StudentRegister() {
         if (age < 14 || age > 100) return "Age must be between 14 and 100 years";
         return null;
       }}));
-      addError("category", validateField("Category", form.category, { required: true }));
       addError("bloodGroup", validateField("Blood Group", form.bloodGroup, { pattern: /^(A|B|AB|O)[+-]$/, patternMsg: "Please select a valid blood group" }));
       addError("religion", validateField("Religion", form.religion, { minLength: 2, maxLength: 50 }));
       addError("nationality", validateField("Nationality", form.nationality, { minLength: 2, maxLength: 50 }));
@@ -543,6 +542,7 @@ export default function StudentRegister() {
     if (step === steps.course) {
       addError("department_id", validateField("Department", form.department_id, { required: true }));
       addError("course_id", validateField("Course", form.course_id, { required: true }));
+      addError("category", validateField("Category", form.category, { required: true }));
       addError("admissionYear", validateField("Admission Year", form.admissionYear, { required: true, custom: (val) => {
         const year = parseInt(val);
         const currentYear = new Date().getFullYear();
@@ -1006,96 +1006,6 @@ export default function StudentRegister() {
             required
           />
           {errors.dateOfBirth && <div className="sr-field-error">{errors.dateOfBirth}</div>}
-        </div>
-        <div className="sr-field sr-field--full">
-          <label className="sr-label">
-            Category <span className="sr-req">*</span>
-          </label>
-          <select
-            className={`sr-select ${errors.category ? "sr-select--error" : ""}`}
-            name="category"
-            value={form.category}
-            onChange={handleChange}
-            required
-          >
-            <option value="GEN">General (GEN)</option>
-            <option value="OBC">Other Backward Classes (OBC)</option>
-            <option value="SC">Scheduled Caste (SC)</option>
-            <option value="ST">Scheduled Tribe (ST)</option>
-            <option value="EWS">Economically Weaker Section (EWS)</option>
-            <option value="OTHER">Other</option>
-          </select>
-          {errors.category && <div className="sr-field-error">{errors.category}</div>}
-          {showFeeBanner && (
-            <div
-              data-testid="live-category-fee-banner"
-              style={{
-                marginTop: "0.45rem",
-                padding: "0.4rem 0.7rem",
-                borderRadius: "6px",
-                background:
-                  effectiveFee?.source === "RULE"
-                    ? effectiveFeeRequired
-                      ? "#f0f9ff"
-                      : "#ecfdf5"
-                    : "#f8fafc",
-                border: `1px solid ${
-                  effectiveFee?.source === "RULE"
-                    ? effectiveFeeRequired
-                      ? "#bae6fd"
-                      : "#a7f3d0"
-                    : "#e2e8f0"
-                }`,
-                color:
-                  effectiveFee?.source === "RULE" && !effectiveFeeRequired
-                    ? "#065f46"
-                    : "#334155",
-                fontSize: "0.8rem",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "0.5rem",
-                flexWrap: "wrap",
-              }}
-            >
-              {quoteLoading ? (
-                <span data-testid="fee-quote-skeleton" style={{ opacity: 0.75 }}>
-                  Checking applicable fee...
-                </span>
-              ) : (
-                <>
-                  <span>
-                    <strong style={{ color: effectiveFeeRequired ? "#0369a1" : "#065f46" }}>
-                      {effectiveFeeRequired
-                        ? `Registration Fee: ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")}`
-                        : "No registration fee for your selection"}
-                    </strong>
-                    {!form.course_id && (
-                      <span style={{ marginLeft: "0.4rem", color: "#64748b" }}>
-                        — Fee may change after you select your course in the next step
-                      </span>
-                    )}
-                  </span>
-                  {effectiveFee?.source === "RULE" && (
-                    <span
-                      style={{
-                        fontSize: "0.72rem",
-                        fontWeight: 700,
-                        padding: "0.12rem 0.5rem",
-                        borderRadius: "999px",
-                        background: effectiveFeeRequired ? "#dbeafe" : "#d1fae5",
-                        color: effectiveFeeRequired ? "#1e40af" : "#065f46",
-                      }}
-                    >
-                      {effectiveFeeRequired
-                        ? `Special Rate (${form.category})`
-                        : `Fee Exempted (${form.category})`}
-                    </span>
-                  )}
-                </>
-              )}
-            </div>
-          )}
         </div>
         <div className="sr-field">
           <label className="sr-label">Blood Group</label>
@@ -1661,7 +1571,7 @@ export default function StudentRegister() {
         <div>
           <h3 className="sr-section-title">Course & Department</h3>
           <p className="sr-section-sub">
-            Select your desired department and course
+            Select your department, course, and admission category to see the exact applicable fee
           </p>
         </div>
       </div>
@@ -1713,6 +1623,26 @@ export default function StudentRegister() {
         </div>
         <div className="sr-field">
           <label className="sr-label">
+            Category <span className="sr-req">*</span>
+          </label>
+          <select
+            className={`sr-select ${errors.category ? "sr-select--error" : ""}`}
+            name="category"
+            value={form.category}
+            onChange={handleChange}
+            required
+          >
+            <option value="GEN">General (GEN)</option>
+            <option value="OBC">Other Backward Classes (OBC)</option>
+            <option value="SC">Scheduled Caste (SC)</option>
+            <option value="ST">Scheduled Tribe (ST)</option>
+            <option value="EWS">Economically Weaker Section (EWS)</option>
+            <option value="OTHER">Other</option>
+          </select>
+          {errors.category && <div className="sr-field-error">{errors.category}</div>}
+        </div>
+        <div className="sr-field">
+          <label className="sr-label">
             Admission Year <span className="sr-req">*</span>
           </label>
           <input
@@ -1758,7 +1688,7 @@ export default function StudentRegister() {
           }}
         >
           {quoteLoading ? (
-            <span style={{ opacity: 0.75 }}>
+            <span data-testid="fee-quote-skeleton" style={{ opacity: 0.75 }}>
               Updating applicable application fee for your selection...
             </span>
           ) : (
@@ -1770,6 +1700,11 @@ export default function StudentRegister() {
                     ? `Application Fee (${form.category}): ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")} (${effectiveFeeCurrency})`
                     : `No application fee required for ${form.category}${form.course_id ? " in this course" : ""}`}
                 </strong>
+                {(!form.department_id || !form.course_id) && effectiveFeeRequired && (
+                  <span style={{ marginLeft: "0.45rem", fontSize: "0.82rem", color: "#475569" }}>
+                    — Select Department & Course above to confirm final fee
+                  </span>
+                )}
               </span>
               {effectiveFee?.source === "RULE" && (
                 <span
@@ -2121,31 +2056,43 @@ export default function StudentRegister() {
                       flexWrap: "wrap",
                     }}
                   >
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", color: "#0369a1", fontSize: "0.88rem", flexWrap: "wrap" }}>
+                      <div
+                        data-testid="top-fee-banner-summary"
+                        style={{ display: "flex", alignItems: "center", gap: "0.55rem", color: "#0369a1", fontSize: "0.88rem", flexWrap: "wrap" }}
+                      >
                         <FaCreditCard aria-hidden="true" />
-                        <span>
-                          <strong>
-                            {effectiveFeeRequired
-                              ? `Application Fee: ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")} (${effectiveFeeCurrency})`
-                              : "No registration fee for your selection"}
-                          </strong>{" "}
-                          {effectiveFeeRequired
-                            ? "— You can pay online after filling out the form."
-                            : ""}
-                        </span>
-                        {effectiveFee?.source === "RULE" && (
-                          <span
-                            style={{
-                              fontSize: "0.72rem",
-                              fontWeight: 700,
-                              padding: "0.14rem 0.5rem",
-                              borderRadius: "999px",
-                              background: effectiveFeeRequired ? "#dbeafe" : "#d1fae5",
-                              color: effectiveFeeRequired ? "#1e40af" : "#065f46",
-                            }}
-                          >
-                            {effectiveFeeRequired ? `Special Rate (${form.category})` : `Fee Exempted (${form.category})`}
+                        {registrationFee?.hasCustomRules && (!form.department_id || !form.course_id) ? (
+                          <span>
+                            <strong>Application Fee applies</strong>{" "}
+                            (varies by course &amp; category) — your exact fee will be shown in the next step.
                           </span>
+                        ) : (
+                          <>
+                            <span>
+                              <strong>
+                                {effectiveFeeRequired
+                                  ? `Application Fee: ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")} (${effectiveFeeCurrency})`
+                                  : "No registration fee for your selection"}
+                              </strong>{" "}
+                              {effectiveFeeRequired
+                                ? "— You can pay online after filling out the form."
+                                : ""}
+                            </span>
+                            {effectiveFee?.source === "RULE" && (
+                              <span
+                                style={{
+                                  fontSize: "0.72rem",
+                                  fontWeight: 700,
+                                  padding: "0.14rem 0.5rem",
+                                  borderRadius: "999px",
+                                  background: effectiveFeeRequired ? "#dbeafe" : "#d1fae5",
+                                  color: effectiveFeeRequired ? "#1e40af" : "#065f46",
+                                }}
+                              >
+                                {effectiveFeeRequired ? `Special Rate (${form.category})` : `Fee Exempted (${form.category})`}
+                              </span>
+                            )}
+                          </>
                         )}
                       </div>
                     <button

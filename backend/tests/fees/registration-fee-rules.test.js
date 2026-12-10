@@ -770,6 +770,24 @@ describe("Department / Course / Category Registration Fee Rules (#608)", () => {
       expect(activeQuoteRes.status).toBe(200);
       expect(activeQuoteRes.body.amount).toBe(350);
       expect(activeQuoteRes.body.source).toBe("RULE");
+
+      // Public policy reports hasCustomRules=true when overrides active, false when paused
+      const activeDeptPolicyRes = await request(app).get(
+        `/api/public/departments/${collegeA.code}`,
+      );
+      expect(activeDeptPolicyRes.status).toBe(200);
+      expect(activeDeptPolicyRes.body.registrationFee.hasCustomRules).toBe(true);
+
+      await request(app)
+        .put("/api/college/registration-fee-settings")
+        .set("Cookie", cookieAdminA)
+        .send({ enableRuleOverrides: false });
+
+      const pausedPublicPolicyRes = await request(app).get(
+        `/api/public/registration-fee/${collegeA.code}`,
+      );
+      expect(pausedPublicPolicyRes.status).toBe(200);
+      expect(pausedPublicPolicyRes.body.registrationFee.hasCustomRules).toBe(false);
     });
   });
 });

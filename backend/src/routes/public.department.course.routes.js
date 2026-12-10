@@ -4,6 +4,7 @@ const router = express.Router();
 const College = require("../models/college.model");
 const Department = require("../models/department.model");
 const Course = require("../models/course.model");
+const RegistrationFeeRule = require("../models/registrationFeeRule.model");
 const { CATEGORY } = require("../utils/constants");
 const normalizeCollegeCode = require("../middlewares/normalizeCollegeCode.middleware");
 const {
@@ -11,6 +12,32 @@ const {
   resolveRegistrationFee,
   getCollegePublicPaymentOptions,
 } = require("../services/registrationPayment.service");
+
+async function buildPublicRegistrationFeeSummary(college) {
+  const policy = resolveCollegeRegistrationFeePolicy(college);
+  const paymentOptions = await getCollegePublicPaymentOptions(college._id);
+  const hasCustomRules =
+    policy.enabled && policy.enableRuleOverrides
+      ? Boolean(
+          await RegistrationFeeRule.exists({
+            college_id: college._id,
+            enabled: true,
+          }),
+        )
+      : false;
+
+  return {
+    registrationFee: {
+      required: policy.enabled && paymentOptions.hasActiveGateway,
+      configuredEnabled: policy.enabled,
+      amount: policy.amount,
+      currency: policy.currency,
+      allowManualFeeWaiver: policy.allowManualFeeWaiver,
+      hasCustomRules,
+    },
+    paymentOptions,
+  };
+}
 
 /**
  * GET Departments by College Code (Public)
@@ -25,15 +52,8 @@ router.get("/departments/:collegeCode", normalizeCollegeCode, async (req, res) =
       return res.status(404).json({ message: "College not found" });
     }
 
-    const policy = resolveCollegeRegistrationFeePolicy(college);
-    const paymentOptions = await getCollegePublicPaymentOptions(college._id);
-    const registrationFee = {
-      required: policy.enabled && paymentOptions.hasActiveGateway,
-      configuredEnabled: policy.enabled,
-      amount: policy.amount,
-      currency: policy.currency,
-      allowManualFeeWaiver: policy.allowManualFeeWaiver,
-    };
+    const { registrationFee, paymentOptions } =
+      await buildPublicRegistrationFeeSummary(college);
 
     if (!college.setupCompleted) {
       return res.json({
@@ -125,20 +145,14 @@ router.get("/registration-fee/:collegeCode", normalizeCollegeCode, async (req, r
       return res.status(404).json({ message: "College not found" });
     }
 
-    const policy = resolveCollegeRegistrationFeePolicy(college);
-    const paymentOptions = await getCollegePublicPaymentOptions(college._id);
+    const { registrationFee, paymentOptions } =
+      await buildPublicRegistrationFeeSummary(college);
 
     res.json({
       collegeName: college.name,
       collegeCode: college.code,
       setupCompleted: college.setupCompleted ?? false,
-      registrationFee: {
-        required: policy.enabled && paymentOptions.hasActiveGateway,
-        configuredEnabled: policy.enabled,
-        amount: policy.amount,
-        currency: policy.currency,
-        allowManualFeeWaiver: policy.allowManualFeeWaiver,
-      },
+      registrationFee,
       paymentOptions,
     });
   } catch (error) {
