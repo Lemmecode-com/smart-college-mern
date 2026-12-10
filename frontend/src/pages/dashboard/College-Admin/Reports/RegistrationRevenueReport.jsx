@@ -628,10 +628,10 @@ export default function RegistrationRevenueReport() {
           from StudentFee tuition installments). Waived entries remain at Rs 0 and
           are never counted as collected revenue.
         </span>
-        <span className="reg-revenue-scope-pill">
+        {/* <span className="reg-revenue-scope-pill">
           <FaShieldAlt aria-hidden="true" /> Showing {filteredPayments.length} of{" "}
           {payments.length} records
-        </span>
+        </span> */}
       </div>
 
       {/* KPI Cards computed strictly from FILTERED rows */}
@@ -639,7 +639,8 @@ export default function RegistrationRevenueReport() {
         className="reg-revenue-kpi-section"
         aria-label="Filtered Registration Revenue Summary"
       >
-        <div className="reg-revenue-section-bar">
+        <div className="reg-revenue-kpi-summary">
+          <div className="reg-revenue-section-bar">
           <h3 className="reg-revenue-section-title">
             <FaMoneyBillWave aria-hidden="true" />
             <span>
@@ -654,7 +655,7 @@ export default function RegistrationRevenueReport() {
           </span>
         </div>
 
-        <div className="reg-revenue-kpi-grid">
+        <div className="reg-revenue-kpi-grid reg-revenue-kpi-grid--row-1">
           <div className="reg-revenue-kpi-card reg-revenue-kpi-card--primary">
             <div className="reg-revenue-kpi-top">
               <span className="reg-revenue-kpi-label">Total Collected</span>
@@ -713,7 +714,9 @@ export default function RegistrationRevenueReport() {
               Rs 0 collected (never added to revenue)
             </span>
           </div>
+        </div>
 
+        <div className="reg-revenue-kpi-grid reg-revenue-kpi-grid--row-2">
           <div className="reg-revenue-kpi-card reg-revenue-kpi-card--warning">
             <div className="reg-revenue-kpi-top">
               <span className="reg-revenue-kpi-label">Pending</span>
@@ -756,6 +759,7 @@ export default function RegistrationRevenueReport() {
             </div>
             <span className="reg-revenue-kpi-sub">Lost chargeback disputes</span>
           </div>
+        </div>
         </div>
       </section>
 
@@ -858,6 +862,7 @@ export default function RegistrationRevenueReport() {
           actions={{
             label: "Receipt",
             width: "90px",
+
             items: [
               {
                 key: "download-receipt",

@@ -87,7 +87,7 @@
 
 /* KPI Section */
 .reg-revenue-kpi-section {
-  margin-bottom: 1.25rem;
+  margin-bottom: 1.5rem;
 }
 
 .reg-revenue-section-bar {
@@ -96,12 +96,12 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-bottom: 0.75rem;
+  margin-bottom: 1rem;
 }
 
 .reg-revenue-section-title {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: 1rem;
   font-weight: 700;
   color: #0f3a4a;
   display: flex;
@@ -118,22 +118,39 @@
   color: #1b6b87;
 }
 
-.reg-revenue-kpi-grid {
+/* Outer KPI Summary Container */
+.reg-revenue-kpi-summary {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 1.25rem;
+}
+
+/* Row 1: 5 equal columns */
+.reg-revenue-kpi-grid--row-1 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
-  gap: 0.85rem;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.75rem;
+}
+
+/* Row 2: 4 equal columns spanning full width */
+.reg-revenue-kpi-grid--row-2 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+  margin-top: 0.75rem;
 }
 
 .reg-revenue-kpi-card {
   background: #ffffff;
   border: 1px solid #e3e9ef;
   border-radius: 12px;
-  padding: 0.95rem 1rem;
-  box-shadow: 0 2px 10px rgba(15, 58, 74, 0.05);
+  padding: 0.85rem 0.9rem;
+  box-shadow: 0 1px 4px rgba(15, 58, 74, 0.04);
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
   min-width: 0;
+  min-height: 105px;
 }
 
 .reg-revenue-kpi-card--primary {
@@ -161,14 +178,16 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  margin-bottom: 0.25rem;
 }
 
 .reg-revenue-kpi-label {
-  font-size: 0.76rem;
+  font-size: 0.7rem;
   font-weight: 700;
   color: #475569;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
 }
 
 .reg-revenue-kpi-icon {
@@ -178,16 +197,20 @@
 }
 
 .reg-revenue-kpi-value {
-  font-size: 1.35rem;
+  font-size: 1.3rem;
   font-weight: 800;
   color: #0f3a4a;
   line-height: 1.2;
   word-break: break-word;
+  margin: 0.15rem 0;
 }
 
 .reg-revenue-kpi-sub {
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   color: #64748b;
+  line-height: 1.35;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 /* Filters Card */
@@ -407,6 +430,14 @@
     grid-column: 1 / -1;
     width: 100%;
   }
+
+  .reg-revenue-kpi-grid--row-1 {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .reg-revenue-kpi-grid--row-2 {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 /* Mobile Stacked Cards (<=768px) — prevents horizontal page scroll */
@@ -415,8 +446,12 @@
     padding: 0.85rem;
   }
 
-  .reg-revenue-kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .reg-revenue-kpi-grid--row-1 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .reg-revenue-kpi-grid--row-2 {
+    grid-template-columns: repeat(2, 1fr);
   }
 
   .reg-revenue-filters-grid {
@@ -491,7 +526,52 @@
 }
 
 @media (max-width: 480px) {
-  .reg-revenue-kpi-grid {
+  .reg-revenue-kpi-grid--row-1 {
     grid-template-columns: 1fr;
   }
+
+  .reg-revenue-kpi-grid--row-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Available receipt */
+.reg-revenue-receipt-action {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #0E5368;
+  color: #fff;
+  border: 1px solid #0E5368;
+  border-radius: 9px;
+  cursor: pointer;
+  /* transition: background 0.2s ease, box-shadow 0.2s ease; */
+}
+
+.reg-revenue-receipt-action:hover:not(:disabled) {
+  background: #0A4052;
+  border-color: #0A4052;
+  box-shadow: 0 3px 8px rgba(14, 83, 104, 0.2);
+}
+
+.reg-revenue-receipt-action svg {
+  width: 12px;
+  height: 12px;
+  color: #fff;
+}
+
+/* Unavailable receipt */
+.reg-revenue-receipt-action:disabled {
+  background: #F1F3F5;
+  color: #A0A8B0;
+  border: 1px solid #E1E5E9;
+  cursor: not-allowed;
+  box-shadow: none;
+  opacity: 1;
+}
+
+.reg-revenue-receipt-action:disabled svg {
+  color: #A0A8B0;
 }

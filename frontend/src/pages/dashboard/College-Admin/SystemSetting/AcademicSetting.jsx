@@ -1717,11 +1717,13 @@ const AcademicSetting = () => {
     justify-content: space-between;
     align-items: center;
     gap: 12px;
-    margin: 14px -20px -92px;
+    margin: 12px 0;
+    border-radius: 10px;
     padding: 10px 20px;
     border-top: 1px solid #dce7eb;
     background: rgba(255, 255, 255, 0.97);
     box-shadow: 0 -3px 12px rgba(15, 58, 74, 0.06);
+    
   }
 
   .as-save-state {

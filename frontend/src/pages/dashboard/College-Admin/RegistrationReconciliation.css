@@ -1,0 +1,233 @@
+.registration-reconciliation-page > div:has(> button:nth-child(3)) {
+  display: flex !important;
+  align-items: center;
+  gap: 0.55rem !important;
+  margin-bottom: 1rem !important;
+}
+
+.registration-reconciliation-page
+  > div:has(> button:nth-child(3))
+  > button {
+  min-height: 38px;
+  padding: 0.5rem 0.9rem !important;
+  border-radius: 8px !important;
+  font-size: 0.82rem;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.registration-reconciliation-page
+  > div:has(> button:nth-child(3))
+  > button:hover {
+  box-shadow: 0 2px 7px rgba(15, 58, 74, 0.1);
+}
+
+.registration-reconciliation-page
+  > div:has(> button:nth-child(3))
+  > button:focus-visible {
+  outline: 3px solid rgba(27, 107, 135, 0.22);
+  outline-offset: 2px;
+}
+
+.registration-reconciliation-page > div:has(> table) {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto !important;
+  background: #ffffff !important;
+  border: 1px solid #dfe7ee !important;
+  border-radius: 12px !important;
+  box-shadow: 0 3px 12px rgba(15, 58, 74, 0.06);
+  scrollbar-color: #b8cbd5 #f1f5f8;
+}
+
+.registration-reconciliation-page table {
+  width: 100%;
+  min-width: 1040px;
+  border-collapse: separate !important;
+  border-spacing: 0;
+  color: #263b45;
+  font-size: 0.84rem !important;
+}
+
+.registration-reconciliation-page table thead tr {
+  background: #f1f6f8 !important;
+}
+
+.registration-reconciliation-page table thead th {
+  padding: 0.85rem 1rem !important;
+  border-bottom: 1px solid #dce6eb;
+  color: #164b5b;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.035em;
+  line-height: 1.35;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.registration-reconciliation-page table thead th:first-child {
+  border-top-left-radius: 11px;
+}
+
+.registration-reconciliation-page table thead th:last-child {
+  border-top-right-radius: 11px;
+}
+
+.registration-reconciliation-page table tbody tr {
+  background: #ffffff;
+  transition: background-color 0.16s ease;
+}
+
+.registration-reconciliation-page table tbody tr:nth-child(even) {
+  background: #f8fafb;
+}
+
+.registration-reconciliation-page table tbody tr:hover {
+  background: #edf6f8;
+}
+
+.registration-reconciliation-page table tbody td {
+  padding: 0.8rem 1rem !important;
+  border-bottom: 1px solid #e8eef1 !important;
+  color: #354b55;
+  line-height: 1.5;
+  text-align: left;
+  vertical-align: top;
+}
+
+.registration-reconciliation-page table tbody tr:last-child td {
+  border-bottom: 0 !important;
+}
+
+.registration-reconciliation-page table tbody td:nth-child(3) > span {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  min-height: 25px;
+  padding: 0.24rem 0.6rem !important;
+  border: 1px solid rgba(15, 58, 74, 0.08);
+  border-radius: 999px !important;
+  font-size: 0.7rem !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.025em;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.registration-reconciliation-page table tbody td:last-child > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px !important;
+}
+
+.registration-reconciliation-page table tbody td:last-child button {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 35px !important;
+  min-height: 35px;
+  padding: 0 12px !important;
+  border-radius: 12px !important;
+  font-size: 0.78rem;
+  font-weight: 600 !important;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.registration-reconciliation-page table tbody td:last-child button > svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+}
+
+.registration-reconciliation-page table tbody td:last-child button[style*="rgb(224, 242, 254)"] {
+  border: 1px solid #0284c7 !important;
+  background: #f0f9ff !important;
+  color: #0369a1 !important;
+}
+
+.registration-reconciliation-page table tbody td:last-child button[style*="rgb(5, 150, 105)"] {
+  border: 1px solid #059669 !important;
+  background: #059669 !important;
+  color: #ffffff !important;
+}
+
+.registration-reconciliation-page table tbody td:last-child button[style*="rgb(220, 38, 38)"] {
+  border: 1px solid #dc2626 !important;
+  background: #dc2626 !important;
+  color: #ffffff !important;
+}
+
+.registration-reconciliation-page table tbody td:last-child button[style*="background: rgb(255, 255, 255)"] {
+  border: 1px solid #0f766e !important;
+  background: #f0fdfa !important;
+  color: #0f766e !important;
+}
+
+.registration-reconciliation-page table tbody td:last-child button[style*="rgb(248, 250, 252)"] {
+  border: 1px solid #cbd5e1 !important;
+  background: #f8fafc !important;
+  color: #475569 !important;
+}
+
+.registration-reconciliation-page table tbody td:last-child button[style*="rgb(224, 242, 254)"]:hover {
+  background: #e0f2fe !important;
+}
+
+.registration-reconciliation-page table tbody td:last-child button[style*="rgb(5, 150, 105)"]:hover {
+  background: #047857 !important;
+}
+
+.registration-reconciliation-page table tbody td:last-child button[style*="rgb(220, 38, 38)"]:hover {
+  background: #b91c1c !important;
+}
+
+.registration-reconciliation-page table tbody td:last-child button[style*="background: rgb(255, 255, 255)"]:hover {
+  background: #ccfbf1 !important;
+}
+
+.registration-reconciliation-page table tbody td:last-child button[style*="rgb(248, 250, 252)"]:hover {
+  background: #eef2f6 !important;
+}
+
+.registration-reconciliation-page table tbody td:last-child button[style*="rgb(217, 119, 6)"]:hover {
+  background: #c2410c !important;
+}
+
+.registration-reconciliation-page table tbody td:last-child button:focus-visible {
+  outline: 3px solid rgba(27, 107, 135, 0.28);
+  outline-offset: 2px;
+}
+
+.registration-reconciliation-page > div[style*="padding: 2.5rem"] {
+  padding: 2rem !important;
+  background: #ffffff !important;
+  border: 1px solid #dfe7ee !important;
+  border-radius: 12px !important;
+  box-shadow: 0 3px 12px rgba(15, 58, 74, 0.05);
+  color: #647782 !important;
+}
+
+@media (max-width: 640px) {
+  .registration-reconciliation-page > div:has(> button:nth-child(3)) {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .registration-reconciliation-page
+    > div:has(> button:nth-child(3))
+    > button {
+    width: 100%;
+    text-align: center;
+  }
+}
