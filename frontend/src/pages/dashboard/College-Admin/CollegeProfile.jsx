@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
@@ -53,7 +53,7 @@ import {
   FaBolt,
   FaRedo,
   FaSyncAlt,
-  FaExternalLinkAlt,
+  FaArrowRight,
 } from "react-icons/fa";
 import { motion, AnimatePresence } from "framer-motion";
 import LogoImage from "../../../components/common/LogoImage";
@@ -171,6 +171,58 @@ export default function CollegeProfile() {
   const [retryCount, setRetryCount] = useState(0);
   const [isRetrying, setIsRetrying] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [showCallModal, setShowCallModal] = useState(false);
+  const [callCopyFeedback, setCallCopyFeedback] = useState(null);
+  const callPanelRef = useRef(null);
+  const callCancelRef = useRef(null);
+
+  useEffect(() => {
+    if (!showCallModal) {
+      setCallCopyFeedback(null);
+      return undefined;
+    }
+    const previouslyFocused = document.activeElement;
+    const focusTimer = setTimeout(() => callCancelRef.current?.focus(), 50);
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setShowCallModal(false);
+        return;
+      }
+      if (event.key !== "Tab" || !callPanelRef.current) return;
+      const focusables = Array.from(
+        callPanelRef.current.querySelectorAll('button:not([disabled])')
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener("keydown", handleKeyDown);
+      if (previouslyFocused && typeof previouslyFocused.focus === "function") {
+        previouslyFocused.focus();
+      }
+    };
+  }, [showCallModal]);
+
+  const handleCopyCallNumber = async () => {
+    if (!college?.contactNumber) return;
+    try {
+      await navigator.clipboard.writeText(college.contactNumber);
+      setCallCopyFeedback("copied");
+      window.setTimeout(() => setCallCopyFeedback(null), 2000);
+    } catch {
+      setCallCopyFeedback("error");
+    }
+  };
 
   /* ================= SECURITY ================= */
   if (!user) return <Navigate to="/login" />;
@@ -244,50 +296,30 @@ export default function CollegeProfile() {
       label: "Students",
       description: "Manage student records",
       path: "/students/pending-approvals",
-      accent: "#2563eb",
-      accentBg: "#eff6ff",
-      accentBorder: "#bfdbfe",
-      accentBgHover: "#dbeafe",
     },
     {
       icon: <FaLayerGroup />,
       label: "Departments",
       description: "Manage academic departments",
       path: "/departments",
-      accent: "#7c3aed",
-      accentBg: "#f5f3ff",
-      accentBorder: "#ddd6fe",
-      accentBgHover: "#ede9fe",
     },
     {
       icon: <FaBook />,
       label: "Courses",
       description: "Manage academic courses",
       path: "/courses",
-      accent: "#0d9488",
-      accentBg: "#f0fdfa",
-      accentBorder: "#99f6e4",
-      accentBgHover: "#ccfbf1",
     },
     {
       icon: <FaChalkboardTeacher />,
       label: "Staff",
       description: "Manage faculty and employees",
       path: "/college/staff",
-      accent: "#16a34a",
-      accentBg: "#f0fdf4",
-      accentBorder: "#bbf7d0",
-      accentBgHover: "#dcfce7",
     },
     {
       icon: <FaMoneyBillWave />,
       label: "Fee Structures",
       description: "Manage fee plans",
       path: "/fees/list",
-      accent: "#d97706",
-      accentBg: "#fffbeb",
-      accentBorder: "#fde68a",
-      accentBgHover: "#fef3c7",
     },
     ...(user?.role === "COLLEGE_ADMIN"
       ? [
@@ -296,10 +328,6 @@ export default function CollegeProfile() {
             label: "Settings",
             description: "Institution preferences",
             path: "/system-settings/general",
-            accent: "#4f46e5",
-            accentBg: "#eef2ff",
-            accentBorder: "#c7d2fe",
-            accentBgHover: "#e0e7ff",
           },
         ]
       : []),
@@ -647,6 +675,7 @@ export default function CollegeProfile() {
                             label="Official Email"
                             value={college.email}
                             copyable
+                            href={college.email ? `mailto:${college.email}` : undefined}
                           />
                         </div>
                         <div className="col-12 col-md-6 col-lg-4 d-flex">
@@ -655,6 +684,11 @@ export default function CollegeProfile() {
                             label="Contact Number"
                             value={college.contactNumber}
                             copyable
+                            onValueClick={
+                              college.contactNumber
+                                ? () => setShowCallModal(true)
+                                : undefined
+                            }
                           />
                         </div>
                         <div className="col-12 col-md-6 col-lg-4 d-flex">
@@ -662,6 +696,7 @@ export default function CollegeProfile() {
                             icon={<FaMapMarkerAlt />}
                             label="Full Address"
                             value={college.address}
+                            tooltip={college.address || undefined}
                           />
                         </div>
                         <div className="col-12 col-md-6 col-lg-4 d-flex">
@@ -735,7 +770,7 @@ export default function CollegeProfile() {
                           lineHeight: 1.25,
                         }}
                       >
-                        Quick Action
+                        Quick Actions
                       </h2>
                       <p
                         style={{
@@ -748,19 +783,15 @@ export default function CollegeProfile() {
                         Access frequently used administrative areas
                       </p>
                     </div>
-                    <div style={{ padding: "1rem 1.25rem 1.25rem" }}>
+                    <div style={{ padding: "1rem 1.25rem 1rem" }}>
                       <div className="row g-3 college-quick-actions-grid">
                         {quickActions.map((action, idx) => (
-                          <div key={idx} className="col-12 col-md-6 col-lg-4">
+                          <div key={idx} className="col-12 col-md-6 col-lg-4 d-flex">
                             <QuickActionCard
                               icon={action.icon}
                               label={action.label}
                               description={action.description}
                               onClick={() => navigate(action.path)}
-                              accent={action.accent}
-                              accentBg={action.accentBg}
-                              accentBorder={action.accentBorder}
-                              accentBgHover={action.accentBgHover}
                             />
                           </div>
                         ))}
@@ -974,22 +1005,29 @@ export default function CollegeProfile() {
     
   }
   .college-quick-action-card:hover {
-    border-color: var(--qa-border, #b8c8d3) !important;
+    background-color: #f8fbfc !important;
+    border-color: #9fc6d1 !important;
     box-shadow: 0 8px 18px rgba(15, 58, 74, 0.08);
   }
   .college-quick-action-card:hover .college-quick-action-icon {
-    background: var(--qa-bg-hover, #e2e8f0) !important;
+    background: #d9ecf2 !important;
   }
   .college-quick-action-card:hover .college-quick-action-arrow {
     opacity: 1;
-    transform: translate(1px, -1px);
+    transform: translateX(2px);
   }
+  .college-quick-actions-grid { --bs-gutter-y: 12px; }
   /* Institute Information: equal-height grid, consistent alignment, no overflow */
   .college-institute-grid > [class*="col-"] { min-width: 0; }
   .college-institute-grid .college-info-item {
     flex: 1 1 auto;
     width: 100%;
   }
+  .college-info-item-value-link:hover { text-decoration: underline !important; }
+  .college-info-item-value-link:focus-visible { outline: 2px solid #0f3a4a; outline-offset: 2px; border-radius: 4px; }
+  .college-call-btn-cancel:hover { background: #f0f7fa !important; border-color: #b8c8d3 !important; }
+  .college-call-btn-primary:hover { background: #14637e !important; }
+  .college-call-btn:focus-visible { outline: 2px solid #0E3746; outline-offset: 2px; }
   @media (max-width: 767px) {
     .college-profile-banner { padding: 1rem !important; align-items: stretch !important; }
     .college-profile-banner-main { flex: 1 1 100% !important; }
@@ -1487,7 +1525,7 @@ export default function CollegeProfile() {
 
     height: auto !important;
 
-    padding: 0.65rem !important;
+    padding: 0.65rem 0.65rem 1.5rem !important;
 
     box-sizing: border-box !important;
 
@@ -2126,7 +2164,7 @@ export default function CollegeProfile() {
 
   .college-profile-responsive {
 
-    padding: 0.5rem !important;
+    padding: 0.5rem 0.5rem 1.5rem !important;
   }
 
 
@@ -2254,6 +2292,177 @@ export default function CollegeProfile() {
   }
 }
 `}</style>
+        <AnimatePresence>
+          {showCallModal && college?.contactNumber && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowCallModal(false)}
+              style={{
+                position: "fixed",
+                inset: 0,
+                zIndex: 1200,
+                background: "rgba(14, 55, 70, 0.55)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "1rem",
+                boxSizing: "border-box",
+              }}
+            >
+              <motion.div
+                ref={callPanelRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="college-call-title"
+                aria-describedby="college-call-desc"
+                initial={{ opacity: 0, scale: 0.95, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 12 }}
+                transition={{ duration: 0.2 }}
+                onClick={(event) => event.stopPropagation()}
+                style={{
+                  width: "min(400px, calc(100vw - 2rem))",
+                  background: "#ffffff",
+                  border: "1px solid #dfe7ee",
+                  borderRadius: "16px",
+                  boxShadow: "0 24px 48px rgba(14, 55, 70, 0.25)",
+                  padding: "1.5rem",
+                  boxSizing: "border-box",
+                  textAlign: "center",
+                }}
+              >
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: "56px",
+                    height: "56px",
+                    margin: "0 auto 1rem",
+                    borderRadius: "50%",
+                    background: "#e0f2f7",
+                    color: "#0E3746",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: "1.35rem",
+                  }}
+                >
+                  <FaPhoneAlt />
+                </div>
+                <h3
+                  id="college-call-title"
+                  style={{
+                    margin: "0 0 0.5rem",
+                    fontSize: "1.25rem",
+                    fontWeight: 700,
+                    color: "#0E3746",
+                    lineHeight: 1.3,
+                  }}
+                >
+                  College Contact Number
+                </h3>
+                <p
+                  id="college-call-desc"
+                  style={{
+                    margin: "0 0 1rem",
+                    fontSize: "0.92rem",
+                    lineHeight: 1.55,
+                    color: "#475569",
+                  }}
+                >
+                  Copy the college&apos;s registered contact number to dial
+                  from any device.
+                </p>
+                <div
+                  style={{
+                    background: "#f0f7fa",
+                    border: "1px solid #dfe7ee",
+                    borderRadius: "10px",
+                    padding: "0.7rem 1rem",
+                    marginBottom: "1.25rem",
+                    fontSize: "1.05rem",
+                    fontWeight: 700,
+                    color: "#0E3746",
+                    overflowWrap: "anywhere",
+                  }}
+                >
+                  {college.contactNumber}
+                </div>
+                {callCopyFeedback && (
+                  <div
+                    role="status"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "0.35rem",
+                      marginBottom: "1rem",
+                      fontSize: "0.85rem",
+                      fontWeight: 600,
+                      color: callCopyFeedback === "copied" ? "#15803d" : "#b91c1c",
+                    }}
+                  >
+                    {callCopyFeedback === "copied" ? (
+                      <>
+                        <FaCheckCircle aria-hidden="true" /> Number copied to
+                        clipboard
+                      </>
+                    ) : (
+                      "Copy failed — please copy the number shown above."
+                    )}
+                  </div>
+                )}
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "0.75rem",
+                  }}
+                >
+                  <button
+                    ref={callCancelRef}
+                    type="button"
+                    className="college-call-btn college-call-btn-cancel"
+                    onClick={() => setShowCallModal(false)}
+                    style={{
+                      flex: "1 1 120px",
+                      padding: "0.7rem 1rem",
+                      borderRadius: "12px",
+                      border: "1px solid #dfe7ee",
+                      background: "#ffffff",
+                      color: "#475569",
+                      fontSize: "0.95rem",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    className="college-call-btn college-call-btn-primary"
+                    onClick={handleCopyCallNumber}
+                    style={{
+                      flex: "1 1 120px",
+                      padding: "0.7rem 1rem",
+                      borderRadius: "12px",
+                      border: "1px solid #0E3746",
+                      background: "#0E3746",
+                      color: "#ffffff",
+                      fontSize: "0.95rem",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      boxShadow: "0 8px 18px rgba(14, 55, 70, 0.25)",
+                    }}
+                  >
+                    Copy Number
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </motion.div>
     </AnimatePresence>
   );
@@ -2321,16 +2530,7 @@ function EmptyState({ onBack }) {
 }
 
 /* ================= QUICK ACTION CARD ================= */
-function QuickActionCard({
-  icon,
-  label,
-  description,
-  onClick,
-  accent = "#0f3a4a",
-  accentBg = "#f1f5f9",
-  accentBorder = "#cbd5e1",
-  accentBgHover = "#e2e8f0",
-}) {
+function QuickActionCard({ icon, label, description, onClick }) {
   return (
     <motion.button
       type="button"
@@ -2340,57 +2540,40 @@ function QuickActionCard({
       className="college-quick-action-card"
       aria-label={`${label}: ${description}`}
       style={{
-        "--qa-accent": accent,
-        "--qa-bg": accentBg,
-        "--qa-border": accentBorder,
-        "--qa-bg-hover": accentBgHover,
         width: "100%",
-        minHeight: "132px",
+        height: "100%",
+        minHeight: "96px",
         backgroundColor: "#ffffff",
-        border: "1px solid #dfe7ee",
-        borderTop: `3px solid ${accent}`,
-        padding: "1rem",
+        border: "1px solid #E5EAF0",
+        padding: "16px",
         borderRadius: "12px",
         display: "flex",
-        flexDirection: "column",
-        alignItems: "flex-start",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: "14px",
         textAlign: "left",
         cursor: "pointer",
-        transition: "border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease",
+        transition: "background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease",
         position: "relative",
         boxShadow: "0 1px 2px rgba(15, 58, 74, 0.03)",
+        boxSizing: "border-box",
       }}
     >
       <span
         aria-hidden="true"
-        className="college-quick-action-arrow"
-        style={{
-          position: "absolute",
-          top: "0.85rem",
-          right: "0.85rem",
-          color: accent,
-          display: "inline-flex",
-          opacity: 0.75,
-          transition: "opacity 0.2s ease, transform 0.2s ease",
-        }}
-      >
-        <FaExternalLinkAlt size={12} />
-      </span>
-      <span
-        aria-hidden="true"
         className="college-quick-action-icon"
         style={{
-          width: "46px",
-          height: "46px",
-          minWidth: "46px",
-          borderRadius: "12px",
-          background: accentBg,
-          color: accent,
+          width: "44px",
+          height: "44px",
+          minWidth: "44px",
+          borderRadius: "10px",
+          background: "#e8f2f5",
+          color: "#0f3a4a",
           display: "inline-flex",
           alignItems: "center",
           justifyContent: "center",
-          fontSize: "1.2rem",
-          marginBottom: "0.85rem",
+          fontSize: "1.15rem",
+          flexShrink: 0,
           transition: "background-color 0.2s ease",
         }}
       >
@@ -2398,31 +2581,52 @@ function QuickActionCard({
       </span>
       <span
         style={{
-          fontSize: "0.98rem",
-          fontWeight: 600,
-          color: "#153f50",
-          lineHeight: 1.25,
-          paddingRight: "1.25rem",
+          flex: 1,
+          minWidth: 0,
+          display: "flex",
+          flexDirection: "column",
         }}
       >
-        {label}
+        <span
+          style={{
+            fontSize: "0.98rem",
+            fontWeight: 600,
+            color: "#153f50",
+            lineHeight: 1.25,
+          }}
+        >
+          {label}
+        </span>
+        <span
+          style={{
+            marginTop: "0.2rem",
+            fontSize: "0.82rem",
+            color: "#64748b",
+            lineHeight: 1.4,
+          }}
+        >
+          {description}
+        </span>
       </span>
       <span
+        aria-hidden="true"
+        className="college-quick-action-arrow"
         style={{
-          marginTop: "0.3rem",
-          fontSize: "0.82rem",
-          color: "#64748b",
-          lineHeight: 1.4,
+          flex: "0 0 auto",
+          color: "#0f3a4a",
+          display: "inline-flex",
+          opacity: 0.65,
+          transition: "opacity 0.2s ease, transform 0.2s ease",
         }}
       >
-        {description}
+        <FaArrowRight size={12} />
       </span>
     </motion.button>
   );
 }
 
 /* ================= INFO ITEM ================= */
-function InfoItem({ icon, label, value, copyable = false }) {
+function InfoItem({ icon, label, value, copyable = false, href, tooltip, onValueClick }) {
   const [copied, setCopied] = React.useState(false);
   const displayValue = value || "N/A";
 
@@ -2501,7 +2705,7 @@ function InfoItem({ icon, label, value, copyable = false }) {
             style={{
               margin: 0,
               marginBottom: "4px",
-              color: "#64748b",
+              color: "#475569",
               fontSize: "0.72rem",
               fontWeight: 600,
               textTransform: "uppercase",
@@ -2512,6 +2716,7 @@ function InfoItem({ icon, label, value, copyable = false }) {
             {label}
           </div>
           <div
+            title={tooltip}
             style={{
               margin: 0,
               fontWeight: 600,
@@ -2523,7 +2728,46 @@ function InfoItem({ icon, label, value, copyable = false }) {
               whiteSpace: "normal",
             }}
           >
-            {displayValue}
+            {href ? (
+              <a
+                href={href}
+                className="college-info-item-value-link"
+                onClick={(event) => event.stopPropagation()}
+                style={{
+                  color: "inherit",
+                  textDecoration: "none",
+                  overflowWrap: "anywhere",
+                  wordBreak: "break-word",
+                }}
+              >
+                {displayValue}
+              </a>
+            ) : onValueClick ? (
+              <button
+                type="button"
+                className="college-info-item-value-link college-call-value-btn"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onValueClick();
+                }}
+                style={{
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  margin: 0,
+                  font: "inherit",
+                  color: "inherit",
+                  textAlign: "left",
+                  cursor: "pointer",
+                  overflowWrap: "anywhere",
+                  wordBreak: "break-word",
+                }}
+              >
+                {displayValue}
+              </button>
+            ) : (
+              displayValue
+            )}
             {copyable && copied && (
               <span
                 style={{

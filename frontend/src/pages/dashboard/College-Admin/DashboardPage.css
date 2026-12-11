@@ -124,15 +124,15 @@
   color: var(--cad-text-inverse);
   border-radius: var(--cad-radius-md);
   box-shadow: var(--cad-shadow-md);
-  padding: 20px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 @media (min-width: 768px) {
   .cad-page .cad-header {
-    padding: 24px;
+    padding: 18px 24px;
   }
 }
 
@@ -294,7 +294,7 @@
 /* Header Info Chips */
 .cad-page .cad-header-chips {
   border-top: 1px solid rgba(255, 255, 255, 0.12);
-  padding-top: 14px;
+  padding-top: 10px;
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
@@ -1610,6 +1610,19 @@
   padding: 8px 11px;
 }
 
+/* Recent Student Activities: fill available height, pin footer action at bottom (scoped) */
+.cad-page section[aria-labelledby="cad-recent-activities-title"] .cad-section-body {
+  flex: 1 1 auto;
+}
+
+.cad-page section[aria-labelledby="cad-recent-activities-title"] .cad-list {
+  flex: 1;
+}
+
+.cad-page section[aria-labelledby="cad-recent-activities-title"] .cad-card-footer-btn {
+  margin-top: auto;
+}
+
 @media (min-width: 600px) {
   .cad-page .cad-quick-actions-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1752,11 +1765,13 @@
 .cad-page .cad-quick-actions-section .cad-quick-actions-grid {
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 10px;
+  align-items: stretch;
 }
 
 .cad-page .cad-quick-actions-section .cad-quick-action-tile {
   grid-column: span 3;
   min-width: 0;
+  height: 100%;
   min-height: 76px;
   padding: 11px 12px;
   gap: 10px;
@@ -1804,10 +1819,12 @@
   color: var(--cad-text-subtle);
   font-size: 11px;
   line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .cad-page .cad-quick-action-arrow {
   flex: 0 0 auto;
+  align-self: center;
   color: #7896a0;
   font-size: 11px;
   transition: var(--cad-transition);
@@ -1884,6 +1901,38 @@
 
 .cad-page .cad-trend-chart {
   padding-top: 7px;
+}
+
+/* Admissions Analytics: tooltip layering + legend/presentation polish (scoped) */
+.cad-page section[aria-labelledby="cad-admissions-analytics-title"] .recharts-tooltip-wrapper {
+  z-index: 50;
+}
+
+.cad-page section[aria-labelledby="cad-admissions-analytics-title"] .cad-admissions-visuals {
+  gap: 12px;
+}
+
+.cad-page section[aria-labelledby="cad-admissions-analytics-title"] .cad-chart-legend {
+  gap: 10px;
+  max-height: none;
+  overflow: visible;
+  padding-right: 0;
+}
+
+.cad-page section[aria-labelledby="cad-admissions-analytics-title"] .cad-chart-legend-row {
+  gap: 12px;
+}
+
+.cad-page section[aria-labelledby="cad-admissions-analytics-title"] .cad-chart-legend-label {
+  gap: 10px;
+}
+
+.cad-page section[aria-labelledby="cad-admissions-analytics-title"] .cad-donut-center strong {
+  font-size: 23px;
+}
+
+.cad-page section[aria-labelledby="cad-admissions-analytics-title"] .cad-trend-heading {
+  margin-bottom: 6px;
 }
 
 .cad-page .cad-course-chart-scroll,
@@ -1967,3 +2016,32 @@
     top: auto;
   }
 }
+
+/* ================= KPI CARDS (redesign) ================= */
+.cad-kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 12px; margin-bottom: 0; }
+.cad-kpi-card { box-sizing: border-box; height: 100%; min-height: 108px; padding: 16px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; display: flex; align-items: center; gap: 14px; text-decoration: none; color: inherit; cursor: pointer; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+.cad-kpi-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(15, 58, 74, .10); border-color: #cbd9e3; text-decoration: none; color: inherit; }
+.cad-kpi-card:focus-visible { outline: 2px solid #15566a; outline-offset: 2px; }
+.cad-kpi-icon {
+  width: 44px; height: 44px; flex: 0 0 auto; border-radius: 12px;
+  background: #e8f2f5;
+  color: #15566a;
+  border: 1px solid rgba(27, 107, 135, 0.1);
+  display: flex; align-items: center; justify-content: center; font-size: 1.2rem; box-sizing: border-box;
+}
+.cad-kpi-body { flex: 1; min-width: 0; }
+.cad-kpi-value { font-size: 30px; font-weight: 700; line-height: 1.05; color: #0f172a; }
+.cad-kpi-title { margin-top: 4px; font-size: 14px; font-weight: 600; color: #1e293b; }
+.cad-kpi-title--flush { margin-top: 0; }
+.cad-kpi-desc { margin-top: 1px; font-size: 12px; color: #64748b; line-height: 1.4; }
+.cad-kpi-arrow { flex: 0 0 auto; font-size: 14px; color: #94a3b8; transition: transform .18s ease, color .18s ease; }
+.cad-kpi-card:hover .cad-kpi-arrow { transform: translateX(3px); color: #15566a; }
+.cad-kpi-card--action { flex-direction: column; align-items: stretch; justify-content: center; gap: 8px; padding: 12px 16px; cursor: default; }
+.cad-kpi-card--action:hover { transform: none; box-shadow: none; border-color: #e2e8f0; }
+.cad-kpi-action-top { display: flex; align-items: center; gap: 14px; }
+.cad-kpi-btn { box-sizing: border-box; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 7px 14px; border: 0; border-radius: 9px; background: #15566a; color: #ffffff; font-family: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; transition: background-color .15s ease, filter .15s ease; }
+.cad-kpi-btn:hover { filter: brightness(1.08); color: #ffffff; text-decoration: none; }
+.cad-kpi-btn:focus-visible { outline: 2px solid #15566a; outline-offset: 2px; }
+.cad-kpi-btn--done { background: #2f855a; }
+@media (max-width: 1100px) { .cad-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .cad-kpi-grid { grid-template-columns: 1fr; grid-auto-rows: auto; } }
