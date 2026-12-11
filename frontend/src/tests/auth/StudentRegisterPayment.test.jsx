@@ -108,6 +108,31 @@ describe("StudentRegister & RegistrationPaymentCheckout (#608)", () => {
     expect(resumeEmail.autocomplete).toBe("off");
     expect(container.querySelector("#registration-resume-password")).toBeNull();
     expect(container.textContent).not.toContain("email and password");
+    const emailRow = resumeEmail.closest(
+      ".registration-resume-request__email-row",
+    );
+    const emailControl = emailRow.querySelector(
+      ".registration-resume-request__email-control",
+    );
+    const sendLinkButton = emailRow.querySelector(
+      ".registration-resume-request__button",
+    );
+    expect(emailRow.contains(sendLinkButton)).toBe(true);
+    expect(emailRow.querySelector(".registration-resume-request__validation-error"))
+      .toBeNull();
+
+    await act(async () => {
+      sendLinkButton.click();
+    });
+
+    let validationMessage = emailControl.querySelector(
+      ".registration-resume-request__validation-error",
+    );
+    expect(validationMessage.textContent).toContain(
+      "Please enter the email address used for your application.",
+    );
+    expect(validationMessage.parentElement).toBe(emailControl);
+    expect(emailRow.contains(sendLinkButton)).toBe(true);
 
     const registrationPassword = container.querySelector('input[name="password"]');
     expect(registrationPassword.autocomplete).toBe("new-password");
@@ -117,15 +142,32 @@ describe("StudentRegister & RegistrationPaymentCheckout (#608)", () => {
       window.HTMLInputElement.prototype,
       "value",
     ).set;
-    inputSetter.call(resumeEmail, "test@student.com");
-    resumeEmail.dispatchEvent(new Event("input", { bubbles: true }));
+    await act(async () => {
+      inputSetter.call(resumeEmail, "invalid-email");
+      resumeEmail.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    validationMessage = emailControl.querySelector(
+      ".registration-resume-request__validation-error",
+    );
+    expect(validationMessage.textContent).toContain(
+      "Please enter a valid email address.",
+    );
+    expect(validationMessage.parentElement).toBe(emailControl);
+    expect(emailRow.contains(sendLinkButton)).toBe(true);
+
+    await act(async () => {
+      inputSetter.call(resumeEmail, "test@student.com");
+      resumeEmail.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(
+      emailControl.querySelector(".registration-resume-request__validation-error"),
+    ).toBeNull();
 
     mockPublicPost.mockResolvedValueOnce({ data: {} });
 
     await act(async () => {
-      Array.from(container.querySelectorAll("button"))
-        .find((button) => button.textContent.trim() === "Send link")
-        .click();
+      sendLinkButton.click();
     });
 
     await act(async () => {
