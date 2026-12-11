@@ -834,3 +834,33 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* =====================================================
+   INITIAL LOADING PLACEHOLDER
+   ===================================================== */
+.setup-wizard-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 160px;
+  padding: 24px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--wiz-muted);
+}
+
+.setup-wizard-spinner {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 3px solid var(--wiz-border-strong);
+  border-top-color: var(--wiz-accent-strong);
+  animation: wizSpin 800ms linear infinite;
+}
+
+@keyframes wizSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}

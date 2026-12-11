@@ -5,6 +5,7 @@ import api from "../../../api/axios";
 import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
 import ApiError from "../../../components/ApiError";
+import SetupOverview from "./SetupOverview";
 import "./Wizard.css";
 import {
   FaEnvelope,
@@ -100,6 +101,17 @@ const REQUIRED_STEP_IDS = STEPS.filter((step) => !step.optional).map(
   (step) => step.id,
 );
 
+const AUTH_ERROR_CODES = new Set([
+  "TOKEN_MISSING",
+  "TOKEN_EXPIRED",
+  "INVALID_TOKEN",
+  "TOKEN_BLACKLISTED",
+  "TOKEN_INVALIDATED",
+  "USER_NOT_FOUND",
+  "ACCOUNT_DEACTIVATED",
+  "UNAUTHORIZED",
+]);
+
 export default function CollegeSetupWizard() {
   const navigate = useNavigate();
   const { user } = useContext(AuthContext);
@@ -108,17 +120,6 @@ export default function CollegeSetupWizard() {
   const [setupStatus, setSetupStatus] = useState(null);
   const [statusLoading, setStatusLoading] = useState(true);
   const [pageError, setPageError] = useState(null);
-
-  const AUTH_ERROR_CODES = new Set([
-    "TOKEN_MISSING",
-    "TOKEN_EXPIRED",
-    "INVALID_TOKEN",
-    "TOKEN_BLACKLISTED",
-    "TOKEN_INVALIDATED",
-    "USER_NOT_FOUND",
-    "ACCOUNT_DEACTIVATED",
-    "UNAUTHORIZED",
-  ]);
 
   useEffect(() => {
     if (!user) {
@@ -136,6 +137,7 @@ export default function CollegeSetupWizard() {
       setStatusLoading(true);
       const res = await api.get("/college/setup-status");
       setSetupStatus(res.data);
+      setPageError(null);
     } catch (err) {
       const statusCode = err.response?.status;
       const errorCode = err.response?.data?.code;
@@ -223,6 +225,28 @@ export default function CollegeSetupWizard() {
     );
   }
 
+  // First load: show a neutral placeholder instead of flashing the wizard
+  // and then swapping it for the overview.
+  if (statusLoading && !setupStatus) {
+    return (
+      <div className="setup-wizard-container">
+        <div
+          className="setup-wizard-card setup-wizard-loading"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="setup-wizard-spinner" aria-hidden="true" />
+          <span>Loading college setup...</span>
+        </div>
+      </div>
+    );
+  }
+
+  // Setup already finished: single-page overview instead of the wizard.
+  if (setupStatus?.setupCompleted === true) {
+    return <SetupOverview />;
+  }
+
   const completedRequiredCount = REQUIRED_STEP_IDS.filter((id) =>
     isStepComplete(id),
   ).length;
@@ -246,8 +270,8 @@ export default function CollegeSetupWizard() {
               <div>
                 <h2>Welcome to NOVAA!</h2>
                 <p>
-                  {setupStatus?.setupCompleted || allStepsComplete()
-                    ? "Your college setup is complete and student registrations are live."
+                  {allStepsComplete()
+                    ? "All required steps are done. Finish setup to open student registrations."
                     : "Let's get your college fully set up. Complete the required steps to unlock student registrations."}
                 </p>
               </div>
@@ -352,19 +376,18 @@ export default function CollegeSetupWizard() {
             <div className="setup-live-banner" role="status">
               <div className="setup-live-banner-content">
                 <FaCheckCircle aria-hidden="true" />
-                <span>Setup complete - student registrations are live</span>
+                <span>
+                  All required steps are complete. Finish setup to open
+                  student registrations.
+                </span>
               </div>
               <button
                 type="button"
                 className="erp-btn erp-btn-primary"
                 disabled={loading}
-                onClick={() =>
-                  setupStatus?.setupCompleted
-                    ? navigate("/dashboard")
-                    : markComplete()
-                }
+                onClick={markComplete}
               >
-                <span>{loading ? "Finalizing..." : "Go to Dashboard"}</span>
+                <span>{loading ? "Finalizing..." : "Finish Setup"}</span>
                 <FaArrowRight className="erp-btn-icon" aria-hidden="true" />
               </button>
             </div>
@@ -563,7 +586,7 @@ export default function CollegeSetupWizard() {
             className="erp-btn erp-btn-outline"
             onClick={skipWizard}
           >
-            {setupStatus?.setupCompleted ? "Back to Dashboard" : "Skip for Now"}
+            Skip for Now
           </button>
 
           {currentStep < STEPS.length - 1 ? (
@@ -575,15 +598,6 @@ export default function CollegeSetupWizard() {
             >
               <span>Next</span>
               <FaArrowRight className="erp-btn-icon" aria-hidden="true" />
-            </button>
-          ) : setupStatus?.setupCompleted ? (
-            <button
-              type="button"
-              className="erp-btn erp-btn-success"
-              onClick={() => navigate("/dashboard")}
-            >
-              <FaCheckCircle className="erp-btn-icon" aria-hidden="true" />
-              <span>Go to Dashboard</span>
             </button>
           ) : (
             <button
