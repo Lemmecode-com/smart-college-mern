@@ -522,7 +522,7 @@ export default function DepartmentList() {
     key: "srNo",
     label: "Sr.No",
     sortable: false,
-    width: "50px",
+    width: "56px",
     render: (department, index) => (
       <span className="department-index">
         {indexOfFirstItem + index + 1}
@@ -534,7 +534,7 @@ export default function DepartmentList() {
     key: "name",
     label: "Department",
     sortable: true,
-    width: "190px",
+    width: "250px",
     render: (department) => (
       <div className="department-info">
         <div className="department-avatar">
@@ -603,7 +603,7 @@ export default function DepartmentList() {
     key: "programsOffered",
     label: "Programs",
     sortable: false,
-    width: "145px",
+    width: "135px",
     render: (department) => (
       <div className="department-programs">
         {(department.programsOffered || [])
@@ -660,21 +660,20 @@ export default function DepartmentList() {
 
       return (
         <div
-          style={{ display: "flex", flexDirection: "column", gap: "2px" }}
+          className="department-intake"
           title={`Allocated active course capacity: ${allocated} / Sanctioned intake: ${sanctioned}`}
         >
-          <div className="department-count">
+          <div className="department-count department-intake-value">
             <FaGraduationCap />
-            <span style={{ color: isOverAllocated ? T.danger : T.text, fontWeight: 600 }}>
+            <span style={{ color: isOverAllocated ? T.danger : T.text }}>
               {allocated} / {sanctioned}
             </span>
           </div>
           <span
+            className="department-intake-label"
             style={{
-              fontSize: "0.7rem",
               fontWeight: isOverAllocated ? 600 : 500,
               color: isOverAllocated ? T.danger : T.textMuted,
-              lineHeight: 1.2,
             }}
           >
             {isOverAllocated
@@ -709,7 +708,7 @@ export default function DepartmentList() {
     key: "actions",
     label: "Actions",
     sortable: false,
-    width: "170px",
+    width: "180px",
     render: (department) => {
       const isDeptActive = department.status === "ACTIVE" && department.isActive !== false;
       const canManage = canEdit("departments");
@@ -905,6 +904,104 @@ export default function DepartmentList() {
       width: 100%;
       max-width: 100%;
     }
+  }
+
+  /* ===== Department table: widths, row rhythm, alignment (page-scoped) =====
+     Column widths: 56 + 250 + 90 + 100 + 105 + 135 + 90 + 90 + 150 + 90 + 180 = 1336px.
+     min-width only (no fixed table width): the table stretches on wide
+     screens and scrolls horizontally in its container when narrower. */
+  .department-list-responsive .standard-table {
+    min-width: 1336px;
+  }
+
+  /* Consistent ~64px+ row rhythm; content centers vertically (shared
+     vertical-align: middle) and taller content expands naturally. */
+  .department-list-responsive .standard-table tbody td {
+    padding-top: 0.9rem;
+    padding-bottom: 0.9rem;
+  }
+
+  .department-list-responsive .standard-table tbody tr:hover {
+    background-color: #f0f6f8;
+  }
+
+  /* Sr. No: compact, centered */
+  .department-list-responsive .standard-table thead th:nth-child(1),
+  .department-list-responsive .standard-table tbody td:nth-child(1) {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+    text-align: center;
+  }
+
+  .department-list-responsive .standard-table thead th:nth-child(1) .standard-table-header-content {
+    justify-content: center;
+  }
+
+  /* Department: slightly tighter padding gives names more single-line room */
+  .department-list-responsive .standard-table thead th:nth-child(2),
+  .department-list-responsive .standard-table tbody td:nth-child(2) {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .department-list-responsive .department-details {
+    flex: 1 1 auto;
+  }
+
+  .department-list-responsive .department-name {
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+
+  /* Programs: reduced horizontal padding */
+  .department-list-responsive .standard-table thead th:nth-child(6),
+  .department-list-responsive .standard-table tbody td:nth-child(6) {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  /* Intake Quota: tighter padding so heading/value/label fit on one line */
+  .department-list-responsive .standard-table thead th:nth-child(9),
+  .department-list-responsive .standard-table tbody td:nth-child(9) {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  /* Faculty / Intake / Enrolled: consistent centered numeric alignment */
+  .department-list-responsive .standard-table tbody td:nth-child(8),
+  .department-list-responsive .standard-table tbody td:nth-child(9),
+  .department-list-responsive .standard-table tbody td:nth-child(10) {
+    text-align: center;
+  }
+
+  .department-list-responsive .department-count {
+    font-size: 0.88rem;
+    font-weight: 600;
+  }
+
+  .department-list-responsive .department-count svg {
+    flex-shrink: 0;
+  }
+
+  /* Intake quota hierarchy: prominent value, smaller muted description
+     (over-quota red treatment preserved via inline conditional color) */
+  .department-list-responsive .department-intake {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .department-list-responsive .department-intake-value {
+    font-size: 0.95rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .department-list-responsive .department-intake-label {
+    font-size: 0.68rem;
+    line-height: 1.2;
+    white-space: nowrap;
   }
 `}</style>
 <div

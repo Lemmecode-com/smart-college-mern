@@ -96,6 +96,7 @@ export default function StudentRegister() {
   const [liveFeeQuote, setLiveFeeQuote] = useState(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [feeChangedModal, setFeeChangedModal] = useState(null);
+  const [submitErrorModal, setSubmitErrorModal] = useState(null);
   const quoteSeqRef = useRef(0);
 
   const [form, setForm] = useState({
@@ -650,6 +651,20 @@ export default function StudentRegister() {
     await executeRegistration();
   };
 
+  const handleUseDifferentEmail = () => {
+    setSubmitErrorModal(null);
+    setErrors({ email: "This email is already registered. Use a different email." });
+    setCurrentStep(getStepNumbers().personal);
+    window.scrollTo(0, 0);
+    setTimeout(() => {
+      const el = document.getElementById("registrationEmail");
+      if (el) {
+        el.focus();
+        el.select();
+      }
+    }, 400);
+  };
+
   const executeRegistration = async (overrideExpectedFee = null) => {
     setLoading(true);
     setError("");
@@ -874,8 +889,13 @@ export default function StudentRegister() {
           "Network error. Please check your connection and try again.";
       }
 
-      setError(errorMessage);
-      alert("❌ Registration Failed:\n\n" + errorMessage);
+      const isDuplicateEmail =
+        /already registered/i.test(errorMessage) && /email/i.test(errorMessage);
+      setError("");
+      setSubmitErrorModal({
+        type: isDuplicateEmail ? "duplicate_email" : "generic",
+        message: errorMessage,
+      });
     } finally {
       setLoading(false);
     }
@@ -1707,34 +1727,56 @@ export default function StudentRegister() {
       {showFeeBanner && (
         <div
           data-testid="live-course-fee-banner"
-          className={`sr-course-fee-banner ${effectiveFeeRequired ? "sr-course-fee-banner--required" : "sr-course-fee-banner--exempt"}`}
+          aria-busy={quoteLoading}
+          className={`sr-course-fee-banner ${effectiveFeeRequired ? "sr-course-fee-banner--required" : "sr-course-fee-banner--exempt"}${quoteLoading ? " sr-course-fee-banner--loading" : ""}`}
         >
-          {quoteLoading ? (
-            <span data-testid="fee-quote-skeleton" className="sr-fee-quote-skeleton">
-              Updating applicable application fee for your selection...
-            </span>
-          ) : (
-            <>
-              <span>
-                <FaCreditCard aria-hidden="true" className="sr-fee-card-icon" />
-                <strong>
-                  {effectiveFeeRequired
-                    ? `Application Fee (${form.category}): ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")} (${effectiveFeeCurrency})`
-                    : `No application fee required for ${form.category}${form.course_id ? " in this course" : ""}`}
-                </strong>
-                {(!form.department_id || !form.course_id) && effectiveFeeRequired && (
-                  <span className="sr-fee-select-hint">
-                    — Select Department & Course above to confirm final fee
+          <div className="sr-course-fee-banner__top">
+            <div className="sr-course-fee-banner__icon">
+              <FaCreditCard aria-hidden="true" />
+            </div>
+            <div className="sr-course-fee-banner__info">
+              <div className="sr-course-fee-banner__label">
+                Application fee · {form.category}
+                {quoteLoading && (
+                  <span data-testid="fee-quote-skeleton" className="sr-fee-quote-skeleton">
+                    Updating…
                   </span>
                 )}
+              </div>
+              <div className="sr-course-fee-banner__amount">
+                {effectiveFeeRequired ? (
+                  <>
+                    {effectiveFeeCurrency === "USD" ? "$" : "₹"}
+                    {effectiveFeeAmount.toLocaleString("en-IN")}{" "}
+                    <span className="sr-course-fee-banner__currency">
+                      {effectiveFeeCurrency}
+                    </span>
+                  </>
+                ) : (
+                  `No application fee${form.course_id ? " for this course" : ""}`
+                )}
+              </div>
+            </div>
+            {effectiveFee?.source === "RULE" && (
+              <span
+                className={`sr-fee-rule-badge ${effectiveFeeRequired ? "sr-fee-rule-badge--required" : "sr-fee-rule-badge--exempt"}`}
+              >
+                {effectiveFeeRequired ? "Special rate applied" : "Fee exempted"}
               </span>
-              {effectiveFee?.source === "RULE" && (
-                <span className={`sr-fee-rule-badge ${effectiveFeeRequired ? "sr-fee-rule-badge--required" : "sr-fee-rule-badge--exempt"}`}>
-                  {effectiveFeeRequired ? "Special Rate Applied" : "Fee Exempted"}
-                </span>
-              )}
-            </>
-          )}
+            )}
+          </div>
+          {effectiveFeeRequired &&
+            (!form.department_id || !form.course_id ? (
+              <div className="sr-course-fee-banner__hint">
+                <FaInfoCircle aria-hidden="true" />
+                <span>Select department and course above to confirm the final fee.</span>
+              </div>
+            ) : (
+              <div className="sr-course-fee-banner__hint sr-course-fee-banner__hint--ok">
+                <FaCheckCircle aria-hidden="true" />
+                <span>Final fee confirmed for your selected course.</span>
+              </div>
+            ))}
         </div>
       )}
     </div>
@@ -1842,16 +1884,40 @@ export default function StudentRegister() {
             data-testid="final-fee-summary-strip"
             className={`sr-final-fee-summary-strip ${effectiveFeeRequired ? "sr-course-fee-banner--required" : "sr-course-fee-banner--exempt"}`}
           >
-            <span>
-              <strong>Summary:</strong>{" "}
-              {courses.find((c) => c._id === form.course_id)?.name || "Selected Course"}{" "}
-              • {form.category} Category
-            </span>
-            <strong>
-              {effectiveFeeRequired
-                ? `Payable Fee: ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")} (${effectiveFeeCurrency})`
-                : "Payable Fee: ₹0 (No Payment Needed)"}
-            </strong>
+            <div className="sr-final-fee-summary-strip__icon">
+              <FaBook aria-hidden="true" />
+            </div>
+            <div className="sr-final-fee-summary-strip__info">
+              <div className="sr-final-fee-summary-strip__label">Application summary</div>
+              <div className="sr-final-fee-summary-strip__course">
+                {courses.find((c) => c._id === form.course_id)?.name || "Selected Course"}
+              </div>
+              <div className="sr-final-fee-summary-strip__meta">
+                {departments.find((d) => d._id === form.department_id)?.name
+                  ? `${departments.find((d) => d._id === form.department_id)?.name} · `
+                  : ""}
+                {form.category} category
+              </div>
+            </div>
+            <div className="sr-final-fee-summary-strip__fee">
+              <div className="sr-final-fee-summary-strip__label">Payable fee</div>
+              <div className="sr-final-fee-summary-strip__amount">
+                {effectiveFeeRequired ? (
+                  <>
+                    {effectiveFeeCurrency === "USD" ? "$" : "₹"}
+                    {effectiveFeeAmount.toLocaleString("en-IN")}{" "}
+                    <span className="sr-final-fee-summary-strip__currency">
+                      {effectiveFeeCurrency}
+                    </span>
+                  </>
+                ) : (
+                  "₹0"
+                )}
+              </div>
+              {!effectiveFeeRequired && (
+                <div className="sr-final-fee-summary-strip__note">No payment needed</div>
+              )}
+            </div>
           </div>
         )}
         <div className="sr-warn-banner sr-warn-banner--soft">
@@ -2028,45 +2094,81 @@ export default function StudentRegister() {
               {showFeeBanner && (
                 <section className="sr-fee-top">
                   <div className="sr-fee-top__bar">
-                      <div
-                        data-testid="top-fee-banner-summary"
-                        className="sr-fee-top__summary"
-                      >
-                        <FaCreditCard aria-hidden="true" />
-                        {registrationFee?.hasCustomRules && (!form.department_id || !form.course_id) ? (
-                          <span>
-                            <strong>Application Fee applies</strong>{" "}
-                            (varies by course &amp; category) — your exact fee will be shown in the next step.
-                          </span>
-                        ) : (
-                          <>
+                    <div
+                      data-testid="top-fee-banner-summary"
+                      className="sr-fee-top__summary"
+                    >
+                      <FaInfoCircle aria-hidden="true" />
+                      <div className="sr-fee-top__content">
+                        <h2 className="sr-fee-top__title">
+                          Application fee information
+                        </h2>
+                        {/* <p className="sr-fee-top__description">
+                          Application fee varies by course and category. Your
+                          exact fee will be displayed in the next step.
+                        </p> */}
+                        <div className="sr-fee-top__dynamic">
+                          {registrationFee?.hasCustomRules &&
+                          (!form.department_id || !form.course_id) ? (
                             <span>
-                              <strong>
-                                {effectiveFeeRequired
-                                  ? `Application Fee: ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")} (${effectiveFeeCurrency})`
-                                  : "No registration fee for your selection"}
-                              </strong>{" "}
-                              {effectiveFeeRequired
-                                ? "— You can pay online after filling out the form."
-                                : ""}
+                              <strong>Application Fee applies</strong>{" "}
+                              (varies by course &amp; category) — your exact fee
+                              will be shown in the next step.
                             </span>
-                            {effectiveFee?.source === "RULE" && (
-                              <span className={`sr-fee-rule-badge ${effectiveFeeRequired ? "sr-fee-rule-badge--required" : "sr-fee-rule-badge--exempt"}`}>
-                                {effectiveFeeRequired ? `Special Rate (${form.category})` : `Fee Exempted (${form.category})`}
+                          ) : (
+                            <>
+                              <span>
+                                <strong>
+                                  {effectiveFeeRequired
+                                    ? `Application Fee: ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")} (${effectiveFeeCurrency})`
+                                    : "No registration fee for your selection"}
+                                </strong>{" "}
+                                {effectiveFeeRequired
+                                  ? "— You can pay online after filling out the form."
+                                  : ""}
                               </span>
-                            )}
-                          </>
-                        )}
+                              {effectiveFee?.source === "RULE" && (
+                                <span
+                                  className={`sr-fee-rule-badge ${
+                                    effectiveFeeRequired
+                                      ? "sr-fee-rule-badge--required"
+                                      : "sr-fee-rule-badge--exempt"
+                                  }`}
+                                >
+                                  {effectiveFeeRequired
+                                    ? `Special Rate (${form.category})`
+                                    : `Fee Exempted (${form.category})`}
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </div>
+                    </div>
+                  </div>
+                  <div className="sr-fee-top__divider" />
+                  <div className="sr-fee-top__existing">
                     <button
                       type="button"
                       onClick={() => setShowResumeBox((prev) => !prev)}
                       aria-expanded={showResumeBox}
                       className="sr-fee-resume-toggle"
                     >
-                      {showResumeBox
-                        ? "Close"
-                        : "Already applied? Get your payment link"}
+                      {showResumeBox ? (
+                        <span className="sr-fee-resume-toggle__action">
+                          Close
+                        </span>
+                      ) : (
+                        <>
+                          <span className="sr-fee-resume-toggle__lead">
+                            Already applied?
+                          </span>
+                          {" "}
+                          <span className="sr-fee-resume-toggle__action">
+                            Get your payment link →
+                          </span>
+                        </>
+                      )}
                     </button>
                   </div>
 
@@ -2349,6 +2451,65 @@ export default function StudentRegister() {
         isLoading={loading}
       />
 
+      {submitErrorModal && (
+        <div
+          className="sr-err-modal__overlay"
+          onClick={() => setSubmitErrorModal(null)}
+        >
+          <div
+            className="sr-err-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="sr-err-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="sr-err-modal__close"
+              aria-label="Close"
+              onClick={() => setSubmitErrorModal(null)}
+            >
+              <FaTimes />
+            </button>
+            <div className="sr-err-modal__icon">
+              <FaExclamationCircle aria-hidden="true" />
+            </div>
+            {submitErrorModal.type === "duplicate_email" ? (
+              <>
+                <h3 id="sr-err-modal-title" className="sr-err-modal__title">
+                  This email is already registered
+                </h3>
+                <p className="sr-err-modal__text">
+                  An application already exists for <strong>{form.email}</strong>.
+                  Use a different email address to continue your registration.
+                </p>
+                <button
+                  type="button"
+                  className="sr-err-modal__btn"
+                  onClick={handleUseDifferentEmail}
+                >
+                  Use a different email
+                </button>
+              </>
+            ) : (
+              <>
+                <h3 id="sr-err-modal-title" className="sr-err-modal__title">
+                  Registration failed
+                </h3>
+                <p className="sr-err-modal__text">{submitErrorModal.message}</p>
+                <button
+                  type="button"
+                  className="sr-err-modal__btn"
+                  onClick={() => setSubmitErrorModal(null)}
+                >
+                  Close
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ════════════════════════════════
           STYLES
       ════════════════════════════════ */}
@@ -2513,6 +2674,85 @@ export default function StudentRegister() {
         .sr-upload-preview { display:flex; align-items:center; gap:.4rem; padding:.5rem .75rem; background:rgba(16,185,129,.08); border-top:1px solid rgba(16,185,129,.2); font-size:.74rem; font-weight:600; color:#059669; position:relative; z-index:1; }
         .sr-upload-preview svg { font-size:.85rem; }
 
+        /* Application fee information */
+        .sr-fee-top { display:flex; flex-direction:column; margin-bottom:1rem; padding:1.15rem 1.25rem; border:1px solid #d8e8ef; border-radius:12px; background:#eff8fc; box-shadow:none; }
+        .sr-fee-top__bar { display:block; }
+        .sr-fee-top__summary { display:grid; grid-template-columns:24px minmax(0, 1fr); align-items:start; gap:.75rem; }
+        .sr-fee-top__summary > svg { margin-top:.18rem; color:#087eaa; font-size:1.2rem; }
+        .sr-fee-top__content { min-width:0; }
+        .sr-fee-top__title { margin:0 0 .45rem; color:#164e63; font-size:1.3rem; font-weight:700; line-height:1.3; }
+        .sr-fee-top__description { margin:0; color:#4b5563; font-size:.86rem; line-height:1.55; }
+        .sr-fee-top__dynamic { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-top:.6rem; color:#475569; font-size:.8rem; line-height:1.5; }
+        .sr-fee-top__dynamic strong { color:#164e63; }
+        .sr-fee-top .sr-fee-rule-badge { display:inline-flex; align-items:center; padding:.22rem .6rem; border-radius:999px; font-size:.7rem; font-weight:600; }
+        .sr-fee-top .sr-fee-rule-badge--required { background:#e1f1f7; color:#075d7a; }
+        .sr-fee-top .sr-fee-rule-badge--exempt { background:#e5f5ee; color:#08734f; }
+        .sr-fee-top__divider { height:1px; margin:.95rem 0 .8rem; background:#d8e5eb; }
+        .sr-fee-top__existing { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
+        .sr-fee-resume-toggle { display:flex; width:100%; align-items:center; justify-content:space-between; gap:1rem; padding:.2rem 0; border:0; background:transparent; font-family:var(--font); font-size:.86rem; cursor:pointer; text-align:left; }
+        .sr-fee-resume-toggle__lead { color:#334155; font-weight:600;         margin-left:auto; margin-right: 0.35rem;}
+        .sr-fee-resume-toggle__action { color:#087eaa; font-weight:600; text-align:right; transition:color .16s ease; margin-left:0; flex: 0 0 auto; }
+        .sr-fee-resume-toggle__action:first-child { margin-left:auto; }
+        .sr-fee-resume-toggle:hover .sr-fee-resume-toggle__action { color:#075f80; text-decoration:underline;  }
+        
+        .sr-fee-resume-toggle:focus-visible { border-radius:4px; outline:2px solid rgba(8,126,170,.35); outline-offset:3px; }
+
+        /* Course step: live application fee card */
+        .sr-course-fee-banner { margin-top:1rem; padding:14px 16px; border-radius:12px; background:#ffffff; border:1px solid #cfe3ee; }
+        .sr-course-fee-banner--exempt { background:#f4fbf7; border-color:#bbe5cc; }
+        .sr-course-fee-banner__top { display:flex; align-items:center; gap:14px; }
+        .sr-course-fee-banner__icon { width:42px; height:42px; flex:0 0 auto; border-radius:10px; background:#e1f1f7; color:#087eaa; display:flex; align-items:center; justify-content:center; font-size:1.15rem; }
+        .sr-course-fee-banner--exempt .sr-course-fee-banner__icon { background:#e5f5ee; color:#08734f; }
+        .sr-course-fee-banner__info { flex:1; min-width:0; }
+        .sr-course-fee-banner__label { font-size:.66rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--rp-label); }
+        .sr-course-fee-banner__amount { margin-top:2px; font-size:1.45rem; font-weight:700; line-height:1.2; color:#164e63; }
+        .sr-course-fee-banner--exempt .sr-course-fee-banner__amount { font-size:1.05rem; color:#08734f; }
+        .sr-course-fee-banner__currency { font-size:.8rem; font-weight:500; color:var(--rp-sub); }
+        .sr-course-fee-banner .sr-fee-rule-badge { flex:0 0 auto; display:inline-flex; align-items:center; white-space:nowrap; padding:.25rem .7rem; border-radius:999px; font-size:.7rem; font-weight:600; background:#e5f5ee; color:#08734f; border:1px solid #bbe5cc; }
+        .sr-course-fee-banner__hint { display:flex; align-items:center; gap:.45rem; margin-top:12px; padding-top:10px; border-top:1px solid #e2edf2; font-size:.78rem; color:var(--rp-sub); }
+        .sr-course-fee-banner__hint svg { flex:0 0 auto; color:#d97706; }
+        .sr-course-fee-banner__hint--ok, .sr-course-fee-banner__hint--ok svg { color:#08734f; }
+        .sr-fee-quote-skeleton { margin-left:.5rem; font-size:.66rem; font-weight:500; letter-spacing:0; text-transform:none; color:#087eaa; }
+        .sr-course-fee-banner__amount, .sr-course-fee-banner .sr-fee-rule-badge { transition:opacity .2s ease; }
+        .sr-course-fee-banner--loading .sr-course-fee-banner__amount,
+        .sr-course-fee-banner--loading .sr-fee-rule-badge { opacity:.45; }
+        @media (max-width: 480px) {
+          .sr-course-fee-banner__top { flex-wrap:wrap; }
+          .sr-course-fee-banner .sr-fee-rule-badge { margin-left:56px; }
+        }
+
+        /* Docs step: final fee summary card */
+        .sr-final-fee-summary-strip { display:flex; align-items:center; gap:14px; margin-top:1.25rem; padding:14px 16px; border-radius:12px; background:#ffffff; border:1px solid #cfe3ee; }
+        .sr-final-fee-summary-strip__icon { width:42px; height:42px; flex:0 0 auto; border-radius:10px; background:#e1f1f7; color:#087eaa; display:flex; align-items:center; justify-content:center; font-size:1.1rem; }
+        .sr-final-fee-summary-strip__info { flex:1; min-width:0; }
+        .sr-final-fee-summary-strip__label { font-size:.66rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--rp-label); }
+        .sr-final-fee-summary-strip__course { margin-top:2px; font-size:.98rem; font-weight:700; color:var(--rp-text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .sr-final-fee-summary-strip__meta { margin-top:1px; font-size:.76rem; color:var(--rp-sub); }
+        .sr-final-fee-summary-strip__fee { flex:0 0 auto; text-align:right; padding-left:16px; border-left:1px solid #e2edf2; }
+        .sr-final-fee-summary-strip__amount { margin-top:2px; font-size:1.45rem; font-weight:700; line-height:1.2; color:#164e63; }
+        .sr-final-fee-summary-strip__currency { font-size:.8rem; font-weight:500; color:var(--rp-sub); }
+        .sr-final-fee-summary-strip__note { font-size:.72rem; font-weight:600; color:#08734f; }
+        .sr-final-fee-summary-strip.sr-course-fee-banner--exempt .sr-final-fee-summary-strip__icon { background:#e5f5ee; color:#08734f; }
+        .sr-final-fee-summary-strip.sr-course-fee-banner--exempt .sr-final-fee-summary-strip__amount { color:#08734f; }
+        @media (max-width: 480px) {
+          .sr-final-fee-summary-strip { flex-wrap:wrap; }
+          .sr-final-fee-summary-strip__fee { flex-basis:100%; text-align:left; padding-left:56px; border-left:0; }
+        }
+
+        /* Registration error modal */
+        .sr-err-modal__overlay { position:fixed; inset:0; z-index:1000; background:rgba(6,14,23,.55); display:flex; align-items:center; justify-content:center; padding:1rem; animation:srErrFade .18s ease; }
+        .sr-err-modal { position:relative; width:100%; max-width:420px; background:#ffffff; border:1px solid #d8e8ef; border-radius:16px; box-shadow:0 20px 50px rgba(6,14,23,.25); padding:1.5rem; font-family:var(--font); animation:srErrPop .2s ease; }
+        .sr-err-modal__close { position:absolute; top:12px; right:12px; width:32px; height:32px; border:0; border-radius:8px; background:transparent; color:var(--rp-muted); cursor:pointer; display:flex; align-items:center; justify-content:center; }
+        .sr-err-modal__close:hover { background:#f1f5f9; color:var(--rp-text); }
+        .sr-err-modal__icon { width:48px; height:48px; border-radius:12px; background:rgba(239,68,68,.1); color:#dc2626; display:flex; align-items:center; justify-content:center; font-size:1.4rem; margin-bottom:14px; }
+        .sr-err-modal__title { font-size:1.1rem; font-weight:700; color:var(--rp-text); margin-bottom:.4rem; padding-right:2rem; }
+        .sr-err-modal__text { font-size:.86rem; line-height:1.6; color:var(--rp-sub); white-space:pre-line; word-break:break-word; }
+        .sr-err-modal__text strong { color:var(--rp-text); font-weight:600; }
+        .sr-err-modal__btn { width:100%; margin-top:1.25rem; padding:.75rem 1rem; border:0; border-radius:10px; background:linear-gradient(135deg, #3db5e6 0%, #1a8ab5 50%, #0d6a8e 100%); color:#fff; font-family:var(--font); font-size:.88rem; font-weight:700; cursor:pointer; }
+        .sr-err-modal__btn:hover { filter:brightness(1.05); }
+        @keyframes srErrFade { from{opacity:0;} to{opacity:1;} }
+        @keyframes srErrPop { from{opacity:0; transform:translateY(8px) scale(.98);} to{opacity:1; transform:none;} }
+
         /* Banners */
         .sr-info-banner { display:flex; align-items:flex-start; gap:.65rem; padding:.75rem .9rem; border-radius:10px; background:rgba(61,181,230,.07); border:1px solid rgba(61,181,230,.2); color:var(--cyan-500); font-size:.8rem; margin-bottom:.5rem; margin-top: 16px; }
         .sr-info-banner--success { background:rgba(16,185,129,.07); border-color:rgba(16,185,129,.2); color:#059669; }
@@ -2576,6 +2816,9 @@ export default function StudentRegister() {
           .sr-btn-prev, .sr-btn-next, .sr-btn-submit { padding:.65rem 1rem; font-size:.8rem; }
           .sr-footer-note { flex-direction:column; align-items:center; text-align:center; }
           .sr-footer-text { text-align:center; }
+          .sr-fee-top { padding:.95rem 1rem; }
+          .sr-fee-top__title { font-size:1.18rem; }
+          .sr-fee-top__existing { align-items:flex-start; flex-wrap:wrap; }
         }
         @media (max-width: 360px) {
           .sr-btn-prev span:not(.sr-spinner), .sr-btn-next span:not(.sr-spinner), .sr-btn-submit span:not(.sr-spinner) { display:none; }

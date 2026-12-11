@@ -187,7 +187,7 @@ const QUICK_ACTIONS = [
     id: "approve",
     icon: FaUserCheck,
     label: "Approve Students",
-    description: "Review student applications",
+    description: "Review applications",
     path: "/students/approve",
     ariaLabel: "Review and approve students",
   },
@@ -203,7 +203,7 @@ const QUICK_ACTIONS = [
     id: "departments",
     icon: FaLayerGroup,
     label: "Departments",
-    description: "Organize academic departments",
+    description: "Manage departments",
     path: "/departments",
     ariaLabel: "Manage college departments",
   },
@@ -211,7 +211,7 @@ const QUICK_ACTIONS = [
     id: "courses",
     icon: FaGraduationCap,
     label: "Courses",
-    description: "Manage academic offerings",
+    description: "Browse course catalog",
     path: "/courses",
     ariaLabel: "Manage course offerings",
   },
@@ -219,7 +219,7 @@ const QUICK_ACTIONS = [
     id: "reports",
     icon: FaFileAlt,
     label: "Student Reports",
-    description: "Review student and payment data",
+    description: "View reports & payments",
     path: "/college-admin/reports-dashboard",
     ariaLabel: "View student and payment reports",
   },
@@ -227,7 +227,7 @@ const QUICK_ACTIONS = [
     id: "notifications",
     icon: FaBell,
     label: "Notifications",
-    description: "Send institution announcements",
+    description: "Send announcements",
     path: "/notification/create",
     ariaLabel: "Send institution announcement",
   },
@@ -235,7 +235,7 @@ const QUICK_ACTIONS = [
     id: "settings",
     icon: FaCogs,
     label: "System Settings",
-    description: "Manage system preferences",
+    description: "Configure settings",
     path: "/system-settings/general",
     ariaLabel: "Manage system preferences",
   },
@@ -255,7 +255,9 @@ export default function CollegeAdminDashboard() {
   const [copiedCode, setCopiedCode] = useState(false);
   const [stats, setStats] = useState({
     totalStudents: 0,
+    approvedStudents: 0,
     totalTeachers: 0,
+    activeStaff: 0,
     totalDepartments: 0,
     totalCourses: 0,
     pendingAdmissions: 0,
@@ -324,7 +326,9 @@ export default function CollegeAdminDashboard() {
 
       setStats({
         totalStudents: data.stats?.totalStudents || 0,
+        approvedStudents: data.stats?.totalStudents || 0,
         totalTeachers: data.stats?.totalTeachers || 0,
+        activeStaff: data.stats?.totalTeachers || 0,
         totalDepartments: data.stats?.totalDepartments || 0,
         totalCourses: data.stats?.totalCourses || 0,
         pendingAdmissions: data.stats?.pendingAdmissions || 0,
@@ -335,9 +339,11 @@ export default function CollegeAdminDashboard() {
       setPendingAdmissions(data.pendingAdmissions || []);
       setDashboardAnalytics(data.analytics || null);
 
-      const [admissionsResult, coursesResult] = await Promise.allSettled([
+      const [admissionsResult, coursesResult, staffResult, approvedResult] = await Promise.allSettled([
         api.get("/reports/admissions/college-admin-summary", { signal }),
         api.get("/courses", { signal }),
+        api.get("/college/staff", { signal }),
+        api.get("/students/approved-students?limit=10000", { signal }),
       ]);
       if (signal?.aborted || !isMountedRef.current) return;
 
@@ -369,6 +375,36 @@ export default function CollegeAdminDashboard() {
       } else {
         logger.error("College admin course distribution load error:", coursesResult.reason);
         setCoursesByDepartment([]);
+      }
+
+      if (staffResult.status === "fulfilled") {
+        const staffData = staffResult.value.data;
+        const staffList = Array.isArray(staffData)
+          ? staffData
+          : Array.isArray(staffData?.data)
+            ? staffData.data
+            : [];
+        setStats((prev) => ({
+          ...prev,
+          activeStaff: staffList.filter((s) => s.isActive).length,
+        }));
+      } else {
+        logger.error("College admin staff count load error:", staffResult.reason);
+      }
+
+      if (approvedResult.status === "fulfilled") {
+        const approvedData = approvedResult.value.data;
+        const approvedList = Array.isArray(approvedData?.data)
+          ? approvedData.data
+          : Array.isArray(approvedData)
+            ? approvedData
+            : [];
+        setStats((prev) => ({
+          ...prev,
+          approvedStudents: approvedList.length,
+        }));
+      } else {
+        logger.error("College admin approved students count load error:", approvedResult.reason);
       }
 
       setStatus("success");
@@ -510,9 +546,9 @@ export default function CollegeAdminDashboard() {
   );
   const admissionChartData = admissionAnalytics
     ? [
-        { name: "Active admissions", count: Number(admissionAnalytics.approved) || 0, color: "#0f6b78" },
-        { name: "Pending", count: Number(admissionAnalytics.pending) || 0, color: "#d99a2b" },
-        { name: "Rejected", count: Number(admissionAnalytics.rejected) || 0, color: "#c75b5b" },
+        { name: "Active admissions", count: Number(admissionAnalytics.approved) || 0, color: "#28a745" },
+        { name: "Pending", count: Number(admissionAnalytics.pending) || 0, color: "#ffc107" },
+        { name: "Rejected", count: Number(admissionAnalytics.rejected) || 0, color: "#dc3545" },
       ]
     : [];
   const admissionChartTotal = Number(admissionAnalytics?.totalApplications) || 0;
@@ -552,16 +588,17 @@ export default function CollegeAdminDashboard() {
   const visibleCourseDepartments = filterDepartments(courseDepartmentData, courseDepartmentSearch, courseDepartmentSort);
   const visibleTeacherDepartments = filterDepartments(teacherDepartmentData, teacherDepartmentSearch, teacherDepartmentSort);
   const statusColorMap = {
-    APPROVED: "#0f766e",
-    PENDING: "#d99a2b",
-    REJECTED: "#c75b5b",
-    OFFER_MADE: "#168aad",
+    APPROVED: "#0d8228",
+    PENDING: "#d6a100",
+    PENDING_PAYMENT: "#f45905",
+    REJECTED: "#dc3545",
+    OFFER_MADE: "#127896",
     SEAT_CONFIRMED: "#5876b7",
-    ENROLLED: "#39845a",
-    ALUMNI: "#7c67a7",
-    INACTIVE: "#7b8794",
+    ENROLLED: "#0d8228",
+    ALUMNI: "#17a2b8",
+    INACTIVE: "#66707a",
     DELETED: "#9b6b5b",
-    DEACTIVATED: "#596579",
+    DEACTIVATED: "#6c757d",
     UNSPECIFIED: "#94a3b8",
   };
   const detailedAdmissionStatuses = (dashboardAnalytics?.studentsByStatus || []).map((item) => ({
@@ -580,17 +617,63 @@ export default function CollegeAdminDashboard() {
     : admissionChartTotal;
   const departmentColors = ["#0f6b78", "#138496", "#3b82a0", "#5b8fa8", "#758fa0", "#93a4ad", "#537c79", "#78916e"];
   const admissionsTrend = dashboardAnalytics?.admissionsTrend || [];
-  const renderDepartmentDonut = (data, total, ariaLabel, totalLabel, showPercentages = false) => (
+  const chartTooltipContentStyle = {
+    backgroundColor: "#FFFFFF",
+    border: "1px solid #E2E8F0",
+    borderRadius: 10,
+    boxShadow: "0 10px 24px rgba(15, 23, 42, 0.14)",
+    padding: "10px 12px",
+  };
+  const chartTooltipWrapperStyle = { zIndex: 50, outline: "none", pointerEvents: "none" };
+  const chartTooltipLabelStyle = { color: "#0f172a", fontSize: 12, fontWeight: 600, marginBottom: 4 };
+  const chartTooltipItemStyle = { color: "#334155", fontSize: 12, paddingTop: 0, paddingBottom: 0 };
+  const renderAdmissionsPieTooltip = ({ active, payload }) => {
+    if (!active || !payload?.length) return null;
+    const entry = payload[0];
+    const entryColor = entry.payload?.color || entry.fill || "#94a3b8";
+    return (
+      <div style={chartTooltipContentStyle}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            color: "#475569",
+            fontSize: 11,
+            fontWeight: 600,
+            marginBottom: 2,
+          }}
+        >
+          <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: "50%",
+              backgroundColor: entryColor,
+              flex: "0 0 auto",
+            }}
+          />
+          <span>{entry.name}</span>
+        </div>
+        <div style={{ color: "#0f172a", fontSize: 13, fontWeight: 700, paddingLeft: 14 }}>
+          {Number(entry.value).toLocaleString()}
+        </div>
+      </div>
+    );
+  };
+  const renderDepartmentDonut = (data, total, ariaLabel, totalLabel, showPercentages = false, sizeOptions = {}) => {
+    const { innerRadius = 52, outerRadius = 72, height = 174, polishedTooltip = false } = sizeOptions;
+    return (
     <div className="cad-admissions-chart">
       <div className="cad-donut-wrap">
-        <ResponsiveContainer width="100%" height={174}>
+        <ResponsiveContainer width="100%" height={height}>
           <PieChart>
             <Pie
               data={data.filter((item) => item.count > 0)}
               dataKey="count"
               nameKey="name"
-              innerRadius={52}
-              outerRadius={72}
+              innerRadius={innerRadius}
+              outerRadius={outerRadius}
               paddingAngle={2}
               stroke="none"
               aria-label={ariaLabel}
@@ -599,7 +682,11 @@ export default function CollegeAdminDashboard() {
                 <Cell key={item.id || item.name} fill={item.color || departmentColors[index % departmentColors.length]} />
               ))}
             </Pie>
-            <Tooltip formatter={(value, name) => [Number(value).toLocaleString(), name]} />
+            {polishedTooltip ? (
+              <Tooltip content={renderAdmissionsPieTooltip} wrapperStyle={chartTooltipWrapperStyle} />
+            ) : (
+              <Tooltip formatter={(value, name) => [Number(value).toLocaleString(), name]} />
+            )}
           </PieChart>
         </ResponsiveContainer>
         <div className="cad-donut-center">
@@ -624,7 +711,56 @@ export default function CollegeAdminDashboard() {
         ))}
       </div>
     </div>
+    );
+  };
+
+  const longestCourseDepartmentName = visibleCourseDepartments.reduce(
+    (max, department) => Math.max(max, String(department.name || "").length),
+    0,
   );
+  const courseDepartmentLabelWidth = Math.min(
+    210,
+    Math.max(110, Math.ceil(longestCourseDepartmentName * 6.4) + 10),
+  );
+  const courseDepartmentLabelChars = Math.max(
+    16,
+    Math.floor((courseDepartmentLabelWidth - 10) / 6.2),
+  );
+  const splitCourseDepartmentName = (name) => {
+    const text = String(name || "");
+    const maxChars = courseDepartmentLabelChars;
+    if (text.length <= maxChars) return [text];
+    const midpoint = Math.ceil(text.length / 2);
+    let cut = text.lastIndexOf(" ", midpoint);
+    if (cut <= 0 || cut < text.length - maxChars) {
+      const nextSpace = text.indexOf(" ", midpoint);
+      cut = nextSpace > 0 ? nextSpace : maxChars;
+    }
+    const first = text.slice(0, cut).trim();
+    const second = text.slice(cut).trim();
+    if (!first || first.length > maxChars) {
+      return [text.slice(0, maxChars), text.slice(maxChars).trim()];
+    }
+    return second ? [first, second] : [first];
+  };
+  const renderCourseDepartmentTick = ({ x, y, payload }) => {
+    const lines = splitCourseDepartmentName(payload?.value);
+    return (
+      <g transform={`translate(${x},${y})`}>
+        <text textAnchor="end" fill="#475569" fontSize={11} dominantBaseline="middle">
+          {lines.map((line, index) => (
+            <tspan
+              key={index}
+              x={0}
+              dy={index === 0 ? (lines.length > 1 ? -6 : 0) : 13}
+            >
+              {line}
+            </tspan>
+          ))}
+        </text>
+      </g>
+    );
+  };
 
   return (
     <div className="cad-page">
@@ -725,116 +861,85 @@ export default function CollegeAdminDashboard() {
           </section>
         )}
 
-        {/* ================= STAT CARDS GRID (6 CARDS) ================= */}
+        {/* ================= KPI CARDS (6) ================= */}
         <section aria-label="Key Institution Statistics">
-          <div className="cad-stats-grid">
-            {/* Card 1: Total Students */}
+          <div className="cad-kpi-grid">
             <Link
               to="/students/approve"
-              className="cad-stat-card"
-              aria-label={`Total Students: ${stats.totalStudents}. Click to view students.`}
+              className="cad-kpi-card"
+              aria-label={`Total Students: ${stats.approvedStudents}. Click to view students.`}
             >
-              <div className="cad-stat-icon-wrap" aria-hidden="true">
-                <FaUsers />
+              <div className="cad-kpi-icon" aria-hidden="true"><FaUsers /></div>
+              <div className="cad-kpi-body">
+                <div className="cad-kpi-value">{stats.approvedStudents.toLocaleString()}</div>
+                <div className="cad-kpi-title">Total Students</div>
+                <div className="cad-kpi-desc">Approved &amp; enrolled</div>
               </div>
-              <div className="cad-stat-body">
-                <div className="cad-stat-value">
-                  {stats.totalStudents.toLocaleString()}
-                </div>
-                <div className="cad-stat-label">Total Students</div>
-                <div className="cad-stat-helper">Approved & enrolled</div>
-              </div>
-              <FaArrowRight className="cad-stat-arrow" aria-hidden="true" />
+              <FaArrowRight className="cad-kpi-arrow" aria-hidden="true" />
             </Link>
 
-            {/* Card 2: Total Teachers */}
             <Link
               to="/college/staff"
-              className="cad-stat-card"
-              aria-label={`Total Teachers: ${stats.totalTeachers}. Click to manage staff.`}
+              className="cad-kpi-card"
+              aria-label={`Active Staff: ${stats.activeStaff}. Click to manage staff.`}
             >
-              <div className="cad-stat-icon-wrap" aria-hidden="true">
-                <FaChalkboardTeacher />
+              <div className="cad-kpi-icon" aria-hidden="true"><FaChalkboardTeacher /></div>
+              <div className="cad-kpi-body">
+                <div className="cad-kpi-value">{stats.activeStaff.toLocaleString()}</div>
+                <div className="cad-kpi-title">Active Staff</div>
+                <div className="cad-kpi-desc">Active staff accounts</div>
               </div>
-              <div className="cad-stat-body">
-                <div className="cad-stat-value">
-                  {stats.totalTeachers.toLocaleString()}
-                </div>
-                <div className="cad-stat-label">Total Teachers</div>
-                <div className="cad-stat-helper">Active faculty members</div>
-              </div>
-              <FaArrowRight className="cad-stat-arrow" aria-hidden="true" />
+              <FaArrowRight className="cad-kpi-arrow" aria-hidden="true" />
             </Link>
 
-            {/* Card 3: Total Departments */}
             <Link
               to="/departments"
-              className="cad-stat-card"
+              className="cad-kpi-card"
               aria-label={`Total Departments: ${stats.totalDepartments}. Click to manage departments.`}
             >
-              <div className="cad-stat-icon-wrap" aria-hidden="true">
-                <FaLayerGroup />
+              <div className="cad-kpi-icon" aria-hidden="true"><FaLayerGroup /></div>
+              <div className="cad-kpi-body">
+                <div className="cad-kpi-value">{stats.totalDepartments.toLocaleString()}</div>
+                <div className="cad-kpi-title">Total Departments</div>
+                <div className="cad-kpi-desc">Academic departments</div>
               </div>
-              <div className="cad-stat-body">
-                <div className="cad-stat-value">
-                  {stats.totalDepartments.toLocaleString()}
-                </div>
-                <div className="cad-stat-label">Total Departments</div>
-                <div className="cad-stat-helper">Academic departments</div>
-              </div>
-              <FaArrowRight className="cad-stat-arrow" aria-hidden="true" />
+              <FaArrowRight className="cad-kpi-arrow" aria-hidden="true" />
             </Link>
 
-            {/* Card 4: Total Courses */}
             <Link
               to="/courses"
-              className="cad-stat-card"
+              className="cad-kpi-card"
               aria-label={`Total Courses: ${stats.totalCourses}. Click to manage courses.`}
             >
-              <div className="cad-stat-icon-wrap" aria-hidden="true">
-                <FaGraduationCap />
+              <div className="cad-kpi-icon" aria-hidden="true"><FaGraduationCap /></div>
+              <div className="cad-kpi-body">
+                <div className="cad-kpi-value">{stats.totalCourses.toLocaleString()}</div>
+                <div className="cad-kpi-title">Total Courses</div>
+                <div className="cad-kpi-desc">Active academic courses</div>
               </div>
-              <div className="cad-stat-body">
-                <div className="cad-stat-value">
-                  {stats.totalCourses.toLocaleString()}
-                </div>
-                <div className="cad-stat-label">Total Courses</div>
-                <div className="cad-stat-helper">Active academic courses</div>
-              </div>
-              <FaArrowRight className="cad-stat-arrow" aria-hidden="true" />
+              <FaArrowRight className="cad-kpi-arrow" aria-hidden="true" />
             </Link>
 
-            {/* Card 5: Pending Admissions (Warning Accent) */}
             <Link
               to="/students/pending-approvals"
-              className="cad-stat-card"
+              className="cad-kpi-card"
               aria-label={`Pending Admissions: ${stats.pendingAdmissions}. Click to review.`}
             >
-              <div
-                className="cad-stat-icon-wrap cad-stat-icon-pending"
-                aria-hidden="true"
-              >
-                <FaUserClock />
+              <div className="cad-kpi-icon" aria-hidden="true"><FaUserClock /></div>
+              <div className="cad-kpi-body">
+                <div className="cad-kpi-value">{stats.pendingAdmissions.toLocaleString()}</div>
+                <div className="cad-kpi-title">Pending Admissions</div>
+                <div className="cad-kpi-desc">Awaiting approval</div>
               </div>
-              <div className="cad-stat-body">
-                <div className="cad-stat-value">
-                  {stats.pendingAdmissions.toLocaleString()}
-                </div>
-                <div className="cad-stat-label">Pending Admissions</div>
-                <div className="cad-stat-helper">Awaiting approval</div>
-              </div>
-              <FaArrowRight className="cad-stat-arrow" aria-hidden="true" />
+              <FaArrowRight className="cad-kpi-arrow" aria-hidden="true" />
             </Link>
 
-            {/* Card 6: Registration Link (Un-nested Card) */}
-            <div className="cad-reg-card">
-              <div className="cad-reg-top">
-                <div className="cad-stat-icon-wrap" aria-hidden="true">
-                  <FaLink />
-                </div>
-                <div className="cad-reg-meta">
-                  <div className="cad-reg-title">Student Registration Link</div>
-                  <div className="cad-stat-helper">
+            <div className="cad-kpi-card cad-kpi-card--action">
+              <div className="cad-kpi-action-top">
+                <div className="cad-kpi-icon" aria-hidden="true"><FaLink /></div>
+                <div className="cad-kpi-body">
+                  <div className="cad-kpi-title cad-kpi-title--flush">Student Registration Link</div>
+                  <div className="cad-kpi-desc">
                     {college?.setupCompleted === false
                       ? "Admissions closed until setup is finalized"
                       : college?.registrationUrl
@@ -843,18 +948,18 @@ export default function CollegeAdminDashboard() {
                   </div>
                 </div>
               </div>
-
               {college?.registrationUrl ? (
                 <button
                   type="button"
-                  className={`cad-reg-copy-btn ${copiedLink ? "cad-copied" : ""}`}
+                  className={`cad-kpi-btn ${copiedLink ? "cad-kpi-btn--done" : ""}`}
                   onClick={handleCopyLink}
                   aria-label="Copy student registration link"
+                  aria-live="polite"
                 >
                   {copiedLink ? (
                     <>
                       <FaCheck aria-hidden="true" />
-                      <span>Copied to Clipboard!</span>
+                      <span>Link copied</span>
                     </>
                   ) : (
                     <>
@@ -866,8 +971,7 @@ export default function CollegeAdminDashboard() {
               ) : (
                 <Link
                   to="/college/profile"
-                  className="cad-reg-copy-btn"
-                  style={{ textDecoration: "none" }}
+                  className="cad-kpi-btn"
                   aria-label="Configure registration link in college profile"
                 >
                   <FaCogs aria-hidden="true" />
@@ -929,7 +1033,7 @@ export default function CollegeAdminDashboard() {
             <div className="cad-section-body">
               {admissionsChart.length > 0 && admissionsTotal > 0 ? (
                 <div className="cad-admissions-visuals">
-                  {renderDepartmentDonut(admissionsChart, admissionsTotal, "Admissions by student status", "Records")}
+                  {renderDepartmentDonut(admissionsChart, admissionsTotal, "Admissions by student status", "Records", false, { polishedTooltip: true })}
                   {admissionsTrend.length > 0 && (
                     <div className="cad-trend-chart">
                       <div className="cad-trend-heading">
@@ -942,6 +1046,11 @@ export default function CollegeAdminDashboard() {
                           <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#718096", fontSize: 10 }} />
                           <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: "#718096", fontSize: 10 }} />
                           <Tooltip
+                            contentStyle={chartTooltipContentStyle}
+                            wrapperStyle={chartTooltipWrapperStyle}
+                            labelStyle={chartTooltipLabelStyle}
+                            itemStyle={chartTooltipItemStyle}
+                            cursor={{ stroke: "#cbd5e1", strokeWidth: 1 }}
                             labelFormatter={(_, payload) => payload?.[0]?.payload
                               ? `${payload[0].payload.month} ${payload[0].payload.year}`
                               : ""}
@@ -1195,7 +1304,7 @@ export default function CollegeAdminDashboard() {
               <div className="cad-section-body">
                 {nonPendingRecentStudents.length > 0 ? (
                   <div className="cad-list">
-                    {nonPendingRecentStudents.slice(0, 5).map((student) => {
+                    {nonPendingRecentStudents.slice(0, 4).map((student) => {
                       const badgeInfo = getStatusBadge(student.status);
                       const initial = (student?.fullName?.[0] || "?").toUpperCase();
 
@@ -1245,7 +1354,7 @@ export default function CollegeAdminDashboard() {
                         className="cad-card-footer-btn cad-btn-outline"
                       >
                         <FaEye aria-hidden="true" />
-                        <span>View All Students ({stats.totalStudents})</span>
+                        <span>View All Students ({stats.approvedStudents})</span>
                       </Link>
                     )}
                   </div>

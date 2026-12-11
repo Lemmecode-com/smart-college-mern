@@ -555,11 +555,11 @@ exports.collegeAdminDashboard = async (req, res, next) => {
       };
     });
 
-    // 🔥 OPTIMIZED: Fetch only last 5 students instead of all
-    const recentStudents = await Student.find({ college_id: collegeId })
+    // 🔥 OPTIMIZED: Fetch only last 6 non-pending students (pending shown separately)
+    const recentStudents = await Student.find({ college_id: collegeId, status: { $ne: "PENDING" } })
       .sort({ createdAt: -1 })
-      .limit(5)
-      .select("fullName email enrollmentNumber status")
+      .limit(6)
+      .select("fullName email enrollmentNumber status createdAt")
       .populate("course_id", "name")
       .populate("department_id", "name");
 

@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
+import { FaExclamationCircle } from "react-icons/fa";
 import "./RegistrationPaymentResumeLinkRequest.css";
 
 const publicApi = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL });
 const GENERIC_MESSAGE =
   "If an application is waiting for payment, we have emailed a link to that address.";
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function RegistrationPaymentResumeLinkRequest({
   collegeCode = "",
@@ -17,6 +20,7 @@ export default function RegistrationPaymentResumeLinkRequest({
   const [cooldown, setCooldown] = useState(0);
   const [requestSent, setRequestSent] = useState(false);
   const [error, setError] = useState("");
+  const [validationError, setValidationError] = useState("");
 
   useEffect(() => {
     if (collegeCode) setCode(collegeCode);
@@ -31,8 +35,40 @@ export default function RegistrationPaymentResumeLinkRequest({
     return () => window.clearTimeout(timer);
   }, [cooldown]);
 
+  const validateEmail = (value) => {
+    if (!value || value.trim() === "") {
+      return "Please enter the email address used for your application.";
+    }
+    if (!EMAIL_REGEX.test(value.trim())) {
+      return "Please enter a valid email address.";
+    }
+    return "";
+  };
+
+  const handleEmailChange = (event) => {
+    const value = event.target.value;
+    setEmail(value);
+    if (validationError) {
+      const newError = validateEmail(value);
+      setValidationError(newError);
+    }
+  };
+
+  const handleBlur = () => {
+    if (email && email.trim() !== "") {
+      const newError = validateEmail(email);
+      setValidationError(newError);
+    }
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
+    const validation = validateEmail(email);
+    if (validation) {
+      setValidationError(validation);
+      return;
+    }
+    setValidationError("");
     setSending(true);
     setError("");
     try {
@@ -68,31 +104,42 @@ export default function RegistrationPaymentResumeLinkRequest({
             />
           </label>
         )}
-        <label className="registration-resume-request__field">
-          <span>Email used for your application</span>
-          <input
-            id="resumeEmail"
-            name="resumeEmail"
-            type="email"
-            autoComplete="off"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            required
-          />
-        </label>
-        <button
-          type="submit"
-          className="registration-resume-request__button"
-          disabled={sending || cooldown > 0}
-        >
-          {sending
-            ? "Sending..."
-            : requestSent && cooldown > 0
-              ? `Resend link (${cooldown}s)`
-              : requestSent
-                ? "Resend link"
-                : "Send link"}
-        </button>
+        <div className="registration-resume-request__field">
+          <label htmlFor="resumeEmail">Email used for your application</label>
+          <div className="registration-resume-request__email-row">
+            <div className="registration-resume-request__email-control">
+              <input
+                id="resumeEmail"
+                name="resumeEmail"
+                type="email"
+                autoComplete="off"
+                value={email}
+                onChange={handleEmailChange}
+                onBlur={handleBlur}
+                className={validationError ? "registration-resume-request__input--error" : ""}
+              />
+              {validationError && (
+                <div className="registration-resume-request__validation-error">
+                  <FaExclamationCircle size={12} />
+                  <span>{validationError}</span>
+                </div>
+              )}
+            </div>
+            <button
+              type="submit"
+              className="registration-resume-request__button"
+              disabled={sending || cooldown > 0}
+            >
+              {sending
+                ? "Sending..."
+                : requestSent && cooldown > 0
+                  ? `Resend link (${cooldown}s)`
+                  : requestSent
+                    ? "Resend link"
+                    : "Send link"}
+            </button>
+          </div>
+        </div>
       </form>
       {requestSent && (
         <div className="registration-resume-request__success" role="status">
