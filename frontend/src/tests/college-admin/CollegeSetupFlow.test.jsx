@@ -96,7 +96,7 @@ describe("College Setup Flow", () => {
       departments: true,
       courses: true,
       fees: true,
-      staff: false,
+      staff: true,
       paymentGateway: true,
     },
   };
@@ -994,5 +994,96 @@ describe("College Setup Flow", () => {
     expect(staffRow.textContent).toContain("No active staff");
     expect(staffRow.textContent).toContain("1 inactive");
     expect(staffRow.querySelector(".so-badge--red")).toBeNull();
+  });
+
+  // Wizard tests for reviewPath navigation
+  it("wizard: steps.staff false -> step 5 shows Optional tag and Create Staff button", async () => {
+    await renderWizard({
+      setupCompleted: false,
+      emailConfigured: false,
+      steps: { email: false, departments: false, courses: false, fees: false, staff: false },
+    });
+    await waitForAsync();
+
+    // Click on step 5 (staff) - index 4
+    const stepButtons = container.querySelectorAll(".setup-step");
+    await act(async () => { stepButtons[4].click(); });
+    await waitForAsync();
+
+    const optionalTag = container.querySelector(".setup-step-optional-tag");
+    expect(optionalTag).toBeTruthy();
+    expect(optionalTag.textContent).toBe("Optional");
+
+    const badge = container.querySelector(".setup-step-badge--optional");
+    expect(badge).toBeTruthy();
+    expect(badge.textContent).toBe("Optional");
+
+    const ctaBtn = container.querySelector(".erp-btn-primary");
+    expect(ctaBtn).toBeTruthy();
+    expect(ctaBtn.textContent).toContain("Create Staff");
+    expect(ctaBtn.textContent).not.toContain("Review");
+  });
+
+  it("wizard: steps.staff true -> Completed + Review Staff navigates to /college/staff", async () => {
+    await renderWizard({
+      setupCompleted: false,
+      emailConfigured: true,
+      steps: { email: true, departments: true, courses: true, fees: true, staff: true },
+    });
+    await waitForAsync();
+
+    const stepButtons = container.querySelectorAll(".setup-step");
+    await act(async () => { stepButtons[4].click(); });
+    await waitForAsync();
+
+    const completedPill = container.querySelector(".setup-step-complete-pill");
+    expect(completedPill).toBeTruthy();
+
+    const reviewBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Review Staff")
+    );
+    expect(reviewBtn).toBeTruthy();
+    await act(async () => { reviewBtn.click(); });
+    expect(mockNavigate).toHaveBeenCalledWith("/college/staff");
+  });
+
+  it("wizard: departments complete -> Review Departments navigates to /departments", async () => {
+    await renderWizard({
+      setupCompleted: false,
+      emailConfigured: true,
+      steps: { email: true, departments: true, courses: false, fees: false, staff: false },
+    });
+    await waitForAsync();
+
+    const stepButtons = container.querySelectorAll(".setup-step");
+    await act(async () => { stepButtons[1].click(); }); // departments is index 1
+    await waitForAsync();
+
+    const reviewBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Review Departments")
+    );
+    expect(reviewBtn).toBeTruthy();
+    await act(async () => { reviewBtn.click(); });
+    expect(mockNavigate).toHaveBeenCalledWith("/departments");
+  });
+
+  it("wizard: fees complete -> Review Fee Structures navigates to /fees/list", async () => {
+    await renderWizard({
+      setupCompleted: false,
+      emailConfigured: true,
+      steps: { email: true, departments: true, courses: true, fees: true, staff: false },
+    });
+    await waitForAsync();
+
+    const stepButtons = container.querySelectorAll(".setup-step");
+    await act(async () => { stepButtons[3].click(); }); // fees is index 3
+    await waitForAsync();
+
+    const reviewBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Review Fee Structures")
+    );
+    expect(reviewBtn).toBeTruthy();
+    await act(async () => { reviewBtn.click(); });
+    expect(mockNavigate).toHaveBeenCalledWith("/fees/list");
   });
 });

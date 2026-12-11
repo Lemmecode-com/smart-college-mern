@@ -12,6 +12,7 @@ const DocumentService = require("../services/document.service");
 const { processCollegeLogo } = require("../utils/logoProcessor");
 const auditLogService = require("../services/auditLog.service");
 const securityAuditService = require("../services/securityAudit.service");
+const { STAFF_ROLES } = require("./staff.controller");
 const {
   resolveCollegeRegistrationFeePolicy,
   getCollegePublicPaymentOptions,
@@ -226,7 +227,7 @@ exports.getSetupStatus = async (req, res, next) => {
       Department.countDocuments({ college_id: collegeId }),
       Course.countDocuments({ college_id: collegeId }),
       FeeStructure.countDocuments({ college_id: collegeId }),
-      User.countDocuments({ college_id: collegeId, role: { $nin: ["SUPER_ADMIN", "STUDENT"] } }),
+      User.countDocuments({ college_id: collegeId, role: { $in: STAFF_ROLES }, isActive: { $ne: false } }),
       CollegeEmailConfig.getActiveConfig(collegeId),
       CollegePaymentConfig.find({ collegeId, isActive: true }).select("gatewayCode").lean(),
     ]);

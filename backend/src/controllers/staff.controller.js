@@ -16,6 +16,7 @@ const STAFF_ROLES = [
   ROLE.PLATFORM_SUPPORT,
   ROLE.TEACHER,
 ];
+exports.STAFF_ROLES = STAFF_ROLES;
 const AuditService = require("../services/auditLog.service");
 const securityAuditService = require("../services/securityAudit.service");
 const { sendStaffCredentialsEmail, sendEmailChangedNotification } = require("../services/email.service");

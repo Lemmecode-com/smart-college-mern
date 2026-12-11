@@ -418,4 +418,121 @@ describe("Pre-Registration Security, Upload & Setup Gates (#605, #606, #607)", (
       expect(statusAfter.body.data.steps.paymentGateway).toBe(true);
     });
   });
+
+  describe("setup-status staff count uses STAFF_ROLES and isActive filter", () => {
+    const loginAsCollegeAdmin = async (college, adminEmail) => {
+      const admin = await createUser({
+        email: adminEmail,
+        password: "Test@123",
+        role: "COLLEGE_ADMIN",
+        college_id: college._id,
+        isActive: true,
+      });
+      const agent = request.agent(app);
+      await agent.post("/api/auth/login").send({ email: admin.email, password: "Test@123" }).expect(200);
+      return agent;
+    };
+
+    it("only COLLEGE_ADMIN -> staffAdded 0 and steps.staff false", async () => {
+      const college = await createCollege({ code: "STAFF0", setupCompleted: false, email: "staff0@test.com" });
+      const agent = await loginAsCollegeAdmin(college, "admin.staff0@test.com");
+
+      const res = await agent.get("/api/college/setup-status").expect(200);
+      expect(res.body.data.staffAdded).toBe(0);
+      expect(res.body.data.steps.staff).toBe(false);
+    });
+
+    it("one active TEACHER -> staffAdded 1 and steps.staff true", async () => {
+      const college = await createCollege({ code: "STAFF1", setupCompleted: false, email: "staff1@test.com" });
+      const agent = await loginAsCollegeAdmin(college, "admin.staff1@test.com");
+      await createUser({
+        email: "teacher1@test.com",
+        password: "Test@123",
+        role: "TEACHER",
+        college_id: college._id,
+        isActive: true,
+      });
+
+      const res = await agent.get("/api/college/setup-status").expect(200);
+      expect(res.body.data.staffAdded).toBe(1);
+      expect(res.body.data.steps.staff).toBe(true);
+    });
+
+    it("only inactive TEACHER -> staffAdded 0 and steps.staff false", async () => {
+      const college = await createCollege({ code: "STAFF2", setupCompleted: false, email: "staff2@test.com" });
+      const agent = await loginAsCollegeAdmin(college, "admin.staff2@test.com");
+      await createUser({
+        email: "teacher.inactive@test.com",
+        password: "Test@123",
+        role: "TEACHER",
+        college_id: college._id,
+        isActive: false,
+      });
+
+      const res = await agent.get("/api/college/setup-status").expect(200);
+      expect(res.body.data.staffAdded).toBe(0);
+      expect(res.body.data.steps.staff).toBe(false);
+    });
+
+    it("user without isActive field (legacy) is counted", async () => {
+      const college = await createCollege({ code: "STAFF3", setupCompleted: false, email: "staff3@test.com" });
+      const agent = await loginAsCollegeAdmin(college, "admin.staff3@test.com");
+      // Create user directly to bypass factory default isActive: true
+      const User = require("../../src/models/user.model");
+      await User.create({
+        name: "Legacy Teacher",
+        email: "legacy.teacher@test.com",
+        password: "Test@123",
+        role: "TEACHER",
+        college_id: college._id,
+        // isActive field omitted - should be treated as active
+        tokenVersion: 0,
+      });
+
+      const res = await agent.get("/api/college/setup-status").expect(200);
+      expect(res.body.data.staffAdded).toBe(1);
+      expect(res.body.data.steps.staff).toBe(true);
+    });
+
+    it("STUDENT and PARENT_GUARDIAN are not counted", async () => {
+      const college = await createCollege({ code: "STAFF4", setupCompleted: false, email: "staff4@test.com" });
+      const agent = await loginAsCollegeAdmin(college, "admin.staff4@test.com");
+      await createUser({
+        email: "student.staff4@test.com",
+        password: "Test@123",
+        role: "STUDENT",
+        college_id: college._id,
+        isActive: true,
+      });
+      await createUser({
+        email: "parent.staff4@test.com",
+        password: "Test@123",
+        role: "PARENT_GUARDIAN",
+        college_id: college._id,
+        isActive: true,
+      });
+
+      const res = await agent.get("/api/college/setup-status").expect(200);
+      expect(res.body.data.staffAdded).toBe(0);
+      expect(res.body.data.steps.staff).toBe(false);
+    });
+
+    it("staff of another college are not counted", async () => {
+      const college1 = await createCollege({ code: "STAFF5A", setupCompleted: false, email: "staff5a@test.com" });
+      const college2 = await createCollege({ code: "STAFF5B", setupCompleted: false, email: "staff5b@test.com" });
+
+      const agent = await loginAsCollegeAdmin(college1, "admin.staff5a@test.com");
+      await createUser({
+        email: "teacher.college2@test.com",
+        password: "Test@123",
+        role: "TEACHER",
+        college_id: college2._id,
+        isActive: true,
+      });
+
+      const res = await agent.get("/api/college/setup-status").expect(200);
+      expect(res.body.data.staffAdded).toBe(0);
+      expect(res.body.data.steps.staff).toBe(false);
+    });
+  });
 });

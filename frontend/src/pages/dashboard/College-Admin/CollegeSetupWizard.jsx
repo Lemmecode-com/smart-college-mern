@@ -50,6 +50,7 @@ const STEPS = [
     ],
     icon: FaUsers,
     path: "/departments/add",
+    reviewPath: "/departments",
     actionLabel: "Add Department",
     reviewLabel: "Review Departments",
   },
@@ -63,6 +64,7 @@ const STEPS = [
     ],
     icon: FaBook,
     path: "/courses/add",
+    reviewPath: "/courses",
     actionLabel: "Add Course",
     reviewLabel: "Review Courses",
   },
@@ -77,6 +79,7 @@ const STEPS = [
     ],
     icon: FaFileInvoiceDollar,
     path: "/fees/create",
+    reviewPath: "/fees/list",
     actionLabel: "Create Fee Structure",
     reviewLabel: "Review Fee Structures",
   },
@@ -91,6 +94,7 @@ const STEPS = [
     ],
     icon: FaUserPlus,
     path: "/college/staff/create",
+    reviewPath: "/college/staff",
     actionLabel: "Create Staff",
     reviewLabel: "Review Staff",
     optional: true,
@@ -457,7 +461,7 @@ export default function CollegeSetupWizard() {
                     <button
                       type="button"
                       className="erp-btn erp-btn-secondary"
-                      onClick={() => goToStep(activeStep.path)}
+                      onClick={() => goToStep(activeStep.reviewPath || activeStep.path)}
                     >
                       <span>{activeStep.reviewLabel}</span>
                       <FaArrowRight
