@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
 import ConfirmModal from "../../components/ConfirmModal";
@@ -72,6 +72,8 @@ export default function StudentRegister() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [errors, setErrors] = useState({});
+  const [setupIncomplete, setSetupIncomplete] = useState(false);
+  const [statusLoading, setStatusLoading] = useState(true);
 
   const [form, setForm] = useState({
     fullName: "",
@@ -114,14 +116,32 @@ export default function StudentRegister() {
   });
 
   /* ── Data Fetching ── */
-  useEffect(() => {
+  const fetchCollegePublicData = useCallback(async () => {
     if (!collegeCode) return;
-    cachedGet(`/public/departments/${collegeCode}`, `college-${collegeCode}`)
-      .then((res) => {
-        if (res?.collegeName) setCollegeName(res.collegeName);
-      })
-      .catch(() => {});
+    setStatusLoading(true);
+    try {
+      const response = await publicApi.get(`/public/departments/${collegeCode}`);
+      const res = response.data;
+      if (res?.collegeName) setCollegeName(res.collegeName);
+      setSetupIncomplete(res?.setupCompleted === false);
+      setDepartments(
+        Array.isArray(res?.departments)
+          ? res.departments
+          : Array.isArray(res)
+            ? res
+            : [],
+      );
+      setError("");
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to load departments");
+    } finally {
+      setStatusLoading(false);
+    }
   }, [collegeCode]);
+
+  useEffect(() => {
+    fetchCollegePublicData();
+  }, [fetchCollegePublicData]);
 
   useEffect(() => {
     if (!collegeCode) return;
@@ -132,16 +152,6 @@ export default function StudentRegister() {
       })
       .catch(() => {})
       .finally(() => setConfigLoading(false));
-  }, [collegeCode]);
-
-  useEffect(() => {
-    if (!collegeCode) return;
-    cachedGet(
-      `/public/departments/${collegeCode}`,
-      `departments-${collegeCode}`,
-    )
-      .then((res) => setDepartments(res.departments || res || []))
-      .catch(() => setError("Failed to load departments"));
   }, [collegeCode]);
 
   useEffect(() => {
@@ -218,29 +228,49 @@ export default function StudentRegister() {
   };
 
   const isDocEnabled = (type) =>
-    documentConfig.some((doc) => doc.type === type && doc.enabled);
+    documentConfig.some((doc) => {
+      if (!doc.enabled) return false;
+      if (doc.type === type) return true;
+      if (type === "10th_marksheet") {
+        const l = (doc.label || "").toLowerCase();
+        return (
+          l.includes("10th") ||
+          l.includes("ssc") ||
+          l.includes("tenth") ||
+          l.includes("class 10") ||
+          l.includes("class x")
+        );
+      }
+      if (type === "12th_marksheet") {
+        const l = (doc.label || "").toLowerCase();
+        return (
+          l.includes("12th") ||
+          l.includes("hsc") ||
+          l.includes("twelfth") ||
+          l.includes("class 12") ||
+          l.includes("class xii")
+        );
+      }
+      return false;
+    });
 
   /* ── Dynamic Steps ── */
   const getStepNumbers = () => {
     const has10th = isDocEnabled("10th_marksheet");
     const has12th = isDocEnabled("12th_marksheet");
+    const hasEducation = has10th || has12th;
     let step = 3;
     const result = {
       personal: 1,
       parent: 2,
       address: 3,
-      ssc: null,
-      hsc: null,
+      education: null,
       course: null,
       documents: null,
     };
-    if (has10th) {
+    if (hasEducation) {
       step++;
-      result.ssc = step;
-    }
-    if (has12th) {
-      step++;
-      result.hsc = step;
+      result.education = step;
     }
     step++;
     result.course = step;
@@ -358,33 +388,35 @@ export default function StudentRegister() {
       addError("pincode", validateField("Pincode", form.pincode, { required: true, pattern: /^\d{6}$/, patternMsg: "Please provide a valid 6-digit Indian pincode" }));
     }
 
-    if (step === steps.ssc) {
-      addError("sscSchoolName", validateField("School Name", form.sscSchoolName, { required: true, minLength: 2, maxLength: 100 }));
-      addError("sscBoard", validateField("Board", form.sscBoard, { required: true, minLength: 2, maxLength: 50 }));
-      addError("sscPassingYear", validateField("Passing Year", form.sscPassingYear, { required: true, custom: (val) => {
-        const year = parseInt(val);
-        if (isNaN(year) || year < 1950) return "Passing Year must be 1950 or later";
-        const currentYear = new Date().getFullYear();
-        if (year > currentYear) return "Passing Year cannot be in the future";
-        return null;
-      }}));
-      addError("sscPercentage", validateField("Percentage", form.sscPercentage, { required: true, min: 0, max: 100, minMsg: "Percentage must be between 0 and 100", maxMsg: "Percentage must be between 0 and 100" }));
-      addError("sscRollNumber", validateField("Roll Number", form.sscRollNumber, { required: true, minLength: 1, maxLength: 30 }));
-    }
+    if (step === steps.education) {
+      if (isDocEnabled("10th_marksheet")) {
+        addError("sscSchoolName", validateField("School Name", form.sscSchoolName, { required: true, minLength: 2, maxLength: 100 }));
+        addError("sscBoard", validateField("Board", form.sscBoard, { required: true, minLength: 2, maxLength: 50 }));
+        addError("sscPassingYear", validateField("Passing Year", form.sscPassingYear, { required: true, custom: (val) => {
+          const year = parseInt(val);
+          if (isNaN(year) || year < 1950) return "Passing Year must be 1950 or later";
+          const currentYear = new Date().getFullYear();
+          if (year > currentYear) return "Passing Year cannot be in the future";
+          return null;
+        }}));
+        addError("sscPercentage", validateField("Percentage", form.sscPercentage, { required: true, min: 0, max: 100, minMsg: "Percentage must be between 0 and 100", maxMsg: "Percentage must be between 0 and 100" }));
+        addError("sscRollNumber", validateField("Roll Number", form.sscRollNumber, { required: true, minLength: 1, maxLength: 30 }));
+      }
 
-    if (step === steps.hsc) {
-      addError("hscSchoolName", validateField("School Name", form.hscSchoolName, { required: true, minLength: 2, maxLength: 100 }));
-      addError("hscBoard", validateField("Board", form.hscBoard, { required: true, minLength: 2, maxLength: 50 }));
-      addError("hscStream", validateField("Stream", form.hscStream, { required: true }));
-      addError("hscPassingYear", validateField("Passing Year", form.hscPassingYear, { required: true, custom: (val) => {
-        const year = parseInt(val);
-        if (isNaN(year) || year < 1950) return "Passing Year must be 1950 or later";
-        const currentYear = new Date().getFullYear();
-        if (year > currentYear) return "Passing Year cannot be in the future";
-        return null;
-      }}));
-      addError("hscPercentage", validateField("Percentage", form.hscPercentage, { required: true, min: 0, max: 100, minMsg: "Percentage must be between 0 and 100", maxMsg: "Percentage must be between 0 and 100" }));
-      addError("hscRollNumber", validateField("Roll Number", form.hscRollNumber, { required: true, minLength: 1, maxLength: 30 }));
+      if (isDocEnabled("12th_marksheet")) {
+        addError("hscSchoolName", validateField("School Name", form.hscSchoolName, { required: true, minLength: 2, maxLength: 100 }));
+        addError("hscBoard", validateField("Board", form.hscBoard, { required: true, minLength: 2, maxLength: 50 }));
+        addError("hscStream", validateField("Stream", form.hscStream, { required: true }));
+        addError("hscPassingYear", validateField("Passing Year", form.hscPassingYear, { required: true, custom: (val) => {
+          const year = parseInt(val);
+          if (isNaN(year) || year < 1950) return "Passing Year must be 1950 or later";
+          const currentYear = new Date().getFullYear();
+          if (year > currentYear) return "Passing Year cannot be in the future";
+          return null;
+        }}));
+        addError("hscPercentage", validateField("Percentage", form.hscPercentage, { required: true, min: 0, max: 100, minMsg: "Percentage must be between 0 and 100", maxMsg: "Percentage must be between 0 and 100" }));
+        addError("hscRollNumber", validateField("Roll Number", form.hscRollNumber, { required: true, minLength: 1, maxLength: 30 }));
+      }
     }
 
     if (step === steps.course) {
@@ -437,8 +469,7 @@ export default function StudentRegister() {
       steps.personal,
       steps.parent,
       steps.address,
-      steps.ssc,
-      steps.hsc,
+      steps.education,
       steps.course,
     ].filter(Boolean);
     if (allStepNums.includes(currentStep)) {
@@ -463,13 +494,16 @@ export default function StudentRegister() {
   };
 
   const handleRegisterClick = () => {
+    if (setupIncomplete) {
+      setError("College admissions are not open yet. Setup is still in progress.");
+      return;
+    }
     const steps = getStepNumbers();
     const allStepNums = [
       steps.personal,
       steps.parent,
       steps.address,
-      steps.ssc,
-      steps.hsc,
+      steps.education,
       steps.course,
     ].filter(Boolean);
     let hasErrors = false;
@@ -523,14 +557,14 @@ export default function StudentRegister() {
       formData.append("motherMobile", form.motherMobile);
       formData.append("motherEmail", form.motherEmail);
 
-      if (steps.ssc) {
+      if (isDocEnabled("10th_marksheet")) {
         formData.append("sscSchoolName", form.sscSchoolName);
         formData.append("sscBoard", form.sscBoard);
         formData.append("sscPassingYear", form.sscPassingYear);
         formData.append("sscPercentage", form.sscPercentage);
         formData.append("sscRollNumber", form.sscRollNumber);
       }
-      if (steps.hsc) {
+      if (isDocEnabled("12th_marksheet")) {
         formData.append("hscSchoolName", form.hscSchoolName);
         formData.append("hscBoard", form.hscBoard);
         formData.append("hscStream", form.hscStream);
@@ -663,8 +697,7 @@ export default function StudentRegister() {
       { num: 2, title: "Parents", icon: "👨‍👩‍👦" },
       { num: 3, title: "Address", icon: "📍" },
     ];
-    if (steps.ssc) items.push({ num: steps.ssc, title: "10th", icon: "📋" });
-    if (steps.hsc) items.push({ num: steps.hsc, title: "12th", icon: "📋" });
+    if (steps.education) items.push({ num: steps.education, title: "Education", icon: "📋" });
     items.push({ num: steps.course, title: "Course", icon: "🎓" });
     items.push({ num: steps.documents, title: "Docs", icon: "📁" });
     return items;
@@ -800,6 +833,7 @@ export default function StudentRegister() {
             <option value="OBC">Other Backward Classes (OBC)</option>
             <option value="SC">Scheduled Caste (SC)</option>
             <option value="ST">Scheduled Tribe (ST)</option>
+            <option value="EWS">Economically Weaker Section (EWS)</option>
             <option value="OTHER">Other</option>
           </select>
           {errors.category && <div className="sr-field-error">{errors.category}</div>}
@@ -998,6 +1032,9 @@ export default function StudentRegister() {
             onChange={handleChange}
           />
           {errors.fatherEmail && <div className="sr-field-error">{errors.fatherEmail}</div>}
+          <span style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "4px", display: "block" }}>
+            Optional, but required to automatically create a father portal account.
+          </span>
         </div>
         <div className="sr-field">
           <label className="sr-label">
@@ -1041,6 +1078,9 @@ export default function StudentRegister() {
             onChange={handleChange}
           />
           {errors.motherEmail && <div className="sr-field-error">{errors.motherEmail}</div>}
+          <span style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "4px", display: "block" }}>
+            Optional, but required to automatically create a mother portal account.
+          </span>
         </div>
       </div>
     </div>
@@ -1121,234 +1161,236 @@ export default function StudentRegister() {
     </div>
   );
 
-  const render10thDetails = () => {
-    if (!isDocEnabled("10th_marksheet"))
-      return (
-        <div className="sr-step-body">
-          <div className="sr-info-banner">
-            <FaInfoCircle />
-            <span>
-              10th academic details are not required for this college.
-            </span>
-          </div>
-        </div>
-      );
-    return (
-      <div className="sr-step-body">
-        <div className="sr-section-head">
-          <div className="sr-section-icon">📋</div>
-          <div>
-            <h3 className="sr-section-title">10th (SSC) Academic Details</h3>
-            <p className="sr-section-sub">
-              Your Secondary School Certificate information
-            </p>
-          </div>
-        </div>
-        <div className="sr-grid sr-grid--2">
-          <div className="sr-field">
-            <label className="sr-label">
-              School Name <span className="sr-req">*</span>
-            </label>
-            <input
-              className={`sr-input ${errors.sscSchoolName ? "sr-input--error" : ""}`}
-              name="sscSchoolName"
-              placeholder="Enter your 10th school name"
-              value={form.sscSchoolName}
-              onChange={handleChange}
-              required
-            />
-            {errors.sscSchoolName && <div className="sr-field-error">{errors.sscSchoolName}</div>}
-          </div>
-          <div className="sr-field">
-            <label className="sr-label">
-              Board <span className="sr-req">*</span>
-            </label>
-            <input
-              className={`sr-input ${errors.sscBoard ? "sr-input--error" : ""}`}
-              name="sscBoard"
-              placeholder="e.g., State Board, CBSE, ICSE"
-              value={form.sscBoard}
-              onChange={handleChange}
-              required
-            />
-            {errors.sscBoard && <div className="sr-field-error">{errors.sscBoard}</div>}
-          </div>
-          <div className="sr-field">
-            <label className="sr-label">
-              Passing Year <span className="sr-req">*</span>
-            </label>
-            <input
-              type="number"
-              className={`sr-input ${errors.sscPassingYear ? "sr-input--error" : ""}`}
-              name="sscPassingYear"
-              placeholder="YYYY"
-              value={form.sscPassingYear}
-              onChange={handleChange}
-              min="1950"
-              max={new Date().getFullYear()}
-              required
-            />
-            {errors.sscPassingYear && <div className="sr-field-error">{errors.sscPassingYear}</div>}
-          </div>
-          <div className="sr-field">
-            <label className="sr-label">
-              Percentage / CGPA <span className="sr-req">*</span>
-            </label>
-            <input
-              type="number"
-              step="0.01"
-              className={`sr-input ${errors.sscPercentage ? "sr-input--error" : ""}`}
-              name="sscPercentage"
-              placeholder="e.g., 75.50 or 8.5"
-              value={form.sscPercentage}
-              onChange={handleChange}
-              min="0"
-              max="100"
-              required
-            />
-            {errors.sscPercentage && <div className="sr-field-error">{errors.sscPercentage}</div>}
-          </div>
-          <div className="sr-field">
-            <label className="sr-label">
-              Roll Number <span className="sr-req">*</span>
-            </label>
-            <input
-              className={`sr-input ${errors.sscRollNumber ? "sr-input--error" : ""}`}
-              name="sscRollNumber"
-              placeholder="Enter your 10th roll number"
-              value={form.sscRollNumber}
-              onChange={handleChange}
-              required
-            />
-            {errors.sscRollNumber && <div className="sr-field-error">{errors.sscRollNumber}</div>}
-          </div>
-        </div>
-      </div>
-    );
-  };
+  const renderEducationalDetails = () => {
+    const has10th = isDocEnabled("10th_marksheet");
+    const has12th = isDocEnabled("12th_marksheet");
 
-  const render12thDetails = () => {
-    if (!isDocEnabled("12th_marksheet"))
+    if (!has10th && !has12th) {
       return (
         <div className="sr-step-body">
           <div className="sr-info-banner">
             <FaInfoCircle />
             <span>
-              12th academic details are not required for this college.
+              Academic details are not required for this college.
             </span>
           </div>
         </div>
       );
+    }
+
     return (
       <div className="sr-step-body">
         <div className="sr-section-head">
           <div className="sr-section-icon">📋</div>
           <div>
-            <h3 className="sr-section-title">12th (HSC) Academic Details</h3>
+            <h3 className="sr-section-title">Educational Information</h3>
             <p className="sr-section-sub">
-              Your Higher Secondary Certificate information
+              Your 10th (Secondary) and 12th (Higher Secondary) academic details
             </p>
           </div>
         </div>
-        <div className="sr-grid sr-grid--2">
-          <div className="sr-field">
-            <label className="sr-label">
-              School / College Name <span className="sr-req">*</span>
-            </label>
-            <input
-              className={`sr-input ${errors.hscSchoolName ? "sr-input--error" : ""}`}
-              name="hscSchoolName"
-              placeholder="Enter your 12th school/college name"
-              value={form.hscSchoolName}
-              onChange={handleChange}
-              required
-            />
-            {errors.hscSchoolName && <div className="sr-field-error">{errors.hscSchoolName}</div>}
+
+        {/* 10th (SSC) Details */}
+        {has10th && (
+          <div className="sr-subcard">
+            <div className="sr-subcard-header">
+              <div className="sr-subcard-title">
+                <span>📘</span> 10th (SSC) Academic Details
+              </div>
+              <span className="sr-subcard-badge">Secondary School Certificate</span>
+            </div>
+            <div className="sr-grid sr-grid--2">
+              <div className="sr-field">
+                <label className="sr-label">
+                  School Name <span className="sr-req">*</span>
+                </label>
+                <input
+                  className={`sr-input ${errors.sscSchoolName ? "sr-input--error" : ""}`}
+                  name="sscSchoolName"
+                  placeholder="Enter your 10th school name"
+                  value={form.sscSchoolName}
+                  onChange={handleChange}
+                  required
+                />
+                {errors.sscSchoolName && <div className="sr-field-error">{errors.sscSchoolName}</div>}
+              </div>
+              <div className="sr-field">
+                <label className="sr-label">
+                  Board <span className="sr-req">*</span>
+                </label>
+                <input
+                  className={`sr-input ${errors.sscBoard ? "sr-input--error" : ""}`}
+                  name="sscBoard"
+                  placeholder="e.g., State Board, CBSE, ICSE"
+                  value={form.sscBoard}
+                  onChange={handleChange}
+                  required
+                />
+                {errors.sscBoard && <div className="sr-field-error">{errors.sscBoard}</div>}
+              </div>
+              <div className="sr-field">
+                <label className="sr-label">
+                  Passing Year <span className="sr-req">*</span>
+                </label>
+                <input
+                  type="number"
+                  className={`sr-input ${errors.sscPassingYear ? "sr-input--error" : ""}`}
+                  name="sscPassingYear"
+                  placeholder="YYYY"
+                  value={form.sscPassingYear}
+                  onChange={handleChange}
+                  min="1950"
+                  max={new Date().getFullYear()}
+                  required
+                />
+                {errors.sscPassingYear && <div className="sr-field-error">{errors.sscPassingYear}</div>}
+              </div>
+              <div className="sr-field">
+                <label className="sr-label">
+                  Percentage / CGPA <span className="sr-req">*</span>
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  className={`sr-input ${errors.sscPercentage ? "sr-input--error" : ""}`}
+                  name="sscPercentage"
+                  placeholder="e.g., 75.50 or 8.5"
+                  value={form.sscPercentage}
+                  onChange={handleChange}
+                  min="0"
+                  max="100"
+                  required
+                />
+                {errors.sscPercentage && <div className="sr-field-error">{errors.sscPercentage}</div>}
+              </div>
+              <div className="sr-field">
+                <label className="sr-label">
+                  Roll Number <span className="sr-req">*</span>
+                </label>
+                <input
+                  className={`sr-input ${errors.sscRollNumber ? "sr-input--error" : ""}`}
+                  name="sscRollNumber"
+                  placeholder="Enter your 10th roll number"
+                  value={form.sscRollNumber}
+                  onChange={handleChange}
+                  required
+                />
+                {errors.sscRollNumber && <div className="sr-field-error">{errors.sscRollNumber}</div>}
+              </div>
+            </div>
           </div>
-          <div className="sr-field">
-            <label className="sr-label">
-              Board <span className="sr-req">*</span>
-            </label>
-            <input
-              className={`sr-input ${errors.hscBoard ? "sr-input--error" : ""}`}
-              name="hscBoard"
-              placeholder="e.g., State Board, CBSE, ICSE"
-              value={form.hscBoard}
-              onChange={handleChange}
-              required
-            />
-            {errors.hscBoard && <div className="sr-field-error">{errors.hscBoard}</div>}
+        )}
+
+        {/* 12th (HSC) Details */}
+        {has12th && (
+          <div className="sr-subcard">
+            <div className="sr-subcard-header">
+              <div className="sr-subcard-title">
+                <span>🎓</span> 12th (HSC) Academic Details
+              </div>
+              <span className="sr-subcard-badge">Higher Secondary Certificate</span>
+            </div>
+            <div className="sr-grid sr-grid--2">
+              <div className="sr-field">
+                <label className="sr-label">
+                  School / College Name <span className="sr-req">*</span>
+                </label>
+                <input
+                  className={`sr-input ${errors.hscSchoolName ? "sr-input--error" : ""}`}
+                  name="hscSchoolName"
+                  placeholder="Enter your 12th school/college name"
+                  value={form.hscSchoolName}
+                  onChange={handleChange}
+                  required
+                />
+                {errors.hscSchoolName && <div className="sr-field-error">{errors.hscSchoolName}</div>}
+              </div>
+              <div className="sr-field">
+                <label className="sr-label">
+                  Board <span className="sr-req">*</span>
+                </label>
+                <input
+                  className={`sr-input ${errors.hscBoard ? "sr-input--error" : ""}`}
+                  name="hscBoard"
+                  placeholder="e.g., State Board, CBSE, ICSE"
+                  value={form.hscBoard}
+                  onChange={handleChange}
+                  required
+                />
+                {errors.hscBoard && <div className="sr-field-error">{errors.hscBoard}</div>}
+              </div>
+              <div className="sr-field">
+                <label className="sr-label">
+                  Stream <span className="sr-req">*</span>
+                </label>
+                <select
+                  className={`sr-select ${errors.hscStream ? "sr-select--error" : ""}`}
+                  name="hscStream"
+                  value={form.hscStream}
+                  onChange={handleChange}
+                  required
+                >
+                  <option value="">Select Stream</option>
+                  <option value="Science">Science</option>
+                  <option value="Commerce">Commerce</option>
+                  <option value="Arts">Arts</option>
+                  <option value="Vocational">Vocational</option>
+                  <option value="Other">Other</option>
+                </select>
+                {errors.hscStream && <div className="sr-field-error">{errors.hscStream}</div>}
+              </div>
+              <div className="sr-field">
+                <label className="sr-label">
+                  Passing Year <span className="sr-req">*</span>
+                </label>
+                <input
+                  type="number"
+                  className={`sr-input ${errors.hscPassingYear ? "sr-input--error" : ""}`}
+                  name="hscPassingYear"
+                  placeholder="YYYY"
+                  value={form.hscPassingYear}
+                  onChange={handleChange}
+                  min="1950"
+                  max={new Date().getFullYear()}
+                  required
+                />
+                {errors.hscPassingYear && <div className="sr-field-error">{errors.hscPassingYear}</div>}
+              </div>
+              <div className="sr-field">
+                <label className="sr-label">
+                  Percentage / CGPA <span className="sr-req">*</span>
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  className={`sr-input ${errors.hscPercentage ? "sr-input--error" : ""}`}
+                  name="hscPercentage"
+                  placeholder="e.g., 75.50 or 8.5"
+                  value={form.hscPercentage}
+                  onChange={handleChange}
+                  min="0"
+                  max="100"
+                  required
+                />
+                {errors.hscPercentage && <div className="sr-field-error">{errors.hscPercentage}</div>}
+              </div>
+              <div className="sr-field">
+                <label className="sr-label">
+                  Roll Number <span className="sr-req">*</span>
+                </label>
+                <input
+                  className={`sr-input ${errors.hscRollNumber ? "sr-input--error" : ""}`}
+                  name="hscRollNumber"
+                  placeholder="Enter your 12th roll number"
+                  value={form.hscRollNumber}
+                  onChange={handleChange}
+                  required
+                />
+                {errors.hscRollNumber && <div className="sr-field-error">{errors.hscRollNumber}</div>}
+              </div>
+            </div>
           </div>
-          <div className="sr-field">
-            <label className="sr-label">
-              Stream <span className="sr-req">*</span>
-            </label>
-            <select
-              className={`sr-select ${errors.hscStream ? "sr-select--error" : ""}`}
-              name="hscStream"
-              value={form.hscStream}
-              onChange={handleChange}
-              required
-            >
-              <option value="">Select Stream</option>
-              <option value="Science">Science</option>
-              <option value="Commerce">Commerce</option>
-              <option value="Arts">Arts</option>
-              <option value="Vocational">Vocational</option>
-              <option value="Other">Other</option>
-            </select>
-            {errors.hscStream && <div className="sr-field-error">{errors.hscStream}</div>}
-          </div>
-          <div className="sr-field">
-            <label className="sr-label">
-              Passing Year <span className="sr-req">*</span>
-            </label>
-            <input
-              type="number"
-              className={`sr-input ${errors.hscPassingYear ? "sr-input--error" : ""}`}
-              name="hscPassingYear"
-              placeholder="YYYY"
-              value={form.hscPassingYear}
-              onChange={handleChange}
-              min="1950"
-              max={new Date().getFullYear()}
-              required
-            />
-            {errors.hscPassingYear && <div className="sr-field-error">{errors.hscPassingYear}</div>}
-          </div>
-          <div className="sr-field">
-            <label className="sr-label">
-              Percentage / CGPA <span className="sr-req">*</span>
-            </label>
-            <input
-              type="number"
-              step="0.01"
-              className={`sr-input ${errors.hscPercentage ? "sr-input--error" : ""}`}
-              name="hscPercentage"
-              placeholder="e.g., 75.50 or 8.5"
-              value={form.hscPercentage}
-              onChange={handleChange}
-              min="0"
-              max="100"
-              required
-            />
-            {errors.hscPercentage && <div className="sr-field-error">{errors.hscPercentage}</div>}
-          </div>
-          <div className="sr-field">
-            <label className="sr-label">
-              Roll Number <span className="sr-req">*</span>
-            </label>
-            <input
-              className={`sr-input ${errors.hscRollNumber ? "sr-input--error" : ""}`}
-              name="hscRollNumber"
-              placeholder="Enter your 12th roll number"
-              value={form.hscRollNumber}
-              onChange={handleChange}
-              required
-            />
-            {errors.hscRollNumber && <div className="sr-field-error">{errors.hscRollNumber}</div>}
-          </div>
-        </div>
+        )}
       </div>
     );
   };
@@ -1554,8 +1596,7 @@ export default function StudentRegister() {
     if (currentStep === steps.personal) return renderPersonalInfo();
     if (currentStep === steps.parent) return renderParentDetails();
     if (currentStep === steps.address) return renderAddressDetails();
-    if (currentStep === steps.ssc) return render10thDetails();
-    if (currentStep === steps.hsc) return render12thDetails();
+    if (currentStep === steps.education) return renderEducationalDetails();
     if (currentStep === steps.course) return renderCourseSelection();
     if (currentStep === steps.documents) return renderDocumentUpload();
     return null;
@@ -1640,182 +1681,220 @@ export default function StudentRegister() {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.6, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
         >
-          {/* Stepper */}
-          <div className="sr-stepper">
-            <div className="sr-stepper__track">
-              {stepItems.map((item, idx) => (
-                <div
-                  key={item.num}
-                  className={`sr-step-item ${currentStep === item.num ? "sr-step-item--active" : ""} ${currentStep > item.num ? "sr-step-item--done" : ""}`}
-                >
-                  <div className="sr-step-bubble">
-                    {currentStep > item.num ? (
-                      <FaCheckCircle size={14} />
-                    ) : (
-                      <span className="sr-step-num">{item.num}</span>
-                    )}
-                  </div>
-                  <span className="sr-step-label">{item.title}</span>
-                  {idx < stepItems.length - 1 && (
-                    <div
-                      className={`sr-step-connector ${currentStep > item.num ? "sr-step-connector--done" : ""}`}
-                    />
-                  )}
-                </div>
-              ))}
+          {statusLoading ? (
+            <div className="sr-step-body sr-step-body--center">
+              <div className="sr-loader-wrap">
+                <div className="sr-loader" />
+                <p>Checking admission availability…</p>
+              </div>
             </div>
-            {/* Progress bar */}
-            <div className="sr-progress-bar">
-              <div
-                className="sr-progress-fill"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-            <div className="sr-progress-label">
-              <span>
-                Step {currentStep} of {steps.total}
-              </span>
-              <span>{progressPct}% complete</span>
-            </div>
-          </div>
-
-          {/* Divider */}
-          <div className="sr-divider">
-            <div className="sr-divider__track">
-              <div className="sr-divider__fill" />
-            </div>
-            <div className="sr-divider__badge">
-              <FaShieldAlt size={9} />
-              <span>SECURE REGISTRATION</span>
-            </div>
-            <div className="sr-divider__track">
-              <div className="sr-divider__fill sr-divider__fill--rev" />
-            </div>
-          </div>
-
-          {/* Alerts */}
-          <AnimatePresence mode="wait">
-            {error && (
-              <motion.div
-                key="err"
-                className="sr-alert sr-alert--error"
-                initial={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                  maxHeight: 100,
-                  marginBottom: "1rem",
-                }}
-                exit={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
-                transition={{ duration: 0.3 }}
-                style={{ overflow: "hidden" }}
-              >
-                <FaExclamationCircle className="sr-alert__icon" />
-                <span>{error}</span>
-                <button
-                  className="sr-alert__close"
-                  onClick={() => setError("")}
-                >
-                  <FaTimes />
-                </button>
-              </motion.div>
-            )}
-            {success && (
-              <motion.div
-                key="ok"
-                className="sr-alert sr-alert--success"
-                initial={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                  maxHeight: 100,
-                  marginBottom: "1rem",
-                }}
-                exit={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
-                transition={{ duration: 0.3 }}
-                style={{ overflow: "hidden" }}
-              >
-                <FaCheckCircle className="sr-alert__icon" />
-                <span>{success}</span>
-                <button
-                  className="sr-alert__close"
-                  onClick={() => setSuccess("")}
-                >
-                  <FaTimes />
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Form content */}
-          <form onSubmit={(e) => e.preventDefault()}>
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={currentStep}
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.3, ease: "easeInOut" }}
-              >
-                {renderCurrentStep()}
-              </motion.div>
-            </AnimatePresence>
-
-            {/* Navigation */}
-            <div className="sr-nav">
-              <button
-                type="button"
-                className="sr-btn-prev"
-                onClick={handlePrevious}
-                disabled={currentStep === 1}
-              >
-                <FaChevronLeft />
-                <span>Previous</span>
-              </button>
-
-              {currentStep < steps.total ? (
+          ) : setupIncomplete ? (
+            <div className="sr-closed-state" role="status">
+              <div className="sr-closed-icon" aria-hidden="true">
+                <FaExclamationTriangle />
+              </div>
+              <h2 className="sr-closed-title">Admissions Not Open Yet</h2>
+              <p className="sr-closed-desc">
+                <strong>{collegeName || collegeCode}</strong> has not finalized its setup yet. Student registrations are currently closed until the college administrator completes institutional setup (Email, Departments, Courses, and Fee Structures).
+              </p>
+              <div className="sr-closed-actions">
                 <button
                   type="button"
                   className="sr-btn-next"
-                  onClick={handleNext}
+                  onClick={fetchCollegePublicData}
                 >
-                  <span>Next</span>
-                  <FaChevronRight />
+                  <span>Check Again</span>
                 </button>
-              ) : (
                 <button
                   type="button"
-                  className="sr-btn-submit"
-                  onClick={handleRegisterClick}
-                  disabled={loading}
+                  className="sr-btn-prev"
+                  onClick={() => navigate("/")}
                 >
-                  {loading ? (
-                    <>
-                      <span className="sr-spinner" />
-                      <span>Submitting…</span>
-                    </>
-                  ) : (
-                    <>
-                      <FaCheckCircle />
-                      <span>Submit Registration</span>
-                    </>
-                  )}
+                  <FaHome />
+                  <span>Go to Home</span>
                 </button>
-              )}
+              </div>
             </div>
-          </form>
+          ) : (
+            <>
+              {/* Stepper */}
+              <div className="sr-stepper">
+                <div className="sr-stepper__track">
+                  {stepItems.map((item, idx) => (
+                    <div
+                      key={item.num}
+                      className={`sr-step-item ${currentStep === item.num ? "sr-step-item--active" : ""} ${currentStep > item.num ? "sr-step-item--done" : ""}`}
+                    >
+                      <div className="sr-step-bubble">
+                        {currentStep > item.num ? (
+                          <FaCheckCircle size={14} />
+                        ) : (
+                          <span className="sr-step-num">{item.num}</span>
+                        )}
+                      </div>
+                      <span className="sr-step-label">{item.title}</span>
+                      {idx < stepItems.length - 1 && (
+                        <div
+                          className={`sr-step-connector ${currentStep > item.num ? "sr-step-connector--done" : ""}`}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {/* Progress bar */}
+                <div className="sr-progress-bar">
+                  <div
+                    className="sr-progress-fill"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                <div className="sr-progress-label">
+                  <span>
+                    Step {currentStep} of {steps.total}
+                  </span>
+                  <span>{progressPct}% complete</span>
+                </div>
+              </div>
 
-          {/* Footer note */}
-          <div className="sr-footer-note">
-            <span className="sr-security-badge">
-              <span className="sr-security-dot" />
-              Secured by NOVAA
-            </span>
-            <span className="sr-footer-text">
-              After registration, your application will be reviewed by the
-              college admin.
-            </span>
-          </div>
+              {/* Divider */}
+              <div className="sr-divider">
+                <div className="sr-divider__track">
+                  <div className="sr-divider__fill" />
+                </div>
+                <div className="sr-divider__badge">
+                  <FaShieldAlt size={9} />
+                  <span>SECURE REGISTRATION</span>
+                </div>
+                <div className="sr-divider__track">
+                  <div className="sr-divider__fill sr-divider__fill--rev" />
+                </div>
+              </div>
+
+              {/* Alerts */}
+              <AnimatePresence mode="wait">
+                {error && (
+                  <motion.div
+                    key="err"
+                    className="sr-alert sr-alert--error"
+                    initial={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
+                    animate={{
+                      opacity: 1,
+                      y: 0,
+                      maxHeight: 100,
+                      marginBottom: "1rem",
+                    }}
+                    exit={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
+                    transition={{ duration: 0.3 }}
+                    style={{ overflow: "hidden" }}
+                  >
+                    <FaExclamationCircle className="sr-alert__icon" />
+                    <span>{error}</span>
+                    <button
+                      className="sr-alert__close"
+                      onClick={() => setError("")}
+                    >
+                      <FaTimes />
+                    </button>
+                  </motion.div>
+                )}
+                {success && (
+                  <motion.div
+                    key="ok"
+                    className="sr-alert sr-alert--success"
+                    initial={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
+                    animate={{
+                      opacity: 1,
+                      y: 0,
+                      maxHeight: 100,
+                      marginBottom: "1rem",
+                    }}
+                    exit={{ opacity: 0, y: -10, maxHeight: 0, marginBottom: 0 }}
+                    transition={{ duration: 0.3 }}
+                    style={{ overflow: "hidden" }}
+                  >
+                    <FaCheckCircle className="sr-alert__icon" />
+                    <span>{success}</span>
+                    <button
+                      className="sr-alert__close"
+                      onClick={() => setSuccess("")}
+                    >
+                      <FaTimes />
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Form content */}
+              <form onSubmit={(e) => e.preventDefault()}>
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={currentStep}
+                    initial={{ opacity: 0, x: 20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -20 }}
+                    transition={{ duration: 0.3, ease: "easeInOut" }}
+                  >
+                    {renderCurrentStep()}
+                  </motion.div>
+                </AnimatePresence>
+
+                {/* Navigation */}
+                <div className="sr-nav">
+                  <button
+                    type="button"
+                    className="sr-btn-prev"
+                    onClick={handlePrevious}
+                    disabled={currentStep === 1}
+                  >
+                    <FaChevronLeft />
+                    <span>Previous</span>
+                  </button>
+
+                  {currentStep < steps.total ? (
+                    <button
+                      type="button"
+                      className="sr-btn-next"
+                      onClick={handleNext}
+                    >
+                      <span>Next</span>
+                      <FaChevronRight />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="sr-btn-submit"
+                      onClick={handleRegisterClick}
+                      disabled={loading}
+                    >
+                      {loading ? (
+                        <>
+                          <span className="sr-spinner" />
+                          <span>Submitting…</span>
+                        </>
+                      ) : (
+                        <>
+                          <FaCheckCircle />
+                          <span>Submit Registration</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              {/* Footer note */}
+              <div className="sr-footer-note">
+                <span className="sr-security-badge">
+                  <span className="sr-security-dot" />
+                  Secured by NOVAA
+                </span>
+                <span className="sr-footer-text">
+                  After registration, your application will be reviewed by the
+                  college admin.
+                </span>
+              </div>
+            </>
+          )}
         </motion.div>
       </div>
 
@@ -1956,6 +2035,12 @@ export default function StudentRegister() {
         .sr-section-title { font-size:1rem; font-weight:700; color:var(--rp-text); letter-spacing:-.2px; }
         .sr-section-sub { font-size:.76rem; color:var(--rp-sub); font-weight:300; margin-top:.15rem; }
 
+        /* Subcards (Combined Educational Section) */
+        .sr-subcard { background:rgba(255, 255, 255, 0.72); border:1.5px solid rgba(61, 181, 230, 0.22); border-radius:14px; padding:1.25rem 1.35rem; margin-bottom:1.5rem; box-shadow:0 3px 12px rgba(61, 181, 230, 0.06); }
+        .sr-subcard-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:1rem; padding-bottom:.65rem; border-bottom:1px solid rgba(61, 181, 230, 0.14); flex-wrap:wrap; gap:.5rem; }
+        .sr-subcard-title { font-size:.92rem; font-weight:700; color:var(--ocean-600); display:flex; align-items:center; gap:.5rem; }
+        .sr-subcard-badge { font-size:.68rem; font-weight:600; padding:.22rem .65rem; border-radius:6px; background:rgba(61, 181, 230, 0.12); color:var(--cyan-500); }
+
         /* Grid */
         .sr-grid { display:grid; gap:1rem 1.25rem; }
         .sr-grid--2 { grid-template-columns:1fr 1fr; }
@@ -2069,6 +2154,13 @@ export default function StudentRegister() {
         .sr-input--password { padding-right: 2.6rem; }
         .sr-password-toggle { position:absolute; right:.55rem; top:50%; transform:translateY(-50%); background:transparent; border:none; cursor:pointer; color:var(--rp-muted); padding:.25rem; display:inline-flex; align-items:center; justify-content:center; line-height:0; }
         .sr-password-toggle:hover { color:var(--cyan-600); }
+
+        /* Closed Admissions State */
+        .sr-closed-state { text-align:center; padding:2rem 1rem; display:flex; flex-direction:column; align-items:center; gap:.9rem; }
+        .sr-closed-icon { width:60px; height:60px; border-radius:16px; background:rgba(245,158,11,.14); border:1px solid rgba(245,158,11,.35); color:#d97706; display:flex; align-items:center; justify-content:center; font-size:1.6rem; }
+        .sr-closed-title { font-size:1.2rem; font-weight:700; color:var(--rp-text); }
+        .sr-closed-desc { max-width:560px; font-size:.88rem; line-height:1.6; color:var(--rp-sub); }
+        .sr-closed-actions { display:flex; align-items:center; justify-content:center; gap:.75rem; flex-wrap:wrap; margin-top:.5rem; }
       `}</style>
     </div>
   );

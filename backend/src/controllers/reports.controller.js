@@ -49,7 +49,8 @@ exports.allDashboardReports = async (req, res) => {
  */
 exports.admissionSummary = async (req, res) => {
   try {
-    const { role, college_id } = req.user;
+    const role = req.user.role;
+    const college_id = req.college_id || req.user.college_id;
     const { month, year } = req.query;
 
     let data;
@@ -77,7 +78,8 @@ exports.admissionSummary = async (req, res) => {
  */
 exports.courseWiseAdmissions = async (req, res) => {
   try {
-    const { role, college_id } = req.user;
+    const role = req.user.role;
+    const college_id = req.college_id || req.user.college_id;
 
     if (role === "SUPER_ADMIN") {
       return res.json(await reportsService.courseWiseAdmissionsAll());
@@ -252,13 +254,19 @@ exports.getStudentPaymentHistory = async (req, res) => {
   try {
     const { role, college_id } = req.user;
     const { studentId } = req.params;
-    const { startDate, endDate } = req.query;
+    const { startDate, endDate, academicYear } = req.query;
 
     if (!["COLLEGE_ADMIN", "ACCOUNTANT", "PRINCIPAL"].includes(role)) {
       return res.status(403).json({ message: "Access denied" });
     }
 
-    const data = await reportsService.studentSpecificPaymentHistory(college_id, studentId, startDate, endDate);
+    const data = await reportsService.studentSpecificPaymentHistory(
+      college_id,
+      studentId,
+      startDate,
+      endDate,
+      academicYear,
+    );
 
     res.json({
       success: true,

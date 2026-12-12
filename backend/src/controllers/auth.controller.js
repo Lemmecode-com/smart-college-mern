@@ -13,7 +13,11 @@ const PasswordReset = require("../models/passwordReset.model");
 const AuthSession = require("../models/authSession.model");
 const GeneralSettings = require("../models/generalSettings.model");
 const AppError = require("../utils/AppError");
-const { validatePassword, passwordValidationMessage } = require("../utils/validators");
+const {
+  validatePassword,
+  passwordValidationMessage,
+  getPasswordValidationMessage,
+} = require("../utils/validators");
 const {
   createAndSendOTP,
   verifyOTP,
@@ -22,9 +26,79 @@ const {
 } = require("../services/otp.service");
 const securityAuditService = require("../services/securityAudit.service");
 
-const MAX_LOGIN_ATTEMPTS = 5;
+const DEFAULT_MAX_LOGIN_ATTEMPTS = 5;
+const DEFAULT_MIN_PASSWORD_LENGTH = 8;
+const DEFAULT_PASSWORD_EXPIRY_DAYS = 90;
+const DEFAULT_AUTO_DISABLE_INACTIVE_DAYS = 180;
 const LOGIN_LOCKOUT_MINUTES = parseInt(process.env.LOGIN_LOCKOUT_MINUTES, 10) || 1;
 const LOCKOUT_DURATION_MS = LOGIN_LOCKOUT_MINUTES * 60 * 1000;
+
+const getCollegeAuthSettings = async (collegeId) => {
+  const DEFAULT_POLICY = {
+    maxLoginAttempts: DEFAULT_MAX_LOGIN_ATTEMPTS,
+    minPasswordLength: DEFAULT_MIN_PASSWORD_LENGTH,
+    passwordExpiryDays: DEFAULT_PASSWORD_EXPIRY_DAYS,
+    autoDisableInactiveDays: DEFAULT_AUTO_DISABLE_INACTIVE_DAYS,
+  };
+
+  if (!collegeId) return DEFAULT_POLICY;
+
+  try {
+    const settings = await GeneralSettings.findOne({ college_id: collegeId }).lean();
+    if (!settings) return DEFAULT_POLICY;
+    return {
+      maxLoginAttempts:
+        typeof settings.maxLoginAttempts === "number"
+          ? settings.maxLoginAttempts
+          : DEFAULT_MAX_LOGIN_ATTEMPTS,
+      minPasswordLength:
+        typeof settings.minPasswordLength === "number"
+          ? settings.minPasswordLength
+          : DEFAULT_MIN_PASSWORD_LENGTH,
+      passwordExpiryDays:
+        typeof settings.passwordExpiryDays === "number"
+          ? settings.passwordExpiryDays
+          : DEFAULT_PASSWORD_EXPIRY_DAYS,
+      autoDisableInactiveDays:
+        typeof settings.autoDisableInactiveDays === "number"
+          ? settings.autoDisableInactiveDays
+          : DEFAULT_AUTO_DISABLE_INACTIVE_DAYS,
+    };
+  } catch (err) {
+    logger.logError("Failed to load GeneralSettings for auth policy", {
+      error: err.message,
+      collegeId,
+    });
+    return DEFAULT_POLICY;
+  }
+};
+
+const isPasswordExpired = (user, passwordExpiryDays) => {
+  if (!user || user.role === "SUPER_ADMIN") return false;
+  if (!passwordExpiryDays || typeof passwordExpiryDays !== "number") return false;
+
+  const lastChanged = user.passwordChangedAt
+    ? new Date(user.passwordChangedAt)
+    : (user.createdAt ? new Date(user.createdAt) : new Date(0));
+
+  const expiryDurationMs = passwordExpiryDays * 24 * 60 * 60 * 1000;
+  return Date.now() - lastChanged.getTime() > expiryDurationMs;
+};
+
+const sendPasswordExpiredResponse = (res, user, passwordExpiryDays) => {
+  return res.status(403).json({
+    success: false,
+    code: "PASSWORD_EXPIRED",
+    message: `Your password has expired (policy: ${passwordExpiryDays} days). Please reset or change your password to continue.`,
+    passwordExpired: true,
+    mustChangePassword: true,
+    user: {
+      id: user._id,
+      email: user.email,
+      role: user.role,
+    },
+  });
+};
 
 const isAccountLocked = (record) => {
   if (!record) return false;
@@ -32,11 +106,49 @@ const isAccountLocked = (record) => {
   return new Date() < new Date(record.lockedUntil);
 };
 
-const incrementLoginAttempts = async (Model, id) => {
+const throwAccountLockedError = (record) => {
+  const remainingSeconds = Math.max(
+    0,
+    Math.ceil((new Date(record.lockedUntil) - new Date()) / 1000)
+  );
+  const remainingMinutes = Math.max(1, Math.ceil(remainingSeconds / 60));
+  const remainingLabel = remainingMinutes === 1 ? "minute" : "minutes";
+  throw new AppError(
+    `Account locked due to multiple failed login attempts. Try again in ${remainingMinutes} ${remainingLabel}.`,
+    423,
+    "ACCOUNT_LOCKED",
+    {
+      lockedUntil: record.lockedUntil.toISOString(),
+      retryAfter: remainingSeconds,
+      attemptsRemaining: 0,
+    }
+  );
+};
+
+const throwInvalidCredentialsError = (nextAttempts, maxAttempts = DEFAULT_MAX_LOGIN_ATTEMPTS) => {
+  const effectiveMax =
+    typeof maxAttempts === "number" ? maxAttempts : DEFAULT_MAX_LOGIN_ATTEMPTS;
+  const remaining = Math.max(0, effectiveMax - nextAttempts);
+  if (remaining <= 2 && remaining > 0) {
+    throw new AppError(
+      `Invalid credentials. Caution: Only ${remaining} login attempt${remaining > 1 ? "s" : ""} remaining before your account is temporarily locked!`,
+      401,
+      "INVALID_CREDENTIALS",
+      { attemptsRemaining: remaining }
+    );
+  }
+  throw new AppError("Invalid credentials", 401, "INVALID_CREDENTIALS", {
+    attemptsRemaining: remaining,
+  });
+};
+
+const incrementLoginAttempts = async (Model, id, maxAttempts = DEFAULT_MAX_LOGIN_ATTEMPTS) => {
+  const effectiveMax =
+    typeof maxAttempts === "number" ? maxAttempts : DEFAULT_MAX_LOGIN_ATTEMPTS;
   const attempts = (await Model.findById(id).select("loginAttempts")) || {};
   const next = (attempts.loginAttempts || 0) + 1;
   const update =
-    next >= MAX_LOGIN_ATTEMPTS
+    next >= effectiveMax
       ? { loginAttempts: next, lockedUntil: new Date(Date.now() + LOCKOUT_DURATION_MS) }
       : { loginAttempts: next };
   await Model.findByIdAndUpdate(id, update);
@@ -47,6 +159,138 @@ const resetLoginAttempts = async (Model, id) => {
   await Model.findByIdAndUpdate(id, { $unset: { loginAttempts: 1, lockedUntil: 1 } });
 };
 
+const ALLOWED_STUDENT_LOGIN_STATUSES = new Set([
+  "APPROVED",
+  "OFFER_MADE",
+  "SEAT_CONFIRMED",
+  "ENROLLED",
+  "ALUMNI",
+]);
+
+const findLinkedStudentForUser = async (user) => {
+  if (!user?._id) return null;
+
+  const byUserId = await Student.findOne({ user_id: user._id });
+  if (byUserId) return byUserId;
+
+  if (!user.email) return null;
+  const emailQuery = { email: user.email };
+  if (user.college_id) {
+    emailQuery.college_id = user.college_id;
+  }
+  return Student.findOne(emailQuery);
+};
+
+const assertStudentLoginAllowed = (student, email, req) => {
+  if (!student) return;
+
+  const logBlockedAttempt = (reason) => {
+    if (email && req) {
+      securityAuditService
+        .logLoginFailed(email, req, reason)
+        .catch((err) => console.error("Audit log failed:", err));
+    }
+  };
+
+  if (student.status === "PENDING" || student.status === "PENDING_PAYMENT") {
+    logBlockedAttempt("ACCOUNT_PENDING_APPROVAL");
+    throw new AppError(
+      "Your account is awaiting admin approval. Please check your email for approval confirmation.",
+      403,
+      "ACCOUNT_PENDING_APPROVAL",
+    );
+  }
+
+  if (student.status === "REJECTED") {
+    logBlockedAttempt("ACCOUNT_REJECTED");
+    throw new AppError(
+      `Your account has been rejected. Reason: ${student.rejectionReason || "Contact admin for details"}`,
+      403,
+      "ACCOUNT_REJECTED",
+    );
+  }
+
+  if (["DEACTIVATED", "DELETED", "INACTIVE"].includes(student.status)) {
+    logBlockedAttempt("ACCOUNT_DEACTIVATED");
+    throw new AppError(
+      "Your account has been deactivated. Please contact the administrator to reactivate your account.",
+      403,
+      "ACCOUNT_DEACTIVATED",
+    );
+  }
+
+  if (!ALLOWED_STUDENT_LOGIN_STATUSES.has(student.status)) {
+    logBlockedAttempt("ACCOUNT_NOT_APPROVED");
+    throw new AppError(
+      "Your account is not approved for login yet.",
+      403,
+      "ACCOUNT_NOT_APPROVED",
+    );
+  }
+};
+
+const authenticateUserRecord = async ({ user, password, email, req, res, linkedStudentOverride = null }) => {
+  if (isAccountLocked(user)) {
+    throwAccountLockedError(user);
+  }
+
+  const authPolicy = await getCollegeAuthSettings(user.college_id);
+
+  const isMatch = await bcrypt.compare(password, user.password);
+  if (!isMatch) {
+    const nextAttempts = await incrementLoginAttempts(
+      User,
+      user._id,
+      authPolicy.maxLoginAttempts
+    );
+    securityAuditService
+      .logLoginFailed(email, req, "INVALID_CREDENTIALS")
+      .catch((err) => console.error("Audit log failed:", err));
+    throwInvalidCredentialsError(nextAttempts, authPolicy.maxLoginAttempts);
+  }
+
+  await resetLoginAttempts(User, user._id);
+
+  // 🔒 Check if account is deactivated
+  if (user.isActive === false) {
+    throw new AppError(
+      "Your account has been deactivated. Please contact the administrator to reactivate your account.",
+      403,
+      "ACCOUNT_DEACTIVATED",
+    );
+  }
+
+  // 🔒 Enforce Student admission lifecycle status even when a User record exists
+  if (user.role === "STUDENT") {
+    const linkedStudent = linkedStudentOverride || await findLinkedStudentForUser(user);
+    if (linkedStudent) {
+      assertStudentLoginAllowed(linkedStudent, email, req);
+    }
+  }
+
+  // 🔒 Check if password has expired (skip for SUPER_ADMIN)
+  if (isPasswordExpired(user, authPolicy.passwordExpiryDays)) {
+    return sendPasswordExpiredResponse(res, user, authPolicy.passwordExpiryDays);
+  }
+
+  // 🔒 Force password change on first login (skip for students)
+  if (user.role !== "STUDENT" && user.mustChangePassword === true) {
+    // Don't issue tokens — require password change first
+    return res.status(403).json({
+      success: false,
+      code: "MUST_CHANGE_PASSWORD",
+      message: "You must change your temporary password on first login",
+      user: { id: user._id },
+    });
+  }
+
+  // 🔒 SECURITY AUDIT: Log successful login
+  securityAuditService
+    .logLoginSuccess(user, req)
+    .catch((err) => console.error("Audit log failed:", err));
+  return sendTokens(res, user._id, user.role, user.college_id, user.tokenVersion || 0, req);
+};
+
 /**
  * COMMON LOGIN
  * Now generates both access token (short-lived) and refresh token (long-lived)
@@ -55,91 +299,49 @@ exports.login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
 
-    // 1️⃣ SUPER / COLLEGE ADMIN — check isActive
-    let user = await User.findOne({ email });
+    // 1️⃣ SUPER / COLLEGE ADMIN / STAFF / LINKED STUDENT USER
+    const user = await User.findOne({ email });
     if (user) {
-      if (isAccountLocked(user)) {
-        const remaining = Math.ceil((new Date(user.lockedUntil) - new Date()) / 60000);
-        const remainingLabel = remaining === 1 ? "minute" : "minutes";
-        throw new AppError(
-          `Account locked due to multiple failed login attempts. Try again in ${remaining} ${remainingLabel}.`,
-          423,
-          "ACCOUNT_LOCKED",
-          { lockedUntil: user.lockedUntil.toISOString() },
-        );
-      }
-
-      const isMatch = await bcrypt.compare(password, user.password);
-      if (!isMatch) {
-        await incrementLoginAttempts(User, user._id);
-        securityAuditService
-          .logLoginFailed(email, req, "INVALID_CREDENTIALS")
-          .catch((err) => console.error("Audit log failed:", err));
-        throw new AppError("Invalid credentials", 401, "INVALID_CREDENTIALS");
-      }
-
-      await resetLoginAttempts(User, user._id);
-
-      // 🔒 Check if account is deactivated
-      if (user.isActive === false) {
-        throw new AppError(
-          "Your account has been deactivated. Please contact the administrator to reactivate your account.",
-          403,
-          "ACCOUNT_DEACTIVATED",
-        );
-      }
-
-      // 🔒 Force password change on first login (skip for students)
-      if (user.role !== "STUDENT" && user.mustChangePassword === true) {
-        // Don't issue tokens — require password change first
-        return res.status(403).json({
-          success: false,
-          code: "MUST_CHANGE_PASSWORD",
-          message: "You must change your temporary password on first login",
-          user: { id: user._id },
-        });
-      }
-
-      // 🔒 SECURITY AUDIT: Log successful login
-      securityAuditService
-        .logLoginSuccess(user, req)
-        .catch((err) => console.error("Audit log failed:", err));
-      return sendTokens(res, user._id, user.role, user.college_id, user.tokenVersion || 0, req);
+      return await authenticateUserRecord({ user, password, email, req, res });
     }
 
     // 2️⃣ TEACHER
-    let teacher = await Teacher.findOne({ email, status: "ACTIVE" });
+    const teacher = await Teacher.findOne({ email, status: "ACTIVE" });
     if (teacher) {
       if (isAccountLocked(teacher)) {
-        const remaining = Math.ceil((new Date(teacher.lockedUntil) - new Date()) / 60000);
-        const remainingLabel = remaining === 1 ? "minute" : "minutes";
-        throw new AppError(
-          `Account locked due to multiple failed login attempts. Try again in ${remaining} ${remainingLabel}.`,
-          423,
-          "ACCOUNT_LOCKED",
-          { lockedUntil: teacher.lockedUntil.toISOString() },
-        );
+        throwAccountLockedError(teacher);
       }
+
+      const authPolicy = await getCollegeAuthSettings(teacher.college_id);
 
       const isMatch = await bcrypt.compare(password, teacher.password);
       if (!isMatch) {
-        await incrementLoginAttempts(Teacher, teacher._id);
+        const nextAttempts = await incrementLoginAttempts(
+          Teacher,
+          teacher._id,
+          authPolicy.maxLoginAttempts
+        );
         securityAuditService
           .logLoginFailed(email, req, "INVALID_CREDENTIALS")
           .catch((err) => console.error("Audit log failed:", err));
-        throw new AppError("Invalid credentials", 401, "INVALID_CREDENTIALS");
+        throwInvalidCredentialsError(nextAttempts, authPolicy.maxLoginAttempts);
       }
 
       await resetLoginAttempts(Teacher, teacher._id);
 
       const linkedUser = await User.findOne({ email, role: "TEACHER" });
-      if (linkedUser && linkedUser.mustChangePassword === true) {
-        return res.status(403).json({
-          success: false,
-          code: "MUST_CHANGE_PASSWORD",
-          message: "You must change your temporary password on first login",
-          user: { id: linkedUser._id },
-        });
+      if (linkedUser) {
+        if (isPasswordExpired(linkedUser, authPolicy.passwordExpiryDays)) {
+          return sendPasswordExpiredResponse(res, linkedUser, authPolicy.passwordExpiryDays);
+        }
+        if (linkedUser.mustChangePassword === true) {
+          return res.status(403).json({
+            success: false,
+            code: "MUST_CHANGE_PASSWORD",
+            message: "You must change your temporary password on first login",
+            user: { id: linkedUser._id },
+          });
+        }
       }
 
       securityAuditService
@@ -148,116 +350,24 @@ exports.login = async (req, res, next) => {
       return sendTokens(res, teacher._id, "TEACHER", teacher.college_id, 0, req);
     }
 
-    // 3️⃣ STUDENT - Check status first
-    let student = await Student.findOne({ email });
-
-    // 🔒 NEW: Check if account is pending or rejected
-    if (student && student.status === "PENDING") {
-      throw new AppError(
-        "Your account is awaiting admin approval. Please check your email for approval confirmation.",
-        403,
-        "ACCOUNT_PENDING_APPROVAL",
-      );
-    }
-
-    if (student && student.status === "REJECTED") {
-      throw new AppError(
-        `Your account has been rejected. Reason: ${student.rejectionReason || "Contact admin for details"}`,
-        403,
-        "ACCOUNT_REJECTED",
-      );
-    }
-
-    // 🔒 NEW: Check if account is deactivated
-    if (student && student.status === "DEACTIVATED") {
-      throw new AppError(
-        "Your account has been deactivated. Please contact the administrator to reactivate your account.",
-        403,
-        "ACCOUNT_DEACTIVATED",
-      );
-    }
-
-    if (student && (student.status === "OFFER_MADE" || student.status === "ENROLLED")) {
-      const user = await User.findOne({ email, role: "STUDENT" });
-
-      if (user) {
-        if (isAccountLocked(user)) {
-          const remaining = Math.ceil((new Date(user.lockedUntil) - new Date()) / 60000);
-          throw new AppError(
-            `Account locked due to multiple failed login attempts. Try again in ${remaining} minutes.`,
-            423,
-            "ACCOUNT_LOCKED",
-            { lockedUntil: user.lockedUntil.toISOString() },
-          );
-        }
-
-        const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) {
-          await incrementLoginAttempts(User, user._id);
-          securityAuditService
-            .logLoginFailed(email, req, "INVALID_CREDENTIALS")
-            .catch((err) => console.error("Audit log failed:", err));
-          throw new AppError("Invalid credentials", 401, "INVALID_CREDENTIALS");
-        }
-
-        await resetLoginAttempts(User, user._id);
-        securityAuditService
-          .logLoginSuccess(student, req)
-          .catch((err) => console.error("Audit log failed:", err));
-        return sendTokens(
-          res,
-          student.user_id,
-          "STUDENT",
-          student.college_id,
-          user.tokenVersion || 0,
-          req,
-        );
-      }
-    }
-
-    // APPROVED students can login
-    student = await Student.findOne({ email, status: "APPROVED" });
+    // 3️⃣ STUDENT fallback (when Student record exists without matching User email)
+    const student = await Student.findOne({ email });
     if (student) {
-      const user = await User.findOne({ email, role: "STUDENT" });
-
-      if (user) {
-        if (isAccountLocked(user)) {
-          const remaining = Math.ceil((new Date(user.lockedUntil) - new Date()) / 60000);
-          throw new AppError(
-            `Account locked due to multiple failed login attempts. Try again in ${remaining} minutes.`,
-            423,
-            "ACCOUNT_LOCKED",
-            { lockedUntil: user.lockedUntil.toISOString() },
-          );
+      if (student.user_id) {
+        const linkedUser = await User.findById(student.user_id);
+        if (linkedUser) {
+          return await authenticateUserRecord({
+            user: linkedUser,
+            password,
+            email,
+            req,
+            res,
+            linkedStudentOverride: student,
+          });
         }
-
-        const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) {
-          await incrementLoginAttempts(User, user._id);
-          securityAuditService
-            .logLoginFailed(email, req, "INVALID_CREDENTIALS")
-            .catch((err) => console.error("Audit log failed:", err));
-          throw new AppError("Invalid credentials", 401, "INVALID_CREDENTIALS");
-        }
-
-        await resetLoginAttempts(User, user._id);
-        securityAuditService
-          .logLoginSuccess(student, req)
-          .catch((err) => console.error("Audit log failed:", err));
-        return sendTokens(
-          res,
-          student.user_id,
-          "STUDENT",
-          student.college_id,
-          user.tokenVersion || 0,
-          req,
-        );
-      } else {
-        securityAuditService
-          .logLoginFailed(email, req, "INVALID_CREDENTIALS")
-          .catch((err) => console.error("Audit log failed:", err));
-        throw new AppError("Invalid credentials", 401, "INVALID_CREDENTIALS");
       }
+
+      assertStudentLoginAllowed(student, email, req);
     }
 
     throw new AppError("User not found or not approved", 404, "USER_NOT_FOUND");
@@ -431,6 +541,25 @@ exports.refreshToken = async (req, res, next) => {
       });
     }
 
+    const tokenUser = await User.findById(tokenRecord.user_id)
+      .select("role college_id isActive tokenVersion email")
+      .lean();
+
+    if (tokenUser && tokenUser.isActive === false) {
+      throw new AppError(
+        "Your account has been deactivated. Please contact the administrator to reactivate your account.",
+        401,
+        "ACCOUNT_DEACTIVATED",
+      );
+    }
+
+    if (tokenUser && tokenUser.role === "STUDENT") {
+      const linkedStudent = await findLinkedStudentForUser(tokenUser);
+      if (linkedStudent) {
+        assertStudentLoginAllowed(linkedStudent);
+      }
+    }
+
     logger.logInfo("Token refreshed", {
       sessionId,
       userId: tokenRecord.user_id,
@@ -439,8 +568,9 @@ exports.refreshToken = async (req, res, next) => {
     const newAccessToken = jwt.sign(
       {
         id: tokenRecord.user_id,
-        role: req.user?.role || (await User.findById(tokenRecord.user_id).select("role").lean())?.role,
-        college_id: req.user?.college_id || (await User.findById(tokenRecord.user_id).select("college_id").lean())?.college_id,
+        role: req.user?.role || tokenUser?.role,
+        college_id: req.user?.college_id || tokenUser?.college_id,
+        tokenVersion: tokenUser?.tokenVersion || 0,
         sessionId,
       },
       process.env.JWT_SECRET,
@@ -496,7 +626,10 @@ exports.requestPasswordReset = async (req, res, next) => {
     // ✅ CHECK RATE LIMIT (Prevent duplicate requests)
     const rateLimit = await checkRateLimit(email);
     if (!rateLimit.allowed) {
-      throw new AppError(rateLimit.message, 429, "RATE_LIMIT_EXCEEDED");
+      throw new AppError(rateLimit.message, 429, "RATE_LIMIT_EXCEEDED", {
+        attemptsRemaining: 0,
+        retryAfter: rateLimit.retryAfter,
+      });
     }
 
     // ✅ Check if there's already an active OTP for this email
@@ -514,6 +647,7 @@ exports.requestPasswordReset = async (req, res, next) => {
         success: true,
         message: `OTP already sent! Please check your email. Valid for ${minutesLeft} more minutes.`,
         otpAlreadySent: true,
+        attemptsRemaining: rateLimit.attemptsRemaining,
       });
     }
 
@@ -523,6 +657,7 @@ exports.requestPasswordReset = async (req, res, next) => {
     res.json({
       success: true,
       message: "OTP sent successfully to your email.",
+      attemptsRemaining: Math.max(0, (rateLimit.attemptsRemaining || 1) - 1),
     });
   } catch (error) {
     console.error("❌ Password Reset Error:", error.message);
@@ -554,7 +689,9 @@ exports.verifyOTPAndResetPassword = async (req, res, next) => {
 
     if (!result.valid) {
       const errorCode = result.code === "OTP_MAX_ATTEMPTS" ? "OTP_MAX_ATTEMPTS" : "INVALID_OTP";
-      throw new AppError(result.message, 400, errorCode);
+      throw new AppError(result.message, 400, errorCode, {
+        attemptsRemaining: result.attemptsRemaining,
+      });
     }
 
     // Find user and update password
@@ -572,8 +709,18 @@ exports.verifyOTPAndResetPassword = async (req, res, next) => {
       throw new AppError("User not found", 404, "USER_NOT_FOUND");
     }
 
+    const authPolicy = await getCollegeAuthSettings(user.college_id);
+    if (!validatePassword(newPassword, authPolicy.minPasswordLength)) {
+      throw new AppError(
+        getPasswordValidationMessage(authPolicy.minPasswordLength),
+        400,
+        "WEAK_PASSWORD"
+      );
+    }
+
     // Update password
     user.password = newPassword; // Will be hashed by pre-save hook
+    user.passwordChangedAt = new Date();
     await user.save();
 
     // Invalidate all existing tokens by bumping version
@@ -634,13 +781,6 @@ exports.changePassword = async (req, res, next) => {
       return next(new AppError("Invalid user ID format", 400, "INVALID_ID"));
     }
 
-    // Validate new password strength using centralized policy
-    if (!validatePassword(newPassword)) {
-      return next(
-        new AppError(passwordValidationMessage, 400, "WEAK_PASSWORD")
-      );
-    }
-
     // Find user in User collection first (for staff/college admin/super admin)
     let user = await User.findById(effectiveUserId);
 
@@ -648,54 +788,30 @@ exports.changePassword = async (req, res, next) => {
       // Check Teacher collection (unlikely for first-login but allow)
       const Teacher = require("../models/teacher.model");
       user = await Teacher.findOne({ user_id: effectiveUserId });
+    }
 
-      if (user) {
-        // Verify current password
-        const isMatch = await bcrypt.compare(currentPassword, user.password);
-        if (!isMatch) {
-          // 🔒 SECURITY AUDIT: Log failed password change attempt
-          await securityAuditService.logPasswordChangeFailed(user, req, "INVALID_CURRENT_PASSWORD");
-          throw new AppError("Current password is incorrect", 401, "INVALID_CURRENT_PASSWORD");
-        }
-
-        // Update password
-        user.password = newPassword;
-        await user.save();
-
-        // 🔒 SECURITY AUDIT: Log successful password change
-        await securityAuditService.logPasswordChangeSuccess(user, req);
-
-        return res.json({
-          success: true,
-          message: "Password changed successfully. Please login with your new password.",
-        });
-      }
-
+    if (!user) {
       // Check Student collection
       const Student = require("../models/student.model");
       user = await Student.findOne({ user_id: effectiveUserId });
+    }
 
-      if (user) {
-        const isMatch = await bcrypt.compare(currentPassword, user.password);
-        if (!isMatch) {
-          await securityAuditService.logPasswordChangeFailed(user, req, "INVALID_CURRENT_PASSWORD");
-          throw new AppError("Current password is incorrect", 401, "INVALID_CURRENT_PASSWORD");
-        }
-
-        user.password = newPassword;
-        await user.save();
-        await securityAuditService.logPasswordChangeSuccess(user, req);
-
-        return res.json({
-          success: true,
-          message: "Password changed successfully. Please login with your new password.",
-        });
-      }
-
+    if (!user) {
       throw new AppError("User not found", 404, "USER_NOT_FOUND");
     }
 
-    // User is from User collection
+    // Validate new password strength using college policy
+    const authPolicy = await getCollegeAuthSettings(user.college_id || req.college_id);
+    if (!validatePassword(newPassword, authPolicy.minPasswordLength)) {
+      return next(
+        new AppError(
+          getPasswordValidationMessage(authPolicy.minPasswordLength),
+          400,
+          "WEAK_PASSWORD"
+        )
+      );
+    }
+
     // Verify current password
     const isMatch = await bcrypt.compare(currentPassword, user.password);
     if (!isMatch) {
@@ -705,7 +821,10 @@ exports.changePassword = async (req, res, next) => {
 
     // Update password
     user.password = newPassword;
-    user.mustChangePassword = false; // ✅ Clear flag on successful change
+    user.passwordChangedAt = new Date();
+    if (user.mustChangePassword !== undefined) {
+      user.mustChangePassword = false; // ✅ Clear flag on successful change
+    }
     await user.save();
 
     // 🔒 SECURITY AUDIT: Log successful password change
@@ -845,6 +964,23 @@ const sendTokens = async (res, id, role, college_id, tokenVersion, req) => {
     sameSite: "strict",
   });
 
+  // 🕒 Update lastLogin timestamp for user and linked records
+  const now = new Date();
+  await User.findByIdAndUpdate(id, { $set: { lastLogin: now } }).catch((err) =>
+    logger.logError("Failed to update user lastLogin", { error: err.message, id })
+  );
+  if (role === "TEACHER") {
+    await Teacher.findOneAndUpdate(
+      { $or: [{ user_id: id }, { _id: id }] },
+      { $set: { lastLogin: now } }
+    ).catch(() => {});
+  } else if (role === "STUDENT") {
+    await Student.findOneAndUpdate(
+      { $or: [{ user_id: id }, { _id: id }] },
+      { $set: { lastLogin: now } }
+    ).catch(() => {});
+  }
+
   res.json({
     success: true,
     message: "Login successful",
@@ -856,22 +992,27 @@ const sendTokens = async (res, id, role, college_id, tokenVersion, req) => {
 
 /**
  * Parse JWT expiry string to milliseconds
- * @param {string} expiry - Expiry string (e.g., "1d", "2h", "30m")
+ * Supports units: s, m, min, h, hr, hrs, d
+ * @param {string} expiry - Expiry string (e.g., "1d", "2h", "2hr", "2hrs", "30m", "30min")
  * @returns {number} Milliseconds
  */
 const parseExpiryToMilliseconds = (expiry) => {
-  const match = /^(\d+)([smhd])$/.exec(expiry);
+  if (typeof expiry !== "string") return 24 * 60 * 60 * 1000;
+  const match = /^(\d+)\s*(s|m|min|h|hr|hrs|d)$/i.exec(expiry.trim());
   if (!match) return 24 * 60 * 60 * 1000; // Default 1 day
 
-  const value = parseInt(match[1]);
-  const unit = match[2];
+  const value = parseInt(match[1], 10);
+  const unit = match[2].toLowerCase();
 
   switch (unit) {
     case "s":
       return value * 1000;
     case "m":
+    case "min":
       return value * 60 * 1000;
     case "h":
+    case "hr":
+    case "hrs":
       return value * 60 * 60 * 1000;
     case "d":
       return value * 24 * 60 * 60 * 1000;
@@ -916,3 +1057,9 @@ const getAccessTokenExpiry = () => process.env.JWT_ACCESS_EXPIRY || "15m";
  */
 const getAccessTokenExpiryMs = () =>
   parseExpiryToMilliseconds(getAccessTokenExpiry());
+
+exports.parseExpiryToMilliseconds = parseExpiryToMilliseconds;
+exports.getCollegeAuthSettings = getCollegeAuthSettings;
+exports.isPasswordExpired = isPasswordExpired;
+exports.DEFAULT_PASSWORD_EXPIRY_DAYS = DEFAULT_PASSWORD_EXPIRY_DAYS;
+exports.DEFAULT_AUTO_DISABLE_INACTIVE_DAYS = DEFAULT_AUTO_DISABLE_INACTIVE_DAYS;

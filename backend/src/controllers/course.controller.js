@@ -1,7 +1,18 @@
 const Course = require("../models/course.model");
 const Department = require("../models/department.model");
+const Student = require("../models/student.model");
+const Subject = require("../models/subject.model");
+const Timetable = require("../models/timetable.model");
+const Exam = require("../models/exam.model");
 const AppError = require("../utils/AppError");
 const ApiResponse = require("../utils/ApiResponse");
+const AuditService = require("../services/auditLog.service");
+const { STUDENT_STATUS } = require("../utils/constants");
+const {
+  assertDepartmentIntakeCapacity,
+  getDepartmentAllocatedCapacity,
+  getCourseOccupiedSeatsCount,
+} = require("../services/departmentIntake.service");
 
 /**
  * CREATE Course
@@ -16,6 +27,7 @@ exports.createCourse = async (req, res, next) => {
     name,
     code,
     type,
+    status,
     programLevel,
     durationSemesters,
     durationYears,
@@ -32,6 +44,10 @@ exports.createCourse = async (req, res, next) => {
 
   if (!department) {
     throw new AppError("Invalid department", 404, "DEPARTMENT_NOT_FOUND");
+  }
+
+  if (department.status === "INACTIVE" || department.isActive === false) {
+    throw new AppError("Cannot create a course under an inactive department", 400, "DEPARTMENT_INACTIVE");
   }
 
   // ✅ Validate duration
@@ -69,6 +85,20 @@ exports.createCourse = async (req, res, next) => {
     throw new AppError("duplicate course code", 409, "DUPLICATE_COURSE_CODE");
   }
 
+  const normalizedStatus =
+    status && String(status).toUpperCase() === "INACTIVE"
+      ? "INACTIVE"
+      : "ACTIVE";
+  const isActiveCourse = normalizedStatus === "ACTIVE";
+
+  if (isActiveCourse) {
+    await assertDepartmentIntakeCapacity({
+      collegeId: req.college_id,
+      department,
+      requestedCourseMax: Number(maxStudents),
+    });
+  }
+
   // Create course with new duration fields
   // Note: durationYears will be auto-calculated by the model's pre-save hook
   const courseData = {
@@ -77,10 +107,12 @@ exports.createCourse = async (req, res, next) => {
     name,
     code,
     type,
+    status: normalizedStatus,
+    isActive: isActiveCourse,
     programLevel,
     durationSemesters,
     credits,
-    maxStudents,
+    maxStudents: Number(maxStudents),
     createdBy: req.user.id
   };
 
@@ -108,19 +140,27 @@ exports.createCourse = async (req, res, next) => {
  */
 exports.getCoursesByDepartment = async (req, res, next) => {
   try {
-    console.log('[getCoursesByDepartment] Department ID:', req.params.departmentId);
-    console.log('[getCoursesByDepartment] College ID:', req.college_id);
-    
-    const courses = await Course.find({
+    const { includeInactive, status } = req.query;
+    const filter = {
       department_id: req.params.departmentId,
-      college_id: req.college_id
-    });
-    
-    console.log('[getCoursesByDepartment] Found courses:', courses.length);
+      college_id: req.college_id,
+    };
 
+    if (status) {
+      filter.status = status.toUpperCase();
+      if (filter.status === "ACTIVE") {
+        filter.isActive = { $ne: false };
+      } else if (filter.status === "INACTIVE") {
+        filter.isActive = { $ne: true };
+      }
+    } else if (includeInactive !== "true") {
+      filter.status = "ACTIVE";
+      filter.isActive = { $ne: false };
+    }
+
+    const courses = await Course.find(filter);
     ApiResponse.success(res, { courses }, "Department courses fetched successfully");
   } catch (error) {
-    console.error('[getCoursesByDepartment] Error:', error);
     next(error);
   }
 };
@@ -130,11 +170,10 @@ exports.getCoursesByDepartment = async (req, res, next) => {
  */
 exports.getAllCourses = async (req, res, next) => {
   try {
-    const { status, type, programLevel, departmentId, search } = req.query;
+    const { status, type, programLevel, departmentId, search, includeInactive } = req.query;
 
     const filter = {
       college_id: req.college_id,
-      ...(status && { status: status.toUpperCase() }),
       ...(type && { type: type.toUpperCase() }),
       ...(programLevel && { programLevel: programLevel.toUpperCase() }),
       ...(departmentId && { department_id: departmentId }),
@@ -145,6 +184,18 @@ exports.getAllCourses = async (req, res, next) => {
         ]
       })
     };
+
+    if (status) {
+      filter.status = status.toUpperCase();
+      if (filter.status === "ACTIVE") {
+        filter.isActive = { $ne: false };
+      } else if (filter.status === "INACTIVE") {
+        filter.isActive = { $ne: true };
+      }
+    } else if (includeInactive !== "true") {
+      filter.status = "ACTIVE";
+      filter.isActive = { $ne: false };
+    }
 
     const courses = await Course.find(filter)
       .populate("department_id", "name code")
@@ -168,7 +219,7 @@ exports.getCourseById = async (req, res, next) => {
     const course = await Course.findOne({
       _id: req.params.id,
       college_id: req.college_id
-    }).populate("department_id", "name code type");
+    }).populate("department_id", "name code type sanctionedStudentIntake status isActive");
     
     console.log('[getCourseById] Found course:', course ? course.name : 'NULL');
 
@@ -176,7 +227,37 @@ exports.getCourseById = async (req, res, next) => {
       throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
     }
 
-    ApiResponse.success(res, { course }, "Course fetched successfully");
+    let departmentQuota = null;
+    if (course.department_id) {
+      const deptId = course.department_id._id || course.department_id;
+      const [{ allocatedCapacity: otherCoursesAllocatedCapacity }, { allocatedCapacity: totalAllocatedCapacity }, occupiedSeats] =
+        await Promise.all([
+          getDepartmentAllocatedCapacity({
+            collegeId: req.college_id,
+            departmentId: deptId,
+            excludeCourseId: course._id,
+          }),
+          getDepartmentAllocatedCapacity({
+            collegeId: req.college_id,
+            departmentId: deptId,
+          }),
+          getCourseOccupiedSeatsCount({
+            collegeId: req.college_id,
+            courseId: course._id,
+          }),
+        ]);
+      const sanctionedStudentIntake = Number(course.department_id.sanctionedStudentIntake) || 0;
+      departmentQuota = {
+        sanctionedStudentIntake,
+        allocatedCourseCapacity: totalAllocatedCapacity,
+        otherCoursesAllocatedCapacity,
+        remainingIntake: Math.max(0, sanctionedStudentIntake - totalAllocatedCapacity),
+        maxAllowedForCourse: Math.max(0, sanctionedStudentIntake - otherCoursesAllocatedCapacity),
+        occupiedSeats,
+      };
+    }
+
+    ApiResponse.success(res, { course, departmentQuota }, "Course fetched successfully");
   } catch (error) {
     console.error('[getCourseById] Error:', error);
     next(error);
@@ -190,6 +271,15 @@ exports.getCourseById = async (req, res, next) => {
 exports.updateCourse = async (req, res, next) => {
   try {
     const { code, department_id, maxStudents, durationSemesters } = req.body;
+
+    const existingCourse = await Course.findOne({
+      _id: req.params.id,
+      college_id: req.college_id,
+    });
+
+    if (!existingCourse) {
+      throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
+    }
 
     // ✅ Validate durationSemesters if being updated
     if (durationSemesters !== undefined && durationSemesters !== null) {
@@ -211,14 +301,17 @@ exports.updateCourse = async (req, res, next) => {
       }
     }
 
+    const targetDepartmentId = department_id
+      ? String(department_id)
+      : String(existingCourse.department_id);
+    const departmentChanged = targetDepartmentId !== String(existingCourse.department_id);
+
     if (code || department_id) {
-      const targetCollegeId = req.college_id;
-      const targetDepartmentId = department_id || (await Course.findById(req.params.id).select("department_id"))?.department_id;
-      const targetCode = code ? code.toUpperCase() : (await Course.findById(req.params.id).select("code"))?.code;
+      const targetCode = code ? code.toUpperCase() : existingCourse.code;
 
       const duplicate = await Course.findOne({
         _id: { $ne: req.params.id },
-        college_id: targetCollegeId,
+        college_id: req.college_id,
         department_id: targetDepartmentId,
         code: targetCode
       });
@@ -228,8 +321,75 @@ exports.updateCourse = async (req, res, next) => {
       }
     }
 
+    const normalizedIncomingStatus =
+      req.body.status !== undefined
+        ? String(req.body.status).toUpperCase()
+        : existingCourse.status;
+    const incomingIsActive =
+      req.body.isActive !== undefined
+        ? Boolean(req.body.isActive)
+        : req.body.status !== undefined
+          ? normalizedIncomingStatus === "ACTIVE"
+          : existingCourse.isActive;
+
+    const wasActive = existingCourse.status === "ACTIVE" && existingCourse.isActive !== false;
+    const willBeActive = normalizedIncomingStatus === "ACTIVE" && incomingIsActive !== false;
+    const nextMaxStudents =
+      maxStudents !== undefined && maxStudents !== null
+        ? Number(maxStudents)
+        : existingCourse.maxStudents;
+
+    const targetDepartment = await Department.findOne({
+      _id: targetDepartmentId,
+      college_id: req.college_id,
+    });
+
+    if (!targetDepartment) {
+      throw new AppError("Invalid department", 404, "DEPARTMENT_NOT_FOUND");
+    }
+
+    if (willBeActive && (departmentChanged || !wasActive) && (targetDepartment.status === "INACTIVE" || targetDepartment.isActive === false)) {
+      throw new AppError("Cannot assign or activate a course under an inactive department", 400, "DEPARTMENT_INACTIVE");
+    }
+
+    if (nextMaxStudents < existingCourse.maxStudents) {
+      const occupiedSeats = await getCourseOccupiedSeatsCount({
+        collegeId: req.college_id,
+        courseId: existingCourse._id,
+      });
+      if (nextMaxStudents < occupiedSeats) {
+        throw new AppError(
+          `Cannot reduce Maximum Students (${nextMaxStudents}) below currently admitted/enrolled students (${occupiedSeats}).`,
+          400,
+          "COURSE_CAPACITY_BELOW_ENROLLED",
+          {
+            courseId: String(existingCourse._id),
+            occupiedSeats,
+            requestedMaxStudents: nextMaxStudents,
+          },
+        );
+      }
+    }
+
+    const activating = !wasActive && willBeActive;
+    const increasingMax = nextMaxStudents > existingCourse.maxStudents;
+    if (willBeActive && (departmentChanged || activating || increasingMax)) {
+      await assertDepartmentIntakeCapacity({
+        collegeId: req.college_id,
+        department: targetDepartment,
+        requestedCourseMax: nextMaxStudents,
+        excludeCourseId: existingCourse._id,
+      });
+    }
+
     // Strip durationYears — the pre('findOneAndUpdate') hook on the model owns this field
     const { durationYears: _stripped, ...updatePayload } = req.body;
+    if (req.body.status !== undefined) {
+      updatePayload.status = normalizedIncomingStatus;
+      if (req.body.isActive === undefined) {
+        updatePayload.isActive = normalizedIncomingStatus === "ACTIVE";
+      }
+    }
 
     const course = await Course.findOneAndUpdate(
       {
@@ -265,6 +425,177 @@ exports.deleteCourse = async (req, res, next) => {
     }
 
     ApiResponse.success(res, null, "Course deleted successfully");
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * DEACTIVATE Course
+ * PUT /api/courses/:id/deactivate
+ */
+exports.deactivateCourse = async (req, res, next) => {
+  try {
+    const course = await Course.findOne({
+      _id: req.params.id,
+      college_id: req.college_id,
+    });
+
+    if (!course) {
+      return ApiResponse.error(res, "Course not found", "COURSE_NOT_FOUND", 404);
+    }
+
+    if (course.isActive === false || course.status === "INACTIVE") {
+      return ApiResponse.error(
+        res,
+        "Course is already inactive",
+        "COURSE_ALREADY_INACTIVE",
+        400
+      );
+    }
+
+    // 1. Guard against active students enrolled
+    const activeStudentsCount = await Student.countDocuments({
+      college_id: req.college_id,
+      course_id: course._id,
+      status: {
+        $in: [
+          STUDENT_STATUS.APPROVED,
+          STUDENT_STATUS.ENROLLED,
+          STUDENT_STATUS.OFFER_MADE,
+          STUDENT_STATUS.SEAT_CONFIRMED,
+          STUDENT_STATUS.PENDING,
+        ],
+      },
+    });
+    if (activeStudentsCount > 0) {
+      return ApiResponse.error(
+        res,
+        `Cannot deactivate course with ${activeStudentsCount} active student(s). Please graduate, transfer, or process them first.`,
+        "COURSE_HAS_ACTIVE_STUDENTS",
+        400,
+        { activeStudentsCount }
+      );
+    }
+
+    // 2. Guard against active subjects
+    const activeSubjectsCount = await Subject.countDocuments({
+      college_id: req.college_id,
+      course_id: course._id,
+      status: "ACTIVE",
+      isActive: { $ne: false },
+    });
+    if (activeSubjectsCount > 0) {
+      return ApiResponse.error(
+        res,
+        `Cannot deactivate course with ${activeSubjectsCount} active subject(s). Please deactivate or reassign subjects first.`,
+        "COURSE_HAS_ACTIVE_SUBJECTS",
+        400,
+        { activeSubjectsCount }
+      );
+    }
+
+    // 3. Guard against active timetable
+    const activeTimetableCount = await Timetable.countDocuments({
+      college_id: req.college_id,
+      course_id: course._id,
+      status: "PUBLISHED",
+    });
+    if (activeTimetableCount > 0) {
+      return ApiResponse.error(
+        res,
+        `Cannot deactivate course with ${activeTimetableCount} active timetable(s). Please archive or remove them first.`,
+        "COURSE_HAS_ACTIVE_TIMETABLE",
+        400,
+        { activeTimetableCount }
+      );
+    }
+
+    // 4. Guard against active exams
+    const activeExamsCount = await Exam.countDocuments({
+      college_id: req.college_id,
+      course_id: course._id,
+      status: "PUBLISHED",
+    });
+    if (activeExamsCount > 0) {
+      return ApiResponse.error(
+        res,
+        `Cannot deactivate course with ${activeExamsCount} running or published exam(s). Please unpublish or conclude them first.`,
+        "COURSE_HAS_ACTIVE_EXAMS",
+        400,
+        { activeExamsCount }
+      );
+    }
+
+    course.isActive = false;
+    course.status = "INACTIVE";
+    await course.save();
+
+    AuditService.logCourseDeactivated(req.user, course, req).catch((err) =>
+      console.error("Audit log failed:", err.message)
+    );
+
+    ApiResponse.success(res, { course }, "Course deactivated successfully");
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * REACTIVATE Course
+ * PUT /api/courses/:id/reactivate
+ */
+exports.reactivateCourse = async (req, res, next) => {
+  try {
+    const course = await Course.findOne({
+      _id: req.params.id,
+      college_id: req.college_id,
+    });
+
+    if (!course) {
+      return ApiResponse.error(res, "Course not found", "COURSE_NOT_FOUND", 404);
+    }
+
+    if (course.isActive === true && course.status === "ACTIVE") {
+      return ApiResponse.error(
+        res,
+        "Course is already active",
+        "COURSE_ALREADY_ACTIVE",
+        400
+      );
+    }
+
+    // Guard: parent department must be active
+    const department = await Department.findOne({
+      _id: course.department_id,
+      college_id: req.college_id,
+    });
+
+    if (!department || department.status === "INACTIVE" || department.isActive === false) {
+      return ApiResponse.error(
+        res,
+        "Cannot reactivate course because its department is inactive. Please reactivate the department first.",
+        "DEPARTMENT_INACTIVE",
+        400
+      );
+    }
+
+    await assertDepartmentIntakeCapacity({
+      collegeId: req.college_id,
+      department,
+      requestedCourseMax: course.maxStudents,
+      excludeCourseId: course._id,
+    });
+
+    course.isActive = true;
+    course.status = "ACTIVE";
+    await course.save();
+
+    AuditService.logCourseReactivated(req.user, course, req).catch((err) =>
+      console.error("Audit log failed:", err.message)
+    );
+
+    ApiResponse.success(res, { course }, "Course reactivated successfully");
   } catch (error) {
     next(error);
   }

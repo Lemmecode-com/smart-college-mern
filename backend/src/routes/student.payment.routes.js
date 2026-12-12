@@ -20,7 +20,14 @@ const {
 } = require("../controllers/stripe.payment.controller");
 
 // MOCK PAYMENT (DEV ONLY)
-router.post("/mock-success", auth, mockPaymentSuccess);
+router.post(
+  "/mock-success",
+  auth,
+  role("STUDENT"),
+  collegeMiddleware,
+  studentMiddleware,
+  mockPaymentSuccess,
+);
 
 // 💳 STUDENT: Create payment order (RATE LIMITED to prevent spam)
 router.post(
