@@ -522,6 +522,241 @@ describe("College Setup Flow", () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it("h2) fee disclosure: list collapsed by default; clicking shows courses and sets aria-expanded=true; clicking again hides", async () => {
+    await renderOverview({
+      "/courses?includeInactive=true": {
+        data: {
+          courses: [
+            { _id: "course_1", name: "B.Tech CS", code: "BTCS", status: "ACTIVE", isActive: true },
+            { _id: "course_2", name: "M.Tech CS", code: "MTCS", status: "ACTIVE", isActive: true },
+            { _id: "course_3", name: "B.Tech EC", code: "BTEC", status: "ACTIVE", isActive: true },
+            { _id: "course_4", name: "B.Tech ME", code: "BTEM", status: "ACTIVE", isActive: true },
+          ],
+        },
+      },
+      "/fees/structure": {
+        data: {
+          fees: [
+            { _id: "fee_1", course_id: { _id: "course_1", name: "B.Tech CS" }, category: "GEN", totalFee: 100000 },
+            { _id: "fee_2", course_id: { _id: "course_2", name: "M.Tech CS" }, category: "GEN", totalFee: 120000 },
+          ],
+        },
+      },
+    });
+
+    // Find the disclosure button (should be in a separate li with class so-disclosure)
+    const disclosureBtn = container.querySelector(".so-disclosure__btn");
+    expect(disclosureBtn).toBeTruthy();
+    expect(disclosureBtn.getAttribute("aria-expanded")).toBe("false");
+
+    // The list should be hidden initially
+    const list = container.querySelector(".so-disclosure__list");
+    expect(list).toBeTruthy();
+    expect(list.hidden).toBe(true);
+
+    // Click to expand
+    await act(async () => { disclosureBtn.click(); });
+    await waitForAsync();
+
+    expect(disclosureBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(list.hidden).toBe(false);
+
+    // Course names and codes should be visible
+    const items = list.querySelectorAll(".so-disclosure__item");
+    expect(items.length).toBe(2); // 2 uncovered courses (course_3, course_4)
+    expect(items[0].textContent).toContain("B.Tech EC");
+    expect(items[0].textContent).toContain("BTEC");
+    expect(items[1].textContent).toContain("B.Tech ME");
+    expect(items[1].textContent).toContain("BTEM");
+
+    // Click again to collapse
+    await act(async () => { disclosureBtn.click(); });
+    await waitForAsync();
+
+    expect(disclosureBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(list.hidden).toBe(true);
+  });
+
+  it("h3) fee disclosure: each Add fee link has href /fees/create and correct aria-label", async () => {
+    await renderOverview({
+      "/courses?includeInactive=true": {
+        data: {
+          courses: [
+            { _id: "course_1", name: "B.Tech CS", code: "BTCS", status: "ACTIVE", isActive: true },
+            { _id: "course_2", name: "M.Tech CS", code: "MTCS", status: "ACTIVE", isActive: true },
+            { _id: "course_3", name: "B.Tech EC", code: "BTEC", status: "ACTIVE", isActive: true },
+          ],
+        },
+      },
+      "/fees/structure": {
+        data: {
+          fees: [
+            { _id: "fee_1", course_id: { _id: "course_1", name: "B.Tech CS" }, category: "GEN", totalFee: 100000 },
+          ],
+        },
+      },
+    });
+
+    // Expand disclosure
+    const disclosureBtn = container.querySelector(".so-disclosure__btn");
+    await act(async () => { disclosureBtn.click(); });
+    await waitForAsync();
+
+    const addFeeLinks = container.querySelectorAll(".so-disclosure__add");
+    expect(addFeeLinks.length).toBe(2); // 2 uncovered courses
+
+    // Check each link (order: M.Tech CS, then B.Tech EC based on course array order)
+    expect(addFeeLinks[0].getAttribute("href")).toBe("/fees/create");
+    expect(addFeeLinks[0].getAttribute("aria-label")).toBe("Add fee for M.Tech CS");
+    expect(addFeeLinks[1].getAttribute("href")).toBe("/fees/create");
+    expect(addFeeLinks[1].getAttribute("aria-label")).toBe("Add fee for B.Tech EC");
+  });
+
+  it("h4) fee disclosure: no disclosure when all active courses are covered", async () => {
+    await renderOverview({
+      "/courses?includeInactive=true": {
+        data: {
+          courses: [
+            { _id: "course_1", name: "B.Tech CS", code: "BTCS", status: "ACTIVE", isActive: true },
+            { _id: "course_2", name: "M.Tech CS", code: "MTCS", status: "ACTIVE", isActive: true },
+          ],
+        },
+      },
+      "/fees/structure": {
+        data: {
+          fees: [
+            { _id: "fee_1", course_id: { _id: "course_1", name: "B.Tech CS" }, category: "GEN", totalFee: 100000 },
+            { _id: "fee_2", course_id: { _id: "course_2", name: "M.Tech CS" }, category: "GEN", totalFee: 120000 },
+          ],
+        },
+      },
+    });
+
+    const disclosureBtn = container.querySelector(".so-disclosure__btn");
+    expect(disclosureBtn).toBeNull();
+
+    const disclosureList = container.querySelector(".so-disclosure__list");
+    expect(disclosureList).toBeNull();
+
+    // Should have green badge
+    const feeRow = Array.from(container.querySelectorAll(".so-row")).find((r) =>
+      r.textContent.includes("Fee structures")
+    );
+    expect(feeRow.querySelector(".so-badge--green")).toBeTruthy();
+  });
+
+  it("h5) fee disclosure: 20 uncovered courses all render inside scroll container with max-height", async () => {
+    const courses = Array.from({ length: 25 }, (_, i) => ({
+      _id: `course_${i + 1}`,
+      name: `Course ${i + 1}`,
+      code: `C${String(i + 1).padStart(3, "0")}`,
+      status: "ACTIVE",
+      isActive: true,
+    }));
+
+    await renderOverview({
+      "/courses?includeInactive=true": { data: { courses } },
+      "/fees/structure": {
+        data: {
+          fees: [
+            { _id: "fee_1", course_id: { _id: "course_1", name: "Course 1" }, category: "GEN", totalFee: 100000 },
+            { _id: "fee_2", course_id: { _id: "course_2", name: "Course 2" }, category: "GEN", totalFee: 100000 },
+            { _id: "fee_3", course_id: { _id: "course_3", name: "Course 3" }, category: "GEN", totalFee: 100000 },
+            { _id: "fee_4", course_id: { _id: "course_4", name: "Course 4" }, category: "GEN", totalFee: 100000 },
+            { _id: "fee_5", course_id: { _id: "course_5", name: "Course 5" }, category: "GEN", totalFee: 100000 },
+          ],
+        },
+      },
+    });
+
+    // Expand disclosure
+    const disclosureBtn = container.querySelector(".so-disclosure__btn");
+    await act(async () => { disclosureBtn.click(); });
+    await waitForAsync();
+
+    const list = container.querySelector(".so-disclosure__list");
+    expect(list).toBeTruthy();
+
+    // Should have 20 uncovered courses (25 total - 5 covered)
+    const items = list.querySelectorAll(".so-disclosure__item");
+    expect(items.length).toBe(20);
+
+    // List should have max-height and overflow-y auto (via CSS class)
+    expect(list.classList.contains("so-disclosure__list")).toBe(true);
+
+    // Verify scroll container has max-height style (computed style would need browser, but class is present)
+    const style = window.getComputedStyle(list);
+    expect(style.maxHeight).not.toBe("none");
+    expect(style.overflowY).toBe("auto");
+  });
+
+  it("h6) fee disclosure: disclosure text mentions approval is blocked", async () => {
+    await renderOverview({
+      "/courses?includeInactive=true": {
+        data: {
+          courses: [
+            { _id: "course_1", name: "B.Tech CS", code: "BTCS", status: "ACTIVE", isActive: true },
+            { _id: "course_2", name: "M.Tech CS", code: "MTCS", status: "ACTIVE", isActive: true },
+          ],
+        },
+      },
+      "/fees/structure": {
+        data: {
+          fees: [
+            { _id: "fee_1", course_id: { _id: "course_1", name: "B.Tech CS" }, category: "GEN", totalFee: 100000 },
+          ],
+        },
+      },
+    });
+
+    // Expand disclosure
+    const disclosureBtn = container.querySelector(".so-disclosure__btn");
+    await act(async () => { disclosureBtn.click(); });
+    await waitForAsync();
+
+    const note = container.querySelector(".so-disclosure__note");
+    expect(note).toBeTruthy();
+    expect(note.textContent).toContain("cannot be approved until a fee structure exists");
+    expect(note.textContent).toContain("Coverage is checked per course");
+    expect(note.textContent).toContain("approval also matches category and academic year");
+  });
+
+  it("h7) fee structures row Manage link goes to /fees/list", async () => {
+    await renderOverview();
+
+    const feeRow = Array.from(container.querySelectorAll(".so-row")).find((r) =>
+      r.textContent.includes("Fee structures")
+    );
+    const manageLink = feeRow.querySelector(".so-link");
+    expect(manageLink).toBeTruthy();
+    expect(manageLink.getAttribute("href")).toBe("/fees/list");
+  });
+
+  it("h8) alert banner is absent when only amber (partial coverage) rows exist", async () => {
+    await renderOverview({
+      "/courses?includeInactive=true": {
+        data: {
+          courses: [
+            { _id: "course_1", name: "B.Tech CS", status: "ACTIVE", isActive: true },
+            { _id: "course_2", name: "M.Tech CS", status: "ACTIVE", isActive: true },
+            { _id: "course_3", name: "B.Tech EC", status: "ACTIVE", isActive: true },
+            { _id: "course_4", name: "B.Tech ME", status: "ACTIVE", isActive: true },
+          ],
+        },
+      },
+      "/fees/structure": {
+        data: {
+          fees: [
+            { _id: "fee_1", course_id: { _id: "course_1", name: "B.Tech CS" }, category: "GEN", totalFee: 100000 },
+            { _id: "fee_2", course_id: { _id: "course_2", name: "M.Tech CS" }, category: "GEN", totalFee: 120000 },
+          ],
+        },
+      },
+    });
+
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it("i) email configured with lastVerifiedAt null: Not verified badge (amber), no banner", async () => {
     await renderOverview({
       "/admin/email/config": {

@@ -12,6 +12,7 @@ import {
   FaBuilding,
   FaCheckCircle,
   FaChevronRight,
+  FaChevronDown,
   FaClock,
   FaCoins,
   FaCopy,
@@ -518,6 +519,168 @@ const OVERVIEW_CSS = `
   .so-link {
     transition: none;
   }
+
+  .so-disclosure__list {
+    transition: none;
+  }
+}
+
+/* Fee structures disclosure ------------------------------------------ */
+.so-disclosure {
+  grid-column: 1 / -1;
+  padding-top: 8px;
+  animation: so-disclosure-slide 200ms ease-out;
+}
+
+@keyframes so-disclosure-slide {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.so-disclosure__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--so-radius-btn);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--so-warning);
+  background: var(--so-warning-bg);
+  border: 1.5px solid var(--so-warning-border);
+  cursor: pointer;
+  transition: background 200ms ease, border-color 200ms ease, color 200ms ease;
+}
+
+.so-disclosure__btn:hover {
+  background: var(--so-warning);
+  color: #fff;
+  border-color: var(--so-warning);
+}
+
+.so-disclosure__btn:focus-visible {
+  outline: 3px solid var(--so-accent-strong);
+  outline-offset: 2px;
+}
+
+.so-disclosure__btn .fa-chevron-down {
+  transition: transform 200ms ease;
+}
+
+.so-disclosure__btn[aria-expanded="true"] .fa-chevron-down {
+  transform: rotate(180deg);
+}
+
+.so-disclosure__list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--so-border);
+  border-radius: var(--so-radius-btn);
+  background: var(--so-surface);
+}
+
+.so-disclosure__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--so-border);
+}
+
+.so-disclosure__item:last-child {
+  border-bottom: none;
+}
+
+.so-disclosure__course {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.so-disclosure__name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--so-text);
+  word-break: break-word;
+}
+
+.so-disclosure__code {
+  font-size: 12px;
+  color: var(--so-muted);
+  font-family: "SF Mono", "Fira Code", Consolas, monospace;
+}
+
+.so-disclosure__add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border-radius: var(--so-radius-btn);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--so-primary-dark);
+  background: var(--so-surface);
+  border: 1.5px solid var(--so-border-strong);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 200ms ease, border-color 200ms ease;
+  flex-shrink: 0;
+}
+
+.so-disclosure__add:hover {
+  background: var(--so-surface-subtle);
+  border-color: var(--so-primary);
+}
+
+.so-disclosure__add:focus-visible {
+  outline: 3px solid var(--so-accent-strong);
+  outline-offset: 2px;
+}
+
+.so-disclosure__note {
+  grid-column: 1 / -1;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--so-muted);
+  background: var(--so-surface-subtle);
+  border: 1px solid var(--so-border);
+  border-radius: var(--so-radius-btn);
+}
+
+@media (max-width: 640px) {
+  .so-disclosure__list {
+    max-height: 220px;
+  }
+
+  .so-disclosure__item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .so-disclosure__add {
+    width: 100%;
+    justify-content: center;
+  }
 }
 `;
 
@@ -778,18 +941,25 @@ function buildModel(req, adminId) {
         tone: "red",
         badge: "Needs attention",
         detail: "No fee structures yet",
+        uncovered: [],
       });
     } else if (uncovered.length > 0) {
       Object.assign(model.fees, {
         tone: "amber",
         badge: "Partial coverage",
         detail: [plural(fees.length, "structure"), coverage].filter(Boolean).join(" · "),
+        uncovered: uncovered.map((c) => ({
+          id: idOf(c._id ?? c.id),
+          name: c.name,
+          code: c.code,
+        })),
       });
     } else {
       Object.assign(model.fees, {
         tone: "green",
         badge: "OK",
         detail: [plural(fees.length, "structure"), coverage].filter(Boolean).join(" · "),
+        uncovered: [],
       });
     }
   }
@@ -906,6 +1076,8 @@ function errorMessage(error) {
 
 function OverviewRow({ icon, iconTone, title, row, to, actionLabel = "Manage", ariaLabel }) {
   const Icon = icon;
+  const [expanded, setExpanded] = useState(false);
+  const hasUncovered = Array.isArray(row.uncovered) && row.uncovered.length > 0;
   if (row.status === "loading") {
     return (
       <li className="so-row" aria-busy="true">
@@ -942,20 +1114,63 @@ function OverviewRow({ icon, iconTone, title, row, to, actionLabel = "Manage", a
   }
 
   return (
-    <li className="so-row">
-      <div className={`so-row__icon so-row__icon--${iconTone}`}>
-        <Icon aria-hidden="true" />
-      </div>
-      <div className="so-row__text">
-        <strong className="so-row__title">{title}</strong>
-        <span className="so-row__detail">{row.detail}</span>
-      </div>
-      <StatusBadge tone={row.tone} label={row.badge} />
-      <Link to={to} className="so-link" aria-label={ariaLabel ?? `${actionLabel} ${title}`}>
-        {actionLabel}
-        <FaChevronRight aria-hidden="true" />
-      </Link>
-    </li>
+    <>
+      <li className="so-row">
+        <div className={`so-row__icon so-row__icon--${iconTone}`}>
+          <Icon aria-hidden="true" />
+        </div>
+        <div className="so-row__text">
+          <strong className="so-row__title">{title}</strong>
+          <span className="so-row__detail">{row.detail}</span>
+        </div>
+        <StatusBadge tone={row.tone} label={row.badge} />
+        <Link to={to} className="so-link" aria-label={ariaLabel ?? `${actionLabel} ${title}`}>
+          {actionLabel}
+          <FaChevronRight aria-hidden="true" />
+        </Link>
+      </li>
+      {hasUncovered && (
+        <li className="so-disclosure" role="region" aria-label={`${row.uncovered.length} courses need a fee structure`}>
+          <button
+            type="button"
+            className="so-disclosure__btn"
+            aria-expanded={expanded}
+            aria-controls={`uncovered-courses-${title.replace(/\s+/g, '-').toLowerCase()}`}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {row.uncovered.length} course{row.uncovered.length === 1 ? "" : "s"} need a fee structure
+            <FaChevronDown aria-hidden="true" className="fa-chevron-down" />
+          </button>
+          <ul
+            id={`uncovered-courses-${title.replace(/\s+/g, '-').toLowerCase()}`}
+            className="so-disclosure__list"
+            role="list"
+            hidden={!expanded}
+          >
+            {row.uncovered.map((course) => (
+              <li key={course.id} className="so-disclosure__item">
+                <div className="so-disclosure__course">
+                  <span className="so-disclosure__name">{course.name}</span>
+                  <span className="so-disclosure__code">{course.code}</span>
+                </div>
+                <Link
+                  to="/fees/create"
+                  className="so-disclosure__add"
+                  aria-label={`Add fee for ${course.name}`}
+                >
+                  Add fee
+                  <FaChevronRight aria-hidden="true" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <p className="so-disclosure__note">
+            Students applying to these courses cannot be approved until a fee structure exists.
+            Coverage is checked per course; approval also matches category and academic year.
+          </p>
+        </li>
+      )}
+    </>
   );
 }
 
@@ -1132,7 +1347,7 @@ export default function SetupOverview() {
               iconTone="amber"
               title="Fee structures"
               row={model.fees}
-              to="/fees/create"
+              to="/fees/list"
             />
           </ul>
         </section>
