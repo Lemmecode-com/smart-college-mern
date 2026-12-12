@@ -68,6 +68,7 @@ export default function AddDepartment() {
   const [error, setError] = useState("");
   const [showHelp, setShowHelp] = useState(false);
   const [touched, setTouched] = useState({});
+  const [submitted, setSubmitted] = useState(false); // Track form submission attempt
 
   /* ================= AUTO-GENERATE CODE LOGIC ================= */
   const generateCode = (name) => {
@@ -148,6 +149,7 @@ export default function AddDepartment() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setSubmitted(true);
     setLoading(true);
     setError("");
     setSuccess(null);
@@ -181,7 +183,8 @@ export default function AddDepartment() {
         sanctionedStudentIntake: ""
       });
       setIsAutoCode(true);
-      setTouched({}); // Clear touched so validation errors don't appear on the reset form
+      setTouched({});
+      setSubmitted(false);
       
       setTimeout(() => {
         navigate("/departments");
@@ -206,7 +209,7 @@ export default function AddDepartment() {
 
   /* ================= VALIDATION ================= */
   const getError = (field) => {
-    if (!touched[field]) return null;
+    if (!touched[field] && !(field === 'programsOffered' && submitted)) return null;
     if (field === 'name' && !formData.name) return "Department name is required";
     if (field === 'code' && !formData.code) return "Department code is required";
     if (field === 'programsOffered' && formData.programsOffered.length === 0) return "Select at least one program";
@@ -500,33 +503,37 @@ export default function AddDepartment() {
               <h3 className="section-title">
                 <FaBookOpen className="me-2" /> Programs Offered
               </h3>
-              <div className="alert alert-warning border-0 bg-warning bg-opacity-10 p-3 mb-3">
-                <div className="d-flex align-items-start gap-2">
-                  <FaExclamationTriangle className="mt-1 flex-shrink-0" />
-                  <small>Select all academic programs this department offers. At least one selection is required.</small>
-                </div>
-              </div>
+              <p className="programs-helper-text">
+                <FaInfoCircle className="me-1" size={14} />
+                Select all academic programs offered by this department. At least one program is required.
+              </p>
               <div className="programs-grid">
                 {["UG", "PG", "Diploma", "PhD"].map((program) => (
                   <div 
                     key={program} 
-                    className={`program-card ${formData.programsOffered.includes(program) ? 'active' : ''}`}
+                    className={`program-card ${formData.programsOffered.includes(program) ? 'selected' : ''}`}
                     onClick={() => handleCheckbox(program)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleCheckbox(program); } }}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={formData.programsOffered.includes(program)}
+                    aria-label={`Toggle ${program} program`}
                   >
                     <div className="form-check d-flex align-items-center gap-2 mb-0">
                       <input
                         type="checkbox"
                         className="form-check-input"
                         checked={formData.programsOffered.includes(program)}
-                        onChange={() => {}} // Toggle handled by parent card onClick (single source of truth)
+                        onChange={() => {}} 
+                        onClick={(e) => e.stopPropagation()}
                         id={`program-${program}`}
                         aria-label={program}
                       />
-                      <label className="form-check-label fw-semibold mb-0">
+                      <label className="form-check-label fw-semibold mb-0" htmlFor={`program-${program}`}>
                         {program}
                       </label>
                     </div>
-                    <small className="text-muted mt-1">
+                    <small className="text-muted mt-1 d-block">
                       {program === "UG" && "Undergraduate (B.Tech, B.Sc)"}
                       {program === "PG" && "Postgraduate (M.Tech, M.Sc)"}
                       {program === "Diploma" && "Diploma Programs"}
@@ -535,10 +542,10 @@ export default function AddDepartment() {
                   </div>
                 ))}
               </div>
-              {getError('programsOffered') && (
-                <div className="text-danger mt-2 small">
-                  <FaExclamationTriangle className="me-1" />
-                  {getError('programsOffered')}
+              {(submitted || touched.programsOffered) && formData.programsOffered.length === 0 && (
+                <div className="programs-error mt-2">
+                  <FaExclamationTriangle className="me-1" size={14} />
+                  Please select at least one program
                 </div>
               )}
             </div>
@@ -836,32 +843,72 @@ export default function AddDepartment() {
           transform: translateY(-1px);
         }
 
+        .programs-helper-text {
+          display: flex;
+          align-items: flex-start;
+          gap: 0.5rem;
+          color: #64748b;
+          font-size: 0.875rem;
+          margin-bottom: 1rem;
+          padding: 0.5rem 0;
+        }
+        .programs-helper-text .fa-info-circle {
+          margin-top: 0.125rem;
+          flex-shrink: 0;
+          color: #94a3b8;
+        }
+
+        .programs-error {
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          color: #dc2626;
+          font-size: 0.875rem;
+          padding: 0.75rem 1rem;
+          background: #fef2f2;
+          border: 1px solid #fecaca;
+          border-radius: 8px;
+        }
+        .programs-error .fa-exclamation-triangle {
+          flex-shrink: 0;
+        }
+
         .programs-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+          grid-template-columns: repeat(4, minmax(0, 1fr));
           gap: 1rem;
         }
         .program-card {
           padding: 1.25rem;
-          border: 2px solid #e2e8f0;
+          border: 2px solid #E5EAF0;
           border-radius: 12px;
           cursor: pointer;
-          transition: all 0.3s ease;
+          transition: all 0.2s ease;
           background: white;
         }
         .program-card:hover {
-          transform: translateY(-2px);
-          box-shadow: 0 4px 12px rgba(0,0,0,0.08);
-          border-color: #cbd5e1;
+          transform: translateY(-1px);
+          box-shadow: 0 4px 12px rgba(14, 55, 70, 0.08);
+          border-color: #0E3746;
+          background: rgba(14, 55, 70, 0.02);
         }
-        .program-card.active {
-          border-color: #3b82f6;
-          background: rgba(59, 130, 246, 0.05);
-          box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+        .program-card:focus-visible {
+          outline: none;
+          box-shadow: 0 0 0 3px rgba(14, 55, 70, 0.3);
+          border-color: #0E3746;
         }
-        .program-card.active .form-check-label {
-          color: #1e40af;
+        .program-card.selected {
+          border-color: #0E3746;
+          background: rgba(14, 55, 70, 0.06);
+          box-shadow: 0 0 0 3px rgba(14, 55, 70, 0.15);
+        }
+        .program-card.selected .form-check-label {
+          color: #0E3746;
           font-weight: 600;
+        }
+        .program-card.selected .form-check-input {
+          border-color: #0E3746;
+          background-color: #0E3746;
         }
 
         .card-footer {
@@ -893,9 +940,15 @@ export default function AddDepartment() {
   background: rgba(255, 255, 255, 0.18);
   box-shadow: 0 5px 12px rgba(0, 0, 0, 0.12);
 }
+        @media (max-width: 992px) {
+          .programs-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
+
         @media (max-width: 768px) {
           .programs-grid {
-            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            grid-template-columns: repeat(2, minmax(0, 1fr));
           }
           .form-logo-container {
             width: 50px;

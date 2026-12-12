@@ -685,7 +685,7 @@ const columns = [
     key: "fullName",
     label: "Student Name",
     sortable: true,
-    width: "240px",
+    width: "280px",
     render: (student) => (
       <div className="student-info">
         <span className="student-avatar" aria-hidden="true">
@@ -1187,19 +1187,11 @@ const tableActions = {
           QUEUE_TABS.find((t) => t.key === activeQueueTab) || QUEUE_TABS[0];
 
         return (
-          <div style={{ marginBottom: "1rem" }}>
+          <div style={{ marginBottom: "0.75rem" }}>
             <div
               role="tablist"
               aria-label="Approval queues"
-              style={{
-                display: "inline-flex",
-                gap: "0.35rem",
-                flexWrap: "wrap",
-                padding: "0.35rem",
-                borderRadius: "12px",
-                background: "#f1f5f9",
-                border: "1px solid #d8dde4",
-              }}
+              className="approval-tabs"
             >
               {QUEUE_TABS.map((tab) => {
                 const isActive = activeQueueTab === tab.key;
@@ -1216,50 +1208,14 @@ const tableActions = {
                       setPage(1);
                       setActiveQueueTab(tab.key);
                     }}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "0.45rem",
-                      padding: "0.45rem 0.9rem",
-                      borderRadius: "8px",
-                      border: "none",
-                      background: isActive ? "#1a4b6d" : "transparent",
-                      color: isActive ? "#ffffff" : "#475569",
-                      fontWeight: 600,
-                      fontSize: "0.84rem",
-                      cursor: "pointer",
-                      boxShadow: isActive
-                        ? "0 1px 3px rgba(15, 23, 42, 0.14)"
-                        : "none",
-                      transition: "all 0.15s ease",
-                    }}
                   >
                     <span>{tab.label}</span>
-                    <span
-                      style={{
-                        fontSize: "0.73rem",
-                        fontWeight: 700,
-                        padding: "0.08rem 0.45rem",
-                        borderRadius: "999px",
-                        background: isActive
-                          ? "rgba(255, 255, 255, 0.22)"
-                          : "#e2e8f0",
-                        color: isActive ? "#ffffff" : "#334155",
-                      }}
-                    >
-                      {count}
-                    </span>
+                    <span className="tab-count">{count}</span>
                   </button>
                 );
               })}
             </div>
-            <div
-              style={{
-                marginTop: "0.45rem",
-                fontSize: "0.8rem",
-                color: "#64748b",
-              }}
-            >
+            <div className="tab-description">
               {currentTabMeta.hint}
             </div>
           </div>
@@ -1269,78 +1225,88 @@ const tableActions = {
       {/* CONTROLS + BULK ACTIONS */}
       <div className="erp-card erp-toolbar-card">
         <div className="erp-card-body erp-toolbar">
-          <div className="search-box">
-            <FaSearch className="search-icon" />
-            <input
-              type="text"
-              placeholder="Search by name, email, department, or course…"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              aria-label="Search pending students"
-            />
+          <div className="toolbar-left">
+            <div className="search-box">
+              <FaSearch className="search-icon" />
+              <input
+                type="text"
+                placeholder="Search by name, email, department, or course…"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                aria-label="Search pending students"
+              />
+            </div>
           </div>
 
-          {filteredStudents.length > 0 && (
-            <div className="toolbar-selection">
-              <label className="select-all-label">
-                <input
-                  type="checkbox"
-                  checked={
-                    paginatedStudents.length > 0 &&
-                    selectedStudents.size === paginatedStudents.length
-                  }
-                  onChange={toggleSelectAll}
-                  className="select-all-checkbox"
-                />
-                <span>
-                  Select all on page{" "}
-                  <span className="select-all-count">
-                    ({paginatedStudents.length})
+          <div className="toolbar-right">
+            {filteredStudents.length > 0 && (
+              <div className="toolbar-selection">
+                <label className="select-all-label">
+                  <input
+                    type="checkbox"
+                    checked={
+                      paginatedStudents.length > 0 &&
+                      selectedStudents.size === paginatedStudents.length
+                    }
+                    onChange={toggleSelectAll}
+                    className="select-all-checkbox"
+                  />
+                  <span>
+                    Select all on page{" "}
+                    <span className="select-all-count">
+                      ({paginatedStudents.length})
+                    </span>
                   </span>
-                </span>
-              </label>
+                </label>
 
-              {selectedStudents.size > 0 && canEdit('students') && (
-                <div className="bulk-actions-group" style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <button
-                    className="btn btn-bulk-verify-docs"
-                    onClick={handleBulkVerifyDocs}
-                    disabled={bulkVerifyingDocs || bulkApproving}
-                    title="Verify all uploaded documents for selected students"
-                  >
-                    {bulkVerifyingDocs ? (
-                      <>
-                        <FaSpinner className="spin" /> Verifying Docs…
-                      </>
-                    ) : (
-                      <>
-                        <FaClipboardCheck /> Verify Documents ({selectedStudents.size})
-                      </>
-                    )}
-                  </button>
+                {selectedStudents.size > 0 && canEdit('students') && (
+                  <>
+                    <div className="selection-summary">
+                      <FaUserCheck className="selection-icon" />
+                      <span><strong>{selectedStudents.size}</strong> student{selectedStudents.size !== 1 ? 's' : ''} selected</span>
+                    </div>
+                    <div className="bulk-actions-group">
+                      <button
+                        className="btn btn-bulk-verify-docs"
+                        onClick={handleBulkVerifyDocs}
+                        disabled={bulkVerifyingDocs || bulkApproving}
+                        title="Verify all uploaded documents for selected students"
+                      >
+                        {bulkVerifyingDocs ? (
+                          <>
+                            <FaSpinner className="spin" /> Verifying Docs…
+                          </>
+                        ) : (
+                          <>
+                            <FaClipboardCheck /> Verify Documents
+                          </>
+                        )}
+                      </button>
 
-                  <button
-                    className="btn btn-bulk-approve"
-                    onClick={handleBulkApprove}
-                    disabled={bulkApproving || bulkVerifyingDocs}
-                  >
-                    {bulkApproving ? (
-                      <>
-                        <FaSpinner className="spin" /> Approving…
-                      </>
-                    ) : (
-                      <>
-                        <FaCheckDouble /> Approve Selected ({selectedStudents.size})
-                      </>
-                    )}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+                      <button
+                        className="btn btn-bulk-approve"
+                        onClick={handleBulkApprove}
+                        disabled={bulkApproving || bulkVerifyingDocs}
+                      >
+                        {bulkApproving ? (
+                          <>
+                            <FaSpinner className="spin" /> Approving…
+                          </>
+                        ) : (
+                          <>
+                            <FaCheckDouble /> Approve Selected
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1356,7 +1322,7 @@ const tableActions = {
           ? "Fee Waiver Approval Queue"
           : activeQueueTab === "DISPUTE_HOLD"
             ? "Payment Dispute Hold Queue"
-            : "Awaiting Your Review"
+            : "Ready for Review"
     }
     icon={FaClock}
     count={filteredStudents.length}
@@ -1396,7 +1362,7 @@ const tableActions = {
 </div>
 
 {totalPages > 1 && (
-  <div className="erp-pagination">
+  <div style={{ marginBottom: "8px" }}>
     <Pagination
       page={page}
       totalPages={totalPages}
@@ -2487,13 +2453,13 @@ const tableActions = {
           to   { opacity: 1; transform: translateY(0); }
         }
 
-        /* ---------- PAGINATION / EMPTY ---------- */
-        .erp-pagination {
-          display: flex;
-          justify-content: center;
-          padding: 1.25rem;
-          border-top: 1px solid var(--erp-slate-200);
-        }
+        // /* ---------- PAGINATION / EMPTY ---------- */
+        // .erp-pagination {
+        //   display: flex;
+        //   justify-content: center;
+        //   padding: 1.25rem;
+        //   border-top: 1px solid var(--erp-slate-200);
+        // }
 
         .empty-state {
           text-align: center;
@@ -3089,12 +3055,6 @@ const tableActions = {
     min-width: 0;
     padding: 8px 10px;
   }
-
-  /* Pagination */
-  .erp-pagination {
-    padding: 1rem 0.5rem;
-    overflow-x: auto;
-  }
 }
 
 @media (max-width: 1400px) {
@@ -3402,32 +3362,222 @@ const tableActions = {
   font-size: 0.78rem;
 }
 
+/* ---- Approval Tabs ---- */
+.pending-approvals-page .approval-tabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 10px;
+  background: #f1f5f9;
+  border: 1px solid #d8dde4;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+.pending-approvals-page .approval-tabs::-webkit-scrollbar {
+  height: 4px;
+}
+.pending-approvals-page .approval-tabs::-webkit-scrollbar-track {
+  background: transparent;
+}
+.pending-approvals-page .approval-tabs::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-radius: 2px;
+}
+.pending-approvals-page .approval-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.8rem;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-weight: 600;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.pending-approvals-page .approval-tabs button:hover {
+  background: #e2e8f0;
+}
+.pending-approvals-page .approval-tabs button[aria-selected="true"] {
+  background: #164E63;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(22, 78, 99, 0.2);
+}
+.pending-approvals-page .approval-tabs button[aria-selected="true"] .tab-count {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+.pending-approvals-page .approval-tabs .tab-count {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.06rem 0.4rem;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+}
+.pending-approvals-page .tab-description {
+  margin-top: 0.35rem;
+  font-size: 0.78rem;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+/* ---- Toolbar ---- */
+.pending-approvals-page .erp-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.pending-approvals-page .toolbar-left {
+  flex: 1 1 420px;
+  max-width: 680px;
+}
+.pending-approvals-page .toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+/* ---- Search box ---- */
+.pending-approvals-page .search-box {
+  flex: 1 1 420px;
+  max-width: 680px;
+}
+.pending-approvals-page .search-box input {
+  height: 42px;
+  padding: 0 0.95rem 0 2.5rem;
+  background: #ffffff;
+  border: 1.5px solid #DCE6EF;
+  border-radius: 10px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.pending-approvals-page .search-box input:focus {
+  border-color: #22B8E6;
+  box-shadow: 0 0 0 4px rgba(34, 184, 230, 0.12);
+}
+.pending-approvals-page .search-icon {
+  color: #94a3b8;
+  font-size: 0.9rem;
+}
+
+/* ---- Selection summary ---- */
+.pending-approvals-page .toolbar-selection {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.pending-approvals-page .select-all-label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.pending-approvals-page .select-all-count {
+  color: #64748b;
+  font-weight: 500;
+}
+.pending-approvals-page .select-all-checkbox,
+.pending-approvals-page .row-checkbox {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: #059669;
+}
+.pending-approvals-page .selection-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.7rem;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  color: #065f46;
+  font-weight: 600;
+}
+.pending-approvals-page .selection-summary .selection-icon {
+  color: #059669;
+  font-size: 0.85rem;
+}
+.pending-approvals-page .selection-summary strong {
+  color: #065f46;
+}
+
+/* ---- Bulk actions ---- */
+.pending-approvals-page .bulk-actions-group {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pending-approvals-page .bulk-actions-group .btn {
+  padding: 0.55rem 1.1rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  white-space: nowrap;
+}
+.pending-approvals-page .btn-bulk-verify-docs {
+  background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+  color: white;
+  border: none;
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.28);
+}
+.pending-approvals-page .btn-bulk-verify-docs:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(2, 132, 199, 0.36);
+}
+.pending-approvals-page .btn-bulk-verify-docs:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+.pending-approvals-page .btn-bulk-approve {
+  background: linear-gradient(135deg, #059669 0%, #047857 100%);
+  color: white;
+  border: none;
+  box-shadow: 0 4px 12px rgba(5, 150, 105, 0.28);
+}
+.pending-approvals-page .btn-bulk-approve:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(5, 150, 105, 0.36);
+}
+.pending-approvals-page .btn-bulk-approve:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
 /* ---- Responsive ---- */
 @media (max-width: 900px) {
-  .pending-approvals-page .search-box {
+  .pending-approvals-page .toolbar-left,
+  .pending-approvals-page .toolbar-right {
     flex: 1 1 100%;
     max-width: none;
   }
-}
-
-@media (max-width: 640px) {
-  .pending-approvals-page .stat-card {
-    padding: 0.95rem 1.05rem;
-    gap: 0.85rem;
+  .pending-approvals-page .toolbar-right {
+    justify-content: flex-start;
   }
-
-  .pending-approvals-page .stat-card-icon {
-    width: 44px;
-    height: 44px;
-    font-size: 1.1rem;
-  }
-
-  .pending-approvals-page .stat-card-value {
-    font-size: 1.6rem;
-  }
-
-  .pending-approvals-page .erp-toolbar-card .erp-card-body {
-    padding: 0.85rem;
+  .pending-approvals-page .toolbar-selection {
+    width: 100%;
+    flex-wrap: wrap;
   }
 }
 
