@@ -1,0 +1,55 @@
+name: Deploy to Staging
+
+on:
+  push:
+    branches:
+      - feature/exam-module
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          request_pty: true
+          timeout: 60s
+          command_timeout: 15m
+          script: |
+            set -e
+            export NVM_DIR="/home/deploy/.nvm"
+            export PATH="/home/deploy/.nvm/versions/node/v20.20.2/bin:$PATH"
+            export PM2=/home/deploy/.nvm/versions/node/v20.20.2/bin/pm2
+
+            cd /var/www/edu-novaa-staging/repo
+
+            echo "--- git sync ---"
+            git fetch github
+            git reset --hard github/feature/exam-module
+
+            echo "--- backend install ---"
+            cd backend && npm ci --omit=dev && cd ..
+
+            echo "--- frontend install & build ---"
+            cd frontend && npm ci && npm run build && cd ..
+
+            echo "--- pm2 reload ---"
+            $PM2 reload smart-college-staging
+
+            echo "--- health check ---"
+            for i in $(seq 1 6); do
+              STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:5001/health-check)
+              [ "$STATUS" = "200" ] && echo "Health check passed (attempt $i)" && exit 0
+              echo "Attempt $i: HTTP $STATUS — waiting 5s..."
+              sleep 5
+            done
+            echo "Health check failed after 30s"
+            exit 1
