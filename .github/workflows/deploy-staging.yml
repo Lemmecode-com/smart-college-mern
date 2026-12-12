@@ -26,7 +26,7 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           request_pty: true
-          timeout: 60s
+          timeout: 120s
           command_timeout: 15m
           script: |
             set -e
@@ -50,6 +50,7 @@ jobs:
             $PM2 reload smart-college-staging
 
             echo "--- health check ---"
+            sleep 5
             for i in $(seq 1 6); do
               STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:5001/health-check)
               [ "$STATUS" = "200" ] && echo "Health check passed (attempt $i)" && exit 0
