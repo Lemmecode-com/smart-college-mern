@@ -14,6 +14,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Test connectivity
+        run: |
+          echo "Runner IP: $(curl -s https://api.ipify.org)"
+          nc -zv -w 5 ${{ secrets.SSH_HOST }} 22 && echo "Port 22 OPEN" || echo "Port 22 BLOCKED"
+
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
