@@ -164,25 +164,26 @@ const dashboardStyles = `
   background: var(--edx-slate-100);
   border: 1px solid var(--edx-slate-200);
   border-radius: 10px;
-  padding: 0.75rem 0.4rem;
+  padding: 0.6rem 0.3rem;
   position: relative;
   min-height: 88px;
+  justify-content: space-between;
 }
 .exam-dashboard .lifecycle-step.is-active {
   background: var(--edx-cyan-50);
   border-color: var(--edx-cyan-500);
 }
 .exam-dashboard .lifecycle-step-icon {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   background: #fff;
   color: var(--edx-slate-400);
-  margin-bottom: 0.4rem;
+  margin-bottom: 0.25rem;
   border: 1px solid var(--edx-slate-200);
 }
 .exam-dashboard .lifecycle-step.is-active .lifecycle-step-icon {
@@ -190,11 +191,42 @@ const dashboardStyles = `
   color: var(--edx-cyan-500);
   border-color: var(--edx-navy-900);
 }
+/* Status-specific icon colors */
+.exam-dashboard .lifecycle-step[data-status="draft"] .lifecycle-step-icon {
+  color: var(--edx-slate-600);
+  border-color: var(--edx-slate-400);
+}
+.exam-dashboard .lifecycle-step[data-status="marksEntry"] .lifecycle-step-icon {
+  color: var(--edx-amber-600);
+  border-color: var(--edx-amber-500);
+  background: var(--edx-amber-50);
+}
+.exam-dashboard .lifecycle-step[data-status="generation"] .lifecycle-step-icon {
+  color: var(--edx-cyan-600);
+  border-color: var(--edx-cyan-500);
+  background: var(--edx-cyan-50);
+}
+.exam-dashboard .lifecycle-step[data-status="review"] .lifecycle-step-icon {
+  color: var(--edx-navy-700);
+  border-color: var(--edx-navy-800);
+  background: rgba(12, 43, 71, 0.08);
+}
+.exam-dashboard .lifecycle-step[data-status="locked"] .lifecycle-step-icon {
+  color: #7c3aed;
+  border-color: #a855f7;
+  background: #f5f3ff;
+}
+.exam-dashboard .lifecycle-step[data-status="published"] .lifecycle-step-icon {
+  color: var(--edx-green-600);
+  border-color: var(--edx-green-500);
+  background: var(--edx-green-50);
+}
 .exam-dashboard .lifecycle-step-label {
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 600;
   color: var(--edx-slate-600);
-  line-height: 1.15;
+  line-height: 1.2;
+  white-space: normal;
 }
 .exam-dashboard .lifecycle-step.is-active .lifecycle-step-label {
   color: var(--edx-navy-900);
@@ -203,7 +235,7 @@ const dashboardStyles = `
   font-size: 0.95rem;
   font-weight: 700;
   color: var(--edx-navy-950);
-  margin-top: 0.15rem;
+  margin-top: auto;
   line-height: 1;
 }
 .exam-dashboard .lifecycle-step.is-active .lifecycle-step-count {
@@ -1461,32 +1493,32 @@ export default function ExamDashboard() {
               </div>
             </div>
             <div className="lifecycle-track" role="list">
-              <div className="lifecycle-step" role="listitem" title="Exams saved as draft, not yet published">
+              <div className="lifecycle-step" data-status="draft" role="listitem" title="Exams saved as draft, not yet published">
                 <div className="lifecycle-step-icon"><FaEdit /></div>
                 <div className="lifecycle-step-label">DRAFT</div>
                 <div className="lifecycle-step-count">{lifecycleCounts.draft}</div>
               </div>
-              <div className="lifecycle-step" role="listitem" title="Published exams awaiting marks entry / result generation">
+              <div className="lifecycle-step" data-status="marksEntry" role="listitem" title="Published exams awaiting marks entry / result generation">
                 <div className="lifecycle-step-icon"><FaTasks /></div>
                 <div className="lifecycle-step-label">MARKS ENTRY</div>
                 <div className="lifecycle-step-count">{lifecycleCounts.marksEntry}</div>
               </div>
-              <div className="lifecycle-step" role="listitem" title="Published exams with draft results (generation in progress)">
+              <div className="lifecycle-step" data-status="generation" role="listitem" title="Published exams with draft results (generation in progress)">
                 <div className="lifecycle-step-icon"><FaCog /></div>
                 <div className="lifecycle-step-label">RESULT GENERATION</div>
                 <div className="lifecycle-step-count">{lifecycleCounts.generation}</div>
               </div>
-              <div className="lifecycle-step" role="listitem" title="Exams with locked or mixed results awaiting review">
+              <div className="lifecycle-step" data-status="review" role="listitem" title="Exams with locked or mixed results awaiting review">
                 <div className="lifecycle-step-icon"><FaClipboardCheck /></div>
                 <div className="lifecycle-step-label">REVIEW</div>
                 <div className="lifecycle-step-count">{lifecycleCounts.review}</div>
               </div>
-              <div className="lifecycle-step" role="listitem" title="Exams whose results are fully locked, ready to publish">
+              <div className="lifecycle-step" data-status="locked" role="listitem" title="Exams whose results are fully locked, ready to publish">
                 <div className="lifecycle-step-icon"><FaLock /></div>
                 <div className="lifecycle-step-label">LOCKED</div>
                 <div className="lifecycle-step-count">{lifecycleCounts.locked}</div>
               </div>
-              <div className="lifecycle-step" role="listitem" title="Exams whose results are fully published">
+              <div className="lifecycle-step" data-status="published" role="listitem" title="Exams whose results are fully published">
                 <div className="lifecycle-step-icon"><FaBullhorn /></div>
                 <div className="lifecycle-step-label">PUBLISHED</div>
                 <div className="lifecycle-step-count">{lifecycleCounts.published}</div>

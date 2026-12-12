@@ -1378,7 +1378,7 @@ if (loading) {
           overflow: hidden;
         }
 
-        .profile-header {
+        .sf-profile-header {
           background: linear-gradient(180deg, #0f3a4a, #134952);
           padding: 2rem;
           color: white;
@@ -1390,7 +1390,7 @@ if (loading) {
           gap: 1.5rem;
         }
 
-        .profile-avatar {
+        .sf-profile-avatar {
           width: 80px;
           height: 80px;
           border-radius: 50%;
@@ -1407,7 +1407,7 @@ if (loading) {
           flex: 1;
         }
 
-        .profile-name {
+        .sf-profile-name {
           margin: 0 0 0.5rem;
           font-size: 1.5rem;
           font-weight: 700;
@@ -2763,13 +2763,13 @@ if (loading) {
             display: none;
           }
 
-          .profile-avatar {
+          .sf-profile-avatar {
             width: 60px;
             height: 60px;
             font-size: 1.5rem;
           }
 
-          .profile-name {
+          .sf-profile-name {
             font-size: 1.25rem;
           }
 
