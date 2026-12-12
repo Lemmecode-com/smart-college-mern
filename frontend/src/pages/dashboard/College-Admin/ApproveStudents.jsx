@@ -1710,14 +1710,14 @@ const executeToggleActive = async () => {
         }
         
         /* ================= PAGINATION ================= */
-        .erp-pagination {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 1.5rem;
-          border-top: 1px solid #e2e8f0;
-          gap: 0.5rem;
-        }
+        // .erp-pagination {
+        //   display: flex;
+        //   align-items: center;
+        //   justify-content: center;
+        //   padding: 1.5rem;
+        //   border-top: 1px solid #e2e8f0;
+        //   gap: 0.5rem;
+        // }
 
         .page-btn {
           width: 40px;

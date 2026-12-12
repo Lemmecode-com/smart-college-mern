@@ -256,6 +256,11 @@ export default function CreateFeeStructure() {
     installments.reduce((sum, i) => sum + Number(i.amount || 0), 0) * 100
   ) / 100;
 
+  const numTotalFee = Number(totalFee) || 0;
+  const isInstallmentMatch = numTotalFee > 0 && Math.abs(installmentSum - numTotalFee) < 0.01;
+  const installmentDiff = Math.round((numTotalFee - installmentSum) * 100) / 100;
+  const allocationPct = numTotalFee > 0 ? Math.min(100, (installmentSum / numTotalFee) * 100) : 0;
+
   /* ================= SUBMIT ================= */
   const handleSubmit = async () => {
     if (loading) return;
@@ -449,325 +454,219 @@ export default function CreateFeeStructure() {
         </div>
       )}
 
-      {/* FORM CARD */}
-      <div className="erp-form-card animate-fade-in">
-        <div className="erp-form-header">
-          <div className="erp-form-title">
-            <FaFileInvoice className="erp-form-icon" />
-            <h3>Fee Structure Configuration</h3>
-          </div>
-          <div className="erp-form-subtitle">
-            Fill in all required fields marked with <span className="required">*</span>. Ensure installment amounts match total fee.
-          </div>
-        </div>
-
-        <form className="erp-form">
-          {/* BASIC INFO SECTION */}
-          <div className="erp-form-section">
-            <h4 className="erp-section-title">
-              <FaUniversity className="erp-section-icon" />
-              Academic Details
-            </h4>
-            
-            <div className="erp-row">
-              <div className="erp-col-4">
-                <div className="erp-form-group">
-                  <label className="erp-label" htmlFor="field-department">
-                    <FaUniversity className="erp-label-icon" />
-                    Department <span className="required">*</span>
-                  </label>
-                  <select
-                    id="field-department"
-                    data-field="department_id"
-                    className={`erp-select ${fieldErrors.department_id ? "erp-input-error" : ""}`}
-                    value={department_id}
-                    aria-invalid={Boolean(fieldErrors.department_id)}
-                    aria-describedby={fieldErrors.department_id ? "err-dept" : undefined}
-                    onChange={(e) => {
-                      setDepartmentId(e.target.value);
-                      setCourseId("");
-                      loadCourses(e.target.value);
-                      clearFieldError("department_id");
-                    }}
-                  >
-                    <option value="">-- Select Department --</option>
-                    {departments.map((d) => (
-                      <option key={d._id} value={d._id}>
-                        {d.name} {d.code && `(${d.code})`}
-                      </option>
-                    ))}
-                  </select>
-                  {fieldErrors.department_id ? (
-                    <div id="err-dept" className="erp-field-error" role="alert">
-                      <FaExclamationTriangle /> {fieldErrors.department_id}
-                    </div>
-                  ) : (
-                    <div className="erp-hint-text">
-                      <FaInfoCircle className="erp-hint-icon" />
-                      Select the academic department
-                    </div>
-                  )}
-                </div>
-              </div>
-              
-              <div className="erp-col-4">
-                <div className="erp-form-group">
-                  <label className="erp-label" htmlFor="field-course">
-                    <FaLayerGroup className="erp-label-icon" />
-                    Course <span className="required">*</span>
-                  </label>
-                  <select
-                    id="field-course"
-                    data-field="course_id"
-                    className={`erp-select ${fieldErrors.course_id ? "erp-input-error" : ""}`}
-                    value={course_id}
-                    aria-invalid={Boolean(fieldErrors.course_id)}
-                    aria-describedby={fieldErrors.course_id ? "err-course" : undefined}
-                    onChange={(e) => {
-                      setCourseId(e.target.value);
-                      clearFieldError("course_id");
-                    }}
-                    disabled={!department_id}
-                  >
-                    <option value="">-- Select Course --</option>
-                    {Array.isArray(courses) && courses.map((c) => (
-                      <option key={c._id} value={c._id}>
-                        {c.name} ({c.code})
-                      </option>
-                    ))}
-                  </select>
-                  {fieldErrors.course_id ? (
-                    <div id="err-course" className="erp-field-error" role="alert">
-                      <FaExclamationTriangle /> {fieldErrors.course_id}
-                    </div>
-                  ) : (
-                    <div className="erp-hint-text">
-                      <FaInfoCircle className="erp-hint-icon" />
-                      Course must be selected after department
-                    </div>
-                  )}
-                </div>
-              </div>
-              
-              <div className="erp-col-4">
-                <div className="erp-form-group">
-                  <label className="erp-label" htmlFor="field-category">
-                    <FaUsers className="erp-label-icon" />
-                    Category <span className="required">*</span>
-                  </label>
-                  <select
-                    id="field-category"
-                    data-field="category"
-                    className={`erp-select ${fieldErrors.category ? "erp-input-error" : ""}`}
-                    value={category}
-                    aria-invalid={Boolean(fieldErrors.category)}
-                    aria-describedby={fieldErrors.category ? "err-cat" : undefined}
-                    onChange={(e) => {
-                      setCategory(e.target.value);
-                      clearFieldError("category");
-                    }}
-                  >
-                    <option value="">-- Select Category --</option>
-                    <option>GEN</option>
-                    <option>OBC</option>
-                    <option>SC</option>
-                    <option>ST</option>
-                    <option>EWS</option>
-                  </select>
-                  {fieldErrors.category ? (
-                    <div id="err-cat" className="erp-field-error" role="alert">
-                      <FaExclamationTriangle /> {fieldErrors.category}
-                    </div>
-                  ) : (
-                    <div className="erp-hint-text">
-                      <FaInfoCircle className="erp-hint-icon" />
-                      Student reservation category
-                    </div>
-                  )}
-                </div>
-              </div>
-              
-              <div className="erp-col-4">
-                <div className="erp-form-group">
-                  <label className="erp-label" htmlFor="field-totalFee">
-                    <FaRupeeSign className="erp-label-icon" />
-                    Total Fee <span className="required">*</span>
-                  </label>
-                  <div className="erp-input-group">
-                    <span className="erp-input-group-text">
-                      <FaRupeeSign />
-                    </span>
-                    <input
-                      id="field-totalFee"
-                      type="number"
-                      data-field="totalFee"
-                      className={`erp-input ${fieldErrors.totalFee ? "erp-input-error" : ""}`}
-                      value={totalFee}
-                      aria-invalid={Boolean(fieldErrors.totalFee)}
-                      aria-describedby={fieldErrors.totalFee ? "err-totalFee" : undefined}
-                      onChange={(e) => {
-                        setTotalFee(e.target.value);
-                        clearFieldError("totalFee");
-                      }}
-                      placeholder="Enter total fee amount"
-                      readOnly={hasStatutoryBreakdown}
-                      style={hasStatutoryBreakdown ? { backgroundColor: "#f8fafc", cursor: "not-allowed" } : {}}
-                    />
-                  </div>
-                  {fieldErrors.totalFee ? (
-                    <div id="err-totalFee" className="erp-field-error" role="alert">
-                      <FaExclamationTriangle /> {fieldErrors.totalFee}
-                    </div>
-                  ) : (
-                    <div className="erp-hint-text">
-                      <FaInfoCircle className="erp-hint-icon" />
-                      {hasStatutoryBreakdown
-                        ? "Auto-calculated from statutory fee components + GST"
-                        : "Sum of all installment amounts must equal this value"}
-                    </div>
-                  )}
-                </div>
+      {/* FORM LAYOUT */}
+      <form className="fs-layout animate-fade-in" onSubmit={(e) => e.preventDefault()} noValidate>
+        <div className="fs-main">
+          {/* STEP 1: ACADEMIC DETAILS */}
+          <section className="fs-card">
+            <div className="fs-card-head">
+              <span className="fs-step">1</span>
+              <div>
+                <h3 className="fs-card-title">Academic details</h3>
+                <p className="fs-card-sub">Who this fee structure applies to</p>
               </div>
             </div>
-          </div>
-
-          {/* STATUTORY FEE COMPONENTS & GST BREAKDOWN */}
-          <div className="erp-form-section">
-            <h4 className="erp-section-title">
-              <FaPercentage className="erp-section-icon" />
-              Fee Types & Statutory GST Breakdown
-            </h4>
-            <p className="section-description">
-              Enter individual component fees below. GST is automatically calculated based on statutory rates (Tuition 0%, Lab 18%, Sports 18%, Library 0%).
-            </p>
-
-            <div className="erp-row">
-              <div className="erp-col-3">
-                <div className="erp-form-group">
-                  <label className="erp-label">
-                    <FaRupeeSign className="erp-label-icon" />
-                    Tuition Fee (0% GST - Exempt)
-                  </label>
-                  <div className="erp-input-group">
-                    <span className="erp-input-group-text"><FaRupeeSign /></span>
-                    <input
-                      type="number"
-                      className="erp-input"
-                      value={tuitionFee}
-                      onChange={(e) => setTuitionFee(e.target.value)}
-                      placeholder="e.g. 50000"
-                      min="0"
-                    />
+            <div className="fs-grid fs-grid--3">
+              <div className="fs-field">
+                <label className="fs-label" htmlFor="field-department">
+                  Department <span className="required">*</span>
+                </label>
+                <select
+                  id="field-department"
+                  data-field="department_id"
+                  className={`fs-input ${fieldErrors.department_id ? "erp-input-error" : ""}`}
+                  value={department_id}
+                  aria-invalid={Boolean(fieldErrors.department_id)}
+                  aria-describedby={fieldErrors.department_id ? "err-dept" : undefined}
+                  onChange={(e) => {
+                    setDepartmentId(e.target.value);
+                    setCourseId("");
+                    loadCourses(e.target.value);
+                    clearFieldError("department_id");
+                  }}
+                >
+                  <option value="">Select department</option>
+                  {departments.map((d) => (
+                    <option key={d._id} value={d._id}>
+                      {d.name} {d.code && `(${d.code})`}
+                    </option>
+                  ))}
+                </select>
+                {fieldErrors.department_id && (
+                  <div id="err-dept" className="erp-field-error" role="alert">
+                    <FaExclamationTriangle /> {fieldErrors.department_id}
                   </div>
-                </div>
+                )}
               </div>
 
-              <div className="erp-col-3">
-                <div className="erp-form-group">
-                  <label className="erp-label">
-                    <FaRupeeSign className="erp-label-icon" />
-                    Lab Fee (18% GST)
-                  </label>
-                  <div className="erp-input-group">
-                    <span className="erp-input-group-text"><FaRupeeSign /></span>
-                    <input
-                      type="number"
-                      className="erp-input"
-                      value={labFee}
-                      onChange={(e) => setLabFee(e.target.value)}
-                      placeholder="e.g. 10000"
-                      min="0"
-                    />
+              <div className="fs-field">
+                <label className="fs-label" htmlFor="field-course">
+                  Course <span className="required">*</span>
+                </label>
+                <select
+                  id="field-course"
+                  data-field="course_id"
+                  className={`fs-input ${fieldErrors.course_id ? "erp-input-error" : ""}`}
+                  value={course_id}
+                  aria-invalid={Boolean(fieldErrors.course_id)}
+                  aria-describedby={fieldErrors.course_id ? "err-course" : undefined}
+                  onChange={(e) => {
+                    setCourseId(e.target.value);
+                    clearFieldError("course_id");
+                  }}
+                  disabled={!department_id}
+                >
+                  <option value="">Select course</option>
+                  {Array.isArray(courses) && courses.map((c) => (
+                    <option key={c._id} value={c._id}>
+                      {c.name} ({c.code})
+                    </option>
+                  ))}
+                </select>
+                {fieldErrors.course_id ? (
+                  <div id="err-course" className="erp-field-error" role="alert">
+                    <FaExclamationTriangle /> {fieldErrors.course_id}
                   </div>
-                </div>
+                ) : !department_id ? (
+                  <div className="fs-hint">Select a department first</div>
+                ) : null}
               </div>
 
-              <div className="erp-col-3">
-                <div className="erp-form-group">
-                  <label className="erp-label">
-                    <FaRupeeSign className="erp-label-icon" />
-                    Sports Fee (18% GST)
-                  </label>
-                  <div className="erp-input-group">
-                    <span className="erp-input-group-text"><FaRupeeSign /></span>
-                    <input
-                      type="number"
-                      className="erp-input"
-                      value={sportsFee}
-                      onChange={(e) => setSportsFee(e.target.value)}
-                      placeholder="e.g. 5000"
-                      min="0"
-                    />
+              <div className="fs-field">
+                <label className="fs-label" htmlFor="field-category">
+                  Category <span className="required">*</span>
+                </label>
+                <select
+                  id="field-category"
+                  data-field="category"
+                  className={`fs-input ${fieldErrors.category ? "erp-input-error" : ""}`}
+                  value={category}
+                  aria-invalid={Boolean(fieldErrors.category)}
+                  aria-describedby={fieldErrors.category ? "err-cat" : undefined}
+                  onChange={(e) => {
+                    setCategory(e.target.value);
+                    clearFieldError("category");
+                  }}
+                >
+                  <option value="">Select category</option>
+                  <option>GEN</option>
+                  <option>OBC</option>
+                  <option>SC</option>
+                  <option>ST</option>
+                  <option>EWS</option>
+                </select>
+                {fieldErrors.category && (
+                  <div id="err-cat" className="erp-field-error" role="alert">
+                    <FaExclamationTriangle /> {fieldErrors.category}
                   </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* STEP 2: FEE COMPONENTS */}
+          <section className="fs-card">
+            <div className="fs-card-head">
+              <span className="fs-step">2</span>
+              <div>
+                <h3 className="fs-card-title">Fee components</h3>
+                <p className="fs-card-sub">GST is added automatically: Lab &amp; Sports 18%, Tuition &amp; Library exempt</p>
+              </div>
+            </div>
+            <div className="fs-grid fs-grid--4">
+              <div className="fs-field">
+                <label className="fs-label" htmlFor="field-tuitionFee">
+                  Tuition fee <span className="fs-tag">GST exempt</span>
+                </label>
+                <div className="fs-input-group">
+                  <span className="fs-prefix">₹</span>
+                  <input id="field-tuitionFee" type="number" min="0" className="fs-input" value={tuitionFee} onChange={(e) => setTuitionFee(e.target.value)} placeholder="50000" />
                 </div>
               </div>
-
-              <div className="erp-col-3">
-                <div className="erp-form-group">
-                  <label className="erp-label">
-                    <FaRupeeSign className="erp-label-icon" />
-                    Library Fee (0% GST - Exempt)
-                  </label>
-                  <div className="erp-input-group">
-                    <span className="erp-input-group-text"><FaRupeeSign /></span>
-                    <input
-                      type="number"
-                      className="erp-input"
-                      value={libraryFee}
-                      onChange={(e) => setLibraryFee(e.target.value)}
-                      placeholder="e.g. 2000"
-                      min="0"
-                    />
-                  </div>
+              <div className="fs-field">
+                <label className="fs-label" htmlFor="field-labFee">
+                  Lab fee <span className="fs-tag fs-tag--gst">18% GST</span>
+                </label>
+                <div className="fs-input-group">
+                  <span className="fs-prefix">₹</span>
+                  <input id="field-labFee" type="number" min="0" className="fs-input" value={labFee} onChange={(e) => setLabFee(e.target.value)} placeholder="10000" />
+                </div>
+                {numLab > 0 && <div className="fs-hint fs-hint--gst">+ ₹{labGst.toLocaleString("en-IN")} GST</div>}
+              </div>
+              <div className="fs-field">
+                <label className="fs-label" htmlFor="field-sportsFee">
+                  Sports fee <span className="fs-tag fs-tag--gst">18% GST</span>
+                </label>
+                <div className="fs-input-group">
+                  <span className="fs-prefix">₹</span>
+                  <input id="field-sportsFee" type="number" min="0" className="fs-input" value={sportsFee} onChange={(e) => setSportsFee(e.target.value)} placeholder="5000" />
+                </div>
+                {numSports > 0 && <div className="fs-hint fs-hint--gst">+ ₹{sportsGst.toLocaleString("en-IN")} GST</div>}
+              </div>
+              <div className="fs-field">
+                <label className="fs-label" htmlFor="field-libraryFee">
+                  Library fee <span className="fs-tag">GST exempt</span>
+                </label>
+                <div className="fs-input-group">
+                  <span className="fs-prefix">₹</span>
+                  <input id="field-libraryFee" type="number" min="0" className="fs-input" value={libraryFee} onChange={(e) => setLibraryFee(e.target.value)} placeholder="2000" />
                 </div>
               </div>
             </div>
 
-            {/* LIVE PREVIEW OF GST AND TOTAL */}
-            {hasStatutoryBreakdown && (
-              <div
-                style={{
-                  background: "#f0f7ff",
-                  border: "1px solid #bfdbfe",
-                  borderRadius: "8px",
-                  padding: "16px",
-                  marginTop: "16px",
-                }}
-              >
-                <h5 style={{ margin: "0 0 12px 0", color: "#1e40af", display: "flex", alignItems: "center", gap: "8px" }}>
-                  <FaFileInvoice /> Live GST & Total Fee Preview
-                </h5>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px", marginBottom: "12px" }}>
-                  <div>
-                    <span style={{ fontSize: "12px", color: "#64748b" }}>Base Fee (Pre-tax)</span>
-                    <div style={{ fontSize: "16px", fontWeight: "600", color: "#0f172a" }}>₹{totalBaseAmount.toLocaleString("en-IN")}</div>
-                  </div>
-                  <div>
-                    <span style={{ fontSize: "12px", color: "#64748b" }}>Total GST</span>
-                    <div style={{ fontSize: "16px", fontWeight: "600", color: "#2563eb" }}>₹{totalGstAmount.toLocaleString("en-IN")}</div>
-                  </div>
-                  <div>
-                    <span style={{ fontSize: "12px", color: "#64748b" }}>Gross Total (Base + GST)</span>
-                    <div style={{ fontSize: "18px", fontWeight: "700", color: "#16a34a" }}>₹{grossCalculatedTotal.toLocaleString("en-IN")}</div>
-                  </div>
-                </div>
-                <div style={{ fontSize: "12px", color: "#475569", borderTop: "1px solid #e2e8f0", paddingTop: "8px" }}>
-                  <strong>Tax Breakdown:</strong> Tuition (0%): ₹0 | Lab (18%): ₹{labGst.toLocaleString("en-IN")} | Sports (18%): ₹{sportsGst.toLocaleString("en-IN")} | Library (0%): ₹0
-                </div>
+            <div className="fs-field fs-total-field">
+              <label className="fs-label" htmlFor="field-totalFee">
+                Total fee <span className="required">*</span>
+              </label>
+              <div className="fs-input-group">
+                <span className="fs-prefix">₹</span>
+                <input
+                  id="field-totalFee"
+                  type="number"
+                  data-field="totalFee"
+                  className={`fs-input ${fieldErrors.totalFee ? "erp-input-error" : ""}`}
+                  value={totalFee}
+                  aria-invalid={Boolean(fieldErrors.totalFee)}
+                  aria-describedby={fieldErrors.totalFee ? "err-totalFee" : undefined}
+                  onChange={(e) => {
+                    setTotalFee(e.target.value);
+                    clearFieldError("totalFee");
+                  }}
+                  placeholder="Enter total fee amount"
+                  readOnly={hasStatutoryBreakdown}
+                />
               </div>
-            )}
-          </div>
+              {fieldErrors.totalFee ? (
+                <div id="err-totalFee" className="erp-field-error" role="alert">
+                  <FaExclamationTriangle /> {fieldErrors.totalFee}
+                </div>
+              ) : (
+                <div className="fs-hint">
+                  {hasStatutoryBreakdown
+                    ? "Auto-calculated from components + GST"
+                    : "Enter manually, or fill the components above"}
+                </div>
+              )}
+            </div>
+          </section>
 
-          {/* INSTALLMENTS SECTION */}
-          <div className="erp-form-section">
-            <h4 className="erp-section-title">
-              <FaListOl className="erp-section-icon" />
-              Payment Installments
-            </h4>
-            <p className="section-description">
-              Add multiple payment installments with due dates. Total must match the fee amount above.
-            </p>
-            
+          {/* STEP 3: INSTALLMENTS */}
+          <section className="fs-card">
+            <div className="fs-card-head">
+              <span className="fs-step">3</span>
+              <div>
+                <h3 className="fs-card-title">Payment installments</h3>
+                <p className="fs-card-sub">Split the total fee into due dates</p>
+              </div>
+            </div>
+
+            <div className="fs-inst-head" aria-hidden="true">
+              <span>Name</span>
+              <span>Amount</span>
+              <span>Due date</span>
+              <span />
+            </div>
+
             {installments.map((i, index) => {
               const instErr = fieldErrors.installments?.[index] || {};
               const nameErrId = `err-inst-${index}-name`;
@@ -775,230 +674,169 @@ export default function CreateFeeStructure() {
               const dueErrId = `err-inst-${index}-due`;
 
               return (
-                <div className="installment-row" key={index}>
-                  <div className="erp-row">
-                    <div className="erp-col-4">
-                      <div className="erp-form-group">
-                        <label className="erp-label">
-                          <FaPercentage className="erp-label-icon" />
-                          Installment Name <span className="required">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          data-field={`installments[${index}].name`}
-                          className={`erp-input ${instErr.name ? "erp-input-error" : ""}`}
-                          placeholder={`Installment ${index + 1} name`}
-                          value={i.name}
-                          aria-invalid={Boolean(instErr.name)}
-                          aria-describedby={instErr.name ? nameErrId : undefined}
-                          onChange={(e) =>
-                            handleInstallmentChange(index, "name", e.target.value)
-                          }
-                        />
-                        {instErr.name && (
-                          <div id={nameErrId} className="erp-field-error" role="alert">
-                            <FaExclamationTriangle /> {instErr.name}
-                          </div>
-                        )}
+                <div className="fs-inst-row" key={index}>
+                  <div className="fs-inst-cell">
+                    <span className="fs-inst-mlabel">Name</span>
+                    <input
+                      type="text"
+                      data-field={`installments[${index}].name`}
+                      className={`fs-input ${instErr.name ? "erp-input-error" : ""}`}
+                      placeholder={`Installment ${index + 1} name`}
+                      aria-label={`Installment ${index + 1} name`}
+                      value={i.name}
+                      aria-invalid={Boolean(instErr.name)}
+                      aria-describedby={instErr.name ? nameErrId : undefined}
+                      onChange={(e) => handleInstallmentChange(index, "name", e.target.value)}
+                    />
+                    {instErr.name && (
+                      <div id={nameErrId} className="erp-field-error" role="alert">
+                        <FaExclamationTriangle /> {instErr.name}
                       </div>
+                    )}
+                  </div>
+                  <div className="fs-inst-cell">
+                    <span className="fs-inst-mlabel">Amount</span>
+                    <div className="fs-input-group">
+                      <span className="fs-prefix">₹</span>
+                      <input
+                        type="number"
+                        data-field={`installments[${index}].amount`}
+                        className={`fs-input ${instErr.amount ? "erp-input-error" : ""}`}
+                        placeholder="0"
+                        aria-label={`Installment ${index + 1} amount`}
+                        value={i.amount}
+                        aria-invalid={Boolean(instErr.amount)}
+                        aria-describedby={instErr.amount ? amountErrId : undefined}
+                        onChange={(e) => handleInstallmentChange(index, "amount", e.target.value)}
+                      />
                     </div>
-                    
-                    <div className="erp-col-3">
-                      <div className="erp-form-group">
-                        <label className="erp-label">
-                          <FaRupeeSign className="erp-label-icon" />
-                          Amount (₹) <span className="required">*</span>
-                        </label>
-                        <div className="erp-input-group">
-                          <span className="erp-input-group-text">
-                            <FaRupeeSign />
-                          </span>
-                          <input
-                            type="number"
-                            data-field={`installments[${index}].amount`}
-                            className={`erp-input ${instErr.amount ? "erp-input-error" : ""}`}
-                            placeholder="Amount"
-                            value={i.amount}
-                            aria-invalid={Boolean(instErr.amount)}
-                            aria-describedby={instErr.amount ? amountErrId : undefined}
-                            onChange={(e) =>
-                              handleInstallmentChange(index, "amount", e.target.value)
-                            }
-                          />
-                        </div>
-                        {instErr.amount && (
-                          <div id={amountErrId} className="erp-field-error" role="alert">
-                            <FaExclamationTriangle /> {instErr.amount}
-                          </div>
-                        )}
+                    {instErr.amount && (
+                      <div id={amountErrId} className="erp-field-error" role="alert">
+                        <FaExclamationTriangle /> {instErr.amount}
                       </div>
-                    </div>
-                    
-                    <div className="erp-col-3">
-                      <div className="erp-form-group">
-                        <label className="erp-label">
-                          <FaCalendarAlt className="erp-label-icon" />
-                          Due Date <span className="required">*</span>
-                        </label>
-                        <div className="erp-input-group">
-                          <span className="erp-input-group-text">
-                            <FaCalendarAlt />
-                          </span>
-                          <input
-                            type="date"
-                            data-field={`installments[${index}].dueDate`}
-                            className={`erp-input ${instErr.dueDate ? "erp-input-error" : ""}`}
-                            value={i.dueDate}
-                            min={new Date().toISOString().split("T")[0]}
-                            aria-invalid={Boolean(instErr.dueDate)}
-                            aria-describedby={instErr.dueDate ? dueErrId : undefined}
-                            onChange={(e) =>
-                              handleInstallmentChange(index, "dueDate", e.target.value)
-                            }
-                          />
-                        </div>
-                        {instErr.dueDate && (
-                          <div id={dueErrId} className="erp-field-error" role="alert">
-                            <FaExclamationTriangle /> {instErr.dueDate}
-                          </div>
-                        )}
+                    )}
+                  </div>
+                  <div className="fs-inst-cell">
+                    <span className="fs-inst-mlabel">Due date</span>
+                    <input
+                      type="date"
+                      data-field={`installments[${index}].dueDate`}
+                      className={`fs-input ${instErr.dueDate ? "erp-input-error" : ""}`}
+                      aria-label={`Installment ${index + 1} due date`}
+                      value={i.dueDate}
+                      min={new Date().toISOString().split("T")[0]}
+                      aria-invalid={Boolean(instErr.dueDate)}
+                      aria-describedby={instErr.dueDate ? dueErrId : undefined}
+                      onChange={(e) => handleInstallmentChange(index, "dueDate", e.target.value)}
+                    />
+                    {instErr.dueDate && (
+                      <div id={dueErrId} className="erp-field-error" role="alert">
+                        <FaExclamationTriangle /> {instErr.dueDate}
                       </div>
-                    </div>
-                    
-                    <div className="erp-col-2 installment-delete-column">
-                      {installments.length > 1 && (
-                        <div className="erp-form-group installment-delete-form-group">
-                          <div className="erp-label installment-delete-label" aria-hidden="true">
-                            <FaCalendarAlt className="erp-label-icon" />
-                            Due Date <span className="required">*</span>
-                          </div>
-                          <div className="installment-delete-control">
-                            <div
-                              className="erp-input installment-delete-control-sizer"
-                              aria-hidden="true"
-                            >
-                              &nbsp;
-                            </div>
-                            <button
-                              type="button"
-                              className="erp-btn erp-btn-danger erp-btn-icon-only"
-                              onClick={() => removeInstallment(index)}
-                              title="Remove installment"
-                            >
-                              <FaTrash className="shake" />
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                    )}
+                  </div>
+                  <div className="fs-inst-del">
+                    {installments.length > 1 && (
+                      <button
+                        type="button"
+                        className="fs-icon-btn"
+                        onClick={() => removeInstallment(index)}
+                        title="Remove installment"
+                        aria-label={`Remove installment ${index + 1}`}
+                      >
+                        <FaTrash />
+                      </button>
+                    )}
                   </div>
                 </div>
               );
             })}
-            
-            <div className="add-installment-btn-container" style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
-              <button
-                type="button"
-                className="erp-btn erp-btn-outline-primary add-installment-btn"
-                onClick={addInstallment}
-              >
-                <FaPlus className="erp-btn-icon pulse" />
-                <span>Add Installment</span>
+
+            <div className="fs-inst-actions">
+              <button type="button" className="fs-btn fs-btn--secondary" onClick={addInstallment}>
+                <FaPlus />
+                <span>Add installment</span>
               </button>
               <button
                 type="button"
-                className="erp-btn erp-btn-outline-secondary"
+                className="fs-btn fs-btn--secondary"
                 onClick={handleSplitEqually}
                 disabled={!totalFee || Number(totalFee) <= 0 || installments.length === 0}
                 title="Distribute total fee evenly among installments"
-                style={{
-                  background: "#f8fafc",
-                  border: "2px solid #cbd5e1",
-                  color: "#334155",
-                  fontWeight: 600,
-                  borderRadius: "10px",
-                }}
               >
-                <FaBolt className="erp-btn-icon" style={{ color: "#d97706" }} />
-                <span>Split Equally</span>
+                <FaBolt />
+                <span>Split equally</span>
               </button>
             </div>
-            
-            {(() => {
-              const numTotal = Number(totalFee) || 0;
-              const isMatch = numTotal > 0 && Math.abs(installmentSum - numTotal) < 0.01;
-              const diff = Math.round((numTotal - installmentSum) * 100) / 100;
 
-              return (
-                <div className="installment-total-card" data-field="installmentTotal">
-                  <div className="installment-total-label">
-                    <FaListOl className="total-icon" />
-                    <span>Installment Total:</span>
-                  </div>
-                  <div className={`installment-total-amount ${
-                    isMatch
-                      ? "match installment-total-ok"
-                      : numTotal > 0
-                      ? "mismatch installment-total-bad"
-                      : ""
-                  }`}>
-                    <FaRupeeSign className="rupee-icon" />
-                    {installmentSum.toLocaleString("en-IN")} / ₹{numTotal.toLocaleString("en-IN")}
-                    {isMatch && (
-                      <span className="match-indicator installment-total-ok">✓ Matches Total</span>
-                    )}
-                    {!isMatch && numTotal > 0 && diff > 0 && (
-                      <span className="mismatch-indicator installment-total-bad">Remaining: ₹{diff.toLocaleString("en-IN")}</span>
-                    )}
-                    {!isMatch && numTotal > 0 && diff < 0 && (
-                      <span className="mismatch-indicator installment-total-bad">Exceeds by: ₹{Math.abs(diff).toLocaleString("en-IN")}</span>
-                    )}
-                  </div>
-                  {fieldErrors.installmentTotal && (
-                    <div className="erp-field-error installment-error-banner" role="alert">
-                      <FaExclamationTriangle /> {fieldErrors.installmentTotal}
-                    </div>
-                  )}
+            <div data-field="installmentTotal">
+              {fieldErrors.installmentTotal && (
+                <div className="erp-field-error installment-error-banner" role="alert">
+                  <FaExclamationTriangle /> {fieldErrors.installmentTotal}
                 </div>
-              );
-            })()}
-          </div>
-
-          {/* FORM ACTIONS */}
-          <div className="erp-form-footer">
-            <div className="erp-footer-left">
-              <button
-                type="button"
-                className="erp-btn erp-btn-secondary erp-btn-lg"
-                onClick={() => window.history.back()}
-              >
-                <FaArrowLeft className="erp-btn-icon" />
-                <span>Cancel</span>
-              </button>
+              )}
             </div>
-            <div className="erp-footer-right">
+          </section>
+        </div>
+
+        {/* SUMMARY */}
+        <aside className="fs-summary">
+          <div className="fs-card fs-summary-card">
+            <h3 className="fs-card-title">Fee summary</h3>
+            {hasStatutoryBreakdown && (
+              <>
+                <div className="fs-sum-row"><span>Components</span><strong>₹{totalBaseAmount.toLocaleString("en-IN")}</strong></div>
+                <div className="fs-sum-row"><span>GST</span><strong>₹{totalGstAmount.toLocaleString("en-IN")}</strong></div>
+              </>
+            )}
+            <div className="fs-sum-row fs-sum-row--total"><span>Total fee</span><strong>₹{numTotalFee.toLocaleString("en-IN")}</strong></div>
+
+            <div className={`fs-progress ${isInstallmentMatch ? "fs-progress--ok" : installmentDiff < 0 ? "fs-progress--over" : ""}`}>
+              <span style={{ width: `${allocationPct}%` }} />
+            </div>
+            <div className="fs-sum-row"><span>Allocated to installments</span><strong>₹{installmentSum.toLocaleString("en-IN")}</strong></div>
+
+            {numTotalFee <= 0 ? (
+              <span className="fs-chip fs-chip--muted">Enter the total fee to begin</span>
+            ) : isInstallmentMatch ? (
+              <span className="fs-chip fs-chip--ok"><FaCheckCircle /> Fully allocated</span>
+            ) : installmentDiff > 0 ? (
+              <span className="fs-chip fs-chip--warn">₹{installmentDiff.toLocaleString("en-IN")} left to allocate</span>
+            ) : (
+              <span className="fs-chip fs-chip--bad">₹{Math.abs(installmentDiff).toLocaleString("en-IN")} over total</span>
+            )}
+
+            <div className="fs-summary-actions">
               <button
                 type="button"
-                className="erp-btn erp-btn-primary erp-btn-lg erp-btn-shadow"
+                className="fs-btn fs-btn--primary fs-btn--block"
                 onClick={handleSubmit}
                 disabled={loading}
               >
                 {loading ? (
                   <>
-                    <FaSpinner className="erp-btn-icon spin" />
-                    <span>Creating Structure...</span>
+                    <FaSpinner className="spin" />
+                    <span>Creating structure...</span>
                   </>
                 ) : (
                   <>
-                    <FaSave className="erp-btn-icon pulse" />
-                    <span>Create Fee Structure</span>
+                    <FaSave />
+                    <span>Create fee structure</span>
                   </>
                 )}
               </button>
+              <button
+                type="button"
+                className="fs-btn fs-btn--secondary fs-btn--block"
+                onClick={() => window.history.back()}
+              >
+                <FaArrowLeft />
+                <span>Cancel</span>
+              </button>
             </div>
           </div>
-        </form>
-      </div>
+        </aside>
+      </form>
 
       {/* STYLES */}
       <style>{`
@@ -2058,10 +1896,82 @@ export default function CreateFeeStructure() {
   color: #b91c1c;
 }
 
-.required {
+        .required {
   color: #ef4444;
   margin-left: 2px;
   font-weight: bold;
+}
+
+/* ================= FEE STRUCTURE REDESIGN ================= */
+.fs-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.fs-main { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.fs-card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(15, 58, 74, .04); }
+.fs-card-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+.fs-step { width: 26px; height: 26px; flex: 0 0 auto; margin-top: 1px; border-radius: 50%; background: #e8f0f6; color: #1a4b6d; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.fs-card-title { margin: 0; font-size: 16px; font-weight: 700; color: #1a4b6d; }
+.fs-card-sub { margin: 2px 0 0; font-size: 12.5px; color: #64748b; }
+.fs-grid { display: grid; gap: 14px; }
+.fs-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fs-grid--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.fs-field { min-width: 0; }
+.fs-label { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: #334155; }
+.fs-tag { margin-left: auto; padding: 1px 7px; border-radius: 999px; background: #f1f5f9; color: #64748b; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.fs-tag--gst { background: #fff4e5; color: #b45309; }
+.fs-input { width: 100%; box-sizing: border-box; height: 40px; padding: 0 12px; border: 1px solid #d5dee6; border-radius: 8px; background: #ffffff; font-size: 14px; color: #1e293b; outline: none; transition: border-color .15s ease, box-shadow .15s ease; }
+.fs-input:focus { border-color: #1a4b6d; box-shadow: 0 0 0 3px rgba(26, 75, 109, .12); }
+.fs-input:disabled, .fs-input[readonly] { background: #f8fafc; color: #475569; cursor: not-allowed; }
+.fs-input-group { position: relative; }
+.fs-prefix { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 14px; color: #64748b; pointer-events: none; }
+.fs-input-group .fs-input { padding-left: 28px; }
+.fs-hint { margin-top: 5px; font-size: 12px; color: #64748b; }
+.fs-hint--gst { color: #b45309; }
+.fs-total-field { margin-top: 16px; padding-top: 16px; border-top: 1px solid #eef2f6; max-width: 360px; }
+.fs-inst-head, .fs-inst-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) 36px; gap: 10px; }
+.fs-inst-head { margin-bottom: 6px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #64748b; }
+.fs-inst-row { align-items: start; margin-bottom: 10px; }
+.fs-inst-cell { min-width: 0; }
+.fs-inst-mlabel { display: none; }
+.fs-inst-del { display: flex; align-items: center; height: 40px; }
+.fs-icon-btn { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; border: 1px solid #f1c4c4; border-radius: 8px; background: #ffffff; color: #dc2626; cursor: pointer; transition: background-color .15s ease; }
+.fs-icon-btn:hover { background: #fef2f2; }
+.fs-inst-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.fs-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 8px; font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background-color .15s ease, border-color .15s ease, filter .15s ease; }
+.fs-btn:disabled { opacity: .55; cursor: not-allowed; }
+.fs-btn--secondary { background: #ffffff; color: #1a4b6d; border: 1px solid #c9d6e0; }
+.fs-btn--secondary:hover:not(:disabled) { border-color: #1a4b6d; background: #f6f9fb; }
+.fs-btn--primary { background: #1a4b6d; color: #ffffff; border: 1px solid #1a4b6d; }
+.fs-btn--primary:hover:not(:disabled) { filter: brightness(1.1); }
+.fs-btn--block { width: 100%; height: 42px; }
+.fs-summary { position: sticky; top: 16px; min-width: 0; }
+.fs-summary-card .fs-card-title { margin-bottom: 12px; }
+.fs-sum-row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; font-size: 13px; color: #64748b; }
+.fs-sum-row strong { color: #1e293b; font-weight: 600; }
+.fs-sum-row--total { margin-top: 6px; padding-top: 10px; border-top: 1px solid #eef2f6; font-size: 14px; }
+.fs-sum-row--total strong { font-size: 18px; color: #1a4b6d; }
+.fs-progress { height: 6px; margin: 12px 0 6px; border-radius: 999px; background: #edf2f6; overflow: hidden; }
+.fs-progress > span { display: block; height: 100%; border-radius: 999px; background: #1a4b6d; transition: width .2s ease; }
+.fs-progress--ok > span { background: #10b981; }
+.fs-progress--over > span { background: #ef4444; }
+.fs-chip { display: inline-flex; align-items: center; gap: 5px; margin: 6px 0 16px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.fs-chip--ok { background: #e7f6ee; color: #047857; }
+.fs-chip--warn { background: #fff4e5; color: #b45309; }
+.fs-chip--bad { background: #fef2f2; color: #b91c1c; }
+.fs-chip--muted { background: #f1f5f9; color: #64748b; }
+.fs-summary-actions { display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 1199px) {
+  .fs-layout { grid-template-columns: minmax(0, 1fr); }
+  .fs-summary { position: static; }
+  .fs-grid--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 768px) {
+  .fs-grid--3, .fs-grid--4 { grid-template-columns: minmax(0, 1fr); }
+  .fs-card { padding: 16px; }
+  .fs-total-field { max-width: none; }
+  .fs-inst-head { display: none; }
+  .fs-inst-row { grid-template-columns: minmax(0, 1fr) 36px; padding: 12px; border: 1px solid #eef2f6; border-radius: 10px; }
+  .fs-inst-row > .fs-inst-cell { grid-column: 1; }
+  .fs-inst-del { grid-column: 2; grid-row: 1; }
+  .fs-inst-mlabel { display: block; margin-bottom: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #64748b; }
 }
       `}</style>
     </div>
