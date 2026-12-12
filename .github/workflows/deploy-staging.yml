@@ -33,29 +33,66 @@ jobs:
             export NVM_DIR="/home/deploy/.nvm"
             export PATH="/home/deploy/.nvm/versions/node/v20.20.2/bin:$PATH"
             export PM2=/home/deploy/.nvm/versions/node/v20.20.2/bin/pm2
+            DEPLOY_START=$(date +%s)
 
             cd /var/www/edu-novaa-staging/repo
 
             echo "--- git sync ---"
+            BEFORE_SHA=$(git rev-parse HEAD)
             git fetch github
             git reset --hard github/feature/exam-module
+            AFTER_SHA=$(git rev-parse HEAD)
+            echo "Before: $BEFORE_SHA"
+            echo "After:  $AFTER_SHA"
+            if [ "$BEFORE_SHA" = "$AFTER_SHA" ]; then
+              echo "No new commits — redeploying same SHA"
+            else
+              echo "Commits pulled: $(git log --oneline $BEFORE_SHA..$AFTER_SHA | wc -l)"
+            fi
 
             echo "--- backend install ---"
-            cd backend && npm ci --omit=dev && cd ..
+            cd backend
+            npm ci --omit=dev
+            echo "Backend packages: $(ls node_modules | wc -l)"
+            cd ..
 
             echo "--- frontend install & build ---"
-            cd frontend && npm ci && npm run build && cd ..
+            cd frontend
+            npm ci
+            npm run build
+            echo "Frontend dist size: $(du -sh dist | cut -f1)"
+            echo "Frontend dist files: $(find dist -type f | wc -l)"
+            cd ..
 
             echo "--- pm2 reload ---"
             $PM2 reload smart-college-staging
+            sleep 2
+            PM2_STATUS=$($PM2 list | grep smart-college-staging | awk '{print $18}')
+            echo "PM2 status: $PM2_STATUS"
+            if [ "$PM2_STATUS" != "online" ]; then
+              echo "PM2 process not online after reload — last 20 log lines:"
+              $PM2 logs smart-college-staging --lines 20 --nostream
+              exit 1
+            fi
 
             echo "--- health check ---"
             sleep 5
             for i in $(seq 1 6); do
-              STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:5001/health-check)
-              [ "$STATUS" = "200" ] && echo "Health check passed (attempt $i)" && exit 0
-              echo "Attempt $i: HTTP $STATUS — waiting 5s..."
+              RESPONSE=$(curl -s -w "\n%{http_code}" http://localhost:5001/health-check)
+              STATUS=$(echo "$RESPONSE" | tail -1)
+              BODY=$(echo "$RESPONSE" | head -1)
+              if [ "$STATUS" = "200" ]; then
+                echo "Health check passed (attempt $i): $BODY"
+                DEPLOY_END=$(date +%s)
+                echo "--- deploy complete ---"
+                echo "SHA:      $AFTER_SHA"
+                echo "Duration: $((DEPLOY_END - DEPLOY_START))s"
+                echo "Time:     $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+                exit 0
+              fi
+              echo "Attempt $i: HTTP $STATUS — $BODY — waiting 5s..."
               sleep 5
             done
-            echo "Health check failed after 30s"
+            echo "Health check failed after 30s — last 20 PM2 log lines:"
+            $PM2 logs smart-college-staging --lines 20 --nostream
             exit 1
