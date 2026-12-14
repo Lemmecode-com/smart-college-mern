@@ -1730,6 +1730,7 @@ module.exports = {
   generateRegistrationReceiptNumber,
   sanitizePublicRegistrationPayment,
   verifyScopedPaymentToken,
+  handleRegistrationSettlementMismatch,
   settleRegistrationPaymentSuccess,
   updateNonSettledPaymentState,
   processRegistrationRefund,

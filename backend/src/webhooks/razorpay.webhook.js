@@ -421,21 +421,40 @@ async function handlePaymentCaptured(payload, collegeId, webhookEventId = null) 
       payEntity?.currency || regPayment.currency || "INR",
     ).toUpperCase();
 
-    await settleRegistrationPaymentSuccess({
-      paymentId: regPayment._id,
-      collegeId,
-      gateway: "RAZORPAY",
-      razorpayOrderId: payEntity?.order_id || orderEntity?.id || regPayment.activeOrderId,
-      razorpayPaymentId: payEntity?.id || null,
-      transactionId: payEntity?.id || orderEntity?.id,
-      paidAmount:
-        payEntity?.amount !== undefined && payEntity?.amount !== null
-          ? payEntity.amount / 100
-          : regPayment.amount,
-      currency: actualCurrency,
-      webhookEventId,
-      source: "WEBHOOK",
-    });
+    try {
+      await settleRegistrationPaymentSuccess({
+        paymentId: regPayment._id,
+        collegeId,
+        gateway: "RAZORPAY",
+        razorpayOrderId: payEntity?.order_id || orderEntity?.id || regPayment.activeOrderId,
+        razorpayPaymentId: payEntity?.id || null,
+        transactionId: payEntity?.id || orderEntity?.id,
+        paidAmount:
+          payEntity?.amount !== undefined && payEntity?.amount !== null
+            ? payEntity.amount / 100
+            : regPayment.amount,
+        currency: actualCurrency,
+        webhookEventId,
+        source: "WEBHOOK",
+      });
+    } catch (settleErr) {
+      if (
+        ["PAYMENT_TERMINAL_OR_DISPUTED", "PAYMENT_DISPUTED_LOCKED", "PAYMENT_STATE_CONFLICT"].includes(
+          settleErr.code,
+        )
+      ) {
+        logger.logWarning("payment.captured ignored due to terminal/disputed state", {
+          paymentId: regPayment._id,
+          code: settleErr.code,
+          razorpayPaymentId: payEntity?.id,
+          razorpayOrderId: payEntity?.order_id || orderEntity?.id || null,
+          amount: payEntity?.amount ?? null,
+          currency: actualCurrency,
+        });
+      } else {
+        throw settleErr;
+      }
+    }
     return;
   }
 
@@ -713,20 +732,39 @@ async function handleOrderPaid(payload, collegeId, webhookEventId = null) {
   if (regPayment) {
     const orderEntity = order?.entity;
     const payEntity = payload?.payment?.entity;
-    await settleRegistrationPaymentSuccess({
-      paymentId: regPayment._id,
-      collegeId,
-      gateway: "RAZORPAY",
-      razorpayOrderId: orderEntity?.id || regPayment.activeOrderId,
-      razorpayPaymentId: payEntity?.id || null,
-      transactionId: payEntity?.id || orderEntity?.id,
-      paidAmount: orderEntity?.amount_paid
-        ? orderEntity.amount_paid / 100
-        : regPayment.amount,
-      currency: (orderEntity?.currency || regPayment.currency || "INR").toUpperCase(),
-      webhookEventId,
-      source: "WEBHOOK",
-    });
+    try {
+      await settleRegistrationPaymentSuccess({
+        paymentId: regPayment._id,
+        collegeId,
+        gateway: "RAZORPAY",
+        razorpayOrderId: orderEntity?.id || regPayment.activeOrderId,
+        razorpayPaymentId: payEntity?.id || null,
+        transactionId: payEntity?.id || orderEntity?.id,
+        paidAmount: orderEntity?.amount_paid
+          ? orderEntity.amount_paid / 100
+          : regPayment.amount,
+        currency: (orderEntity?.currency || regPayment.currency || "INR").toUpperCase(),
+        webhookEventId,
+        source: "WEBHOOK",
+      });
+    } catch (settleErr) {
+      if (
+        ["PAYMENT_TERMINAL_OR_DISPUTED", "PAYMENT_DISPUTED_LOCKED", "PAYMENT_STATE_CONFLICT"].includes(
+          settleErr.code,
+        )
+      ) {
+        logger.logWarning("order.paid ignored due to terminal/disputed state", {
+          paymentId: regPayment._id,
+          code: settleErr.code,
+          razorpayOrderId: orderEntity?.id || null,
+          razorpayPaymentId: payEntity?.id || null,
+          amount: orderEntity?.amount_paid ?? null,
+          currency: orderEntity?.currency || null,
+        });
+      } else {
+        throw settleErr;
+      }
+    }
     return;
   }
 

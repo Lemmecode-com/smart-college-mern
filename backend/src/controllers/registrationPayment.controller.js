@@ -16,6 +16,7 @@ const collegeRazorpayService = require("../services/collegeRazorpay.service");
 const collegeStripeService = require("../services/collegeStripe.service");
 const { generateRegistrationReceiptPdf } = require("../utils/pdfReceipt");
 const securityAuditService = require("../services/securityAudit.service");
+const logger = require("../utils/logger");
 const {
   REGISTRATION_RESUME_LINK_MESSAGE,
   hashRegistrationResumeEmail,
@@ -31,6 +32,7 @@ const {
   getCollegePublicPaymentOptions,
   sanitizePublicRegistrationPayment,
   verifyScopedPaymentToken,
+  handleRegistrationSettlementMismatch,
   settleRegistrationPaymentSuccess,
   updateNonSettledPaymentState,
   probeGatewayAndReconcileIfPaid,
@@ -981,27 +983,173 @@ exports.verifyRazorpayRegistrationPayment = async (req, res, next) => {
       throw new AppError("Invalid payment signature", 400, "INVALID_SIGNATURE");
     }
 
-    const settled = await settleRegistrationPaymentSuccess({
+    // Fetch the actual payment from Razorpay to verify capture status and amount
+    let paymentEntity;
+    try {
+      const razorpay = await collegeRazorpayService.getRazorpayInstance(payment.college_id);
+      paymentEntity = await razorpay.payments.fetch(razorpay_payment_id);
+    } catch (gatewayErr) {
+      // Gateway unreachable or timeout — do not settle, do not mark FAILED; let client retry
+      throw new AppError(
+        "Unable to verify payment with Razorpay. Please try again in a moment.",
+        503,
+        "GATEWAY_FETCH_ERROR",
+      );
+    }
+
+    if (!paymentEntity) {
+      throw new AppError(
+        "Unable to verify payment with Razorpay. Please try again in a moment.",
+        503,
+        "GATEWAY_FETCH_ERROR",
+      );
+    }
+
+    // Confirm the fetched payment belongs to the order in this request
+    if (paymentEntity.order_id !== razorpay_order_id) {
+      throw new AppError(
+        "Razorpay payment does not belong to the expected order",
+        400,
+        "ORDER_MISMATCH",
+      );
+    }
+
+    if (paymentEntity.status === "captured") {
+      const expectedAmountPaise = Math.round(Number(payment.amount) * 100);
+      const gatewayAmountPaise = Number(paymentEntity.amount);
+      const expectedCurrency = String(payment.currency || "INR").toUpperCase();
+      const gatewayCurrency = String(paymentEntity.currency || "").toUpperCase();
+
+      if (!Number.isFinite(gatewayAmountPaise) || gatewayAmountPaise !== expectedAmountPaise) {
+        logger.logWarning("Razorpay captured amount mismatch on verify", {
+          paymentId: payment._id,
+          razorpayOrderId: razorpay_order_id,
+          razorpayPaymentId: razorpay_payment_id,
+          expectedAmountPaise,
+          gatewayAmountPaise: paymentEntity.amount ?? null,
+          currency: gatewayCurrency || null,
+        });
+        const student = await Student.findById(payment.student_id);
+        await handleRegistrationSettlementMismatch({
+          existing: payment,
+          student,
+          code: "AMOUNT_MISMATCH",
+          eventType: "AMOUNT_MISMATCH_DETECTED",
+          message: `Amount mismatch: expected ${expectedCurrency} ${payment.amount} (${expectedAmountPaise} paise), received ${paymentEntity.amount ?? "missing"} paise`,
+          gateway: "RAZORPAY",
+          gatewayRefId: razorpay_payment_id,
+          webhookEventId: null,
+          actorUser: null,
+          req,
+          source: "VERIFY_API",
+        });
+        throw new AppError("Payment amount mismatch", 400, "AMOUNT_MISMATCH");
+      }
+
+      if (gatewayCurrency !== expectedCurrency) {
+        logger.logWarning("Razorpay captured currency mismatch on verify", {
+          paymentId: payment._id,
+          razorpayOrderId: razorpay_order_id,
+          razorpayPaymentId: razorpay_payment_id,
+          amountPaise: gatewayAmountPaise,
+          expectedCurrency,
+          gatewayCurrency: gatewayCurrency || null,
+        });
+        const student = await Student.findById(payment.student_id);
+        await handleRegistrationSettlementMismatch({
+          existing: payment,
+          student,
+          code: "CURRENCY_MISMATCH",
+          eventType: "CURRENCY_MISMATCH_DETECTED",
+          message: `Currency mismatch: expected ${expectedCurrency}, received ${gatewayCurrency || "missing"}`,
+          gateway: "RAZORPAY",
+          gatewayRefId: razorpay_payment_id,
+          webhookEventId: null,
+          actorUser: null,
+          req,
+          source: "VERIFY_API",
+        });
+        throw new AppError("Payment currency mismatch", 400, "CURRENCY_MISMATCH");
+      }
+
+      const settled = await settleRegistrationPaymentSuccess({
+        paymentId: payment._id,
+        collegeId: payment.college_id,
+        gateway: "RAZORPAY",
+        razorpayOrderId: razorpay_order_id,
+        razorpayPaymentId: razorpay_payment_id,
+        transactionId: razorpay_payment_id,
+        paidAmount: paymentEntity.amount / 100,
+        currency: (paymentEntity.currency || "INR").toUpperCase(),
+        req,
+        source: "VERIFY_API",
+      });
+
+      return ApiResponse.success(
+        res,
+        {
+          alreadyPaid: settled.alreadyPaid,
+          payment: sanitizePublicRegistrationPayment(settled.payment),
+          student: settled.student,
+        },
+        "Registration fee verified. Application is now in the college approval queue.",
+      );
+    }
+
+    if (paymentEntity.status === "authorized") {
+      // Payment authorized but not yet captured — move to PROCESSING, do not settle
+      const updated = await updateNonSettledPaymentState({
+        paymentId: payment._id,
+        targetStatus: REGISTRATION_PAYMENT_STATUS.PROCESSING,
+        gateway: "RAZORPAY",
+        orderId: razorpay_order_id,
+        source: "VERIFY_API",
+      });
+      return ApiResponse.success(
+        res,
+        {
+          alreadyPaid: false,
+          settled: false,
+          processing: true,
+          payment: sanitizePublicRegistrationPayment(updated),
+        },
+        "Payment is authorized and awaiting capture. Your application will be submitted once capture is confirmed.",
+      );
+    }
+
+    if (paymentEntity.status === "failed") {
+      await updateNonSettledPaymentState({
+        paymentId: payment._id,
+        targetStatus: REGISTRATION_PAYMENT_STATUS.FAILED,
+        gateway: "RAZORPAY",
+        orderId: razorpay_order_id,
+        failureReason: `Razorpay payment status: ${paymentEntity.status}`,
+        source: "VERIFY_API",
+      });
+      throw new AppError(
+        "Payment failed at Razorpay. Please retry.",
+        400,
+        "PAYMENT_NOT_CAPTURED",
+      );
+    }
+
+    const updated = await updateNonSettledPaymentState({
       paymentId: payment._id,
-      collegeId: payment.college_id,
+      targetStatus: REGISTRATION_PAYMENT_STATUS.PROCESSING,
       gateway: "RAZORPAY",
-      razorpayOrderId: razorpay_order_id,
-      razorpayPaymentId: razorpay_payment_id,
-      transactionId: razorpay_payment_id,
-      paidAmount: payment.amount,
-      currency: payment.currency || "INR",
-      req,
+      orderId: razorpay_order_id,
+      failureReason: `Razorpay payment status: ${paymentEntity.status}`,
       source: "VERIFY_API",
     });
-
     return ApiResponse.success(
       res,
       {
-        alreadyPaid: settled.alreadyPaid,
-        payment: sanitizePublicRegistrationPayment(settled.payment),
-        student: settled.student,
+        alreadyPaid: false,
+        settled: false,
+        processing: true,
+        payment: sanitizePublicRegistrationPayment(updated),
       },
-      "Registration fee verified. Application is now in the college approval queue.",
+      "Payment is authorized and awaiting capture. Your application will be submitted once capture is confirmed.",
     );
   } catch (error) {
     next(error);

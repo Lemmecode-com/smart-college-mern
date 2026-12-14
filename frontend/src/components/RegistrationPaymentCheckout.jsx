@@ -377,6 +377,18 @@ export default function RegistrationPaymentCheckout({
               const vData = verifyRes.data?.data || verifyRes.data || {};
               if (vData.payment) setPayment(vData.payment);
               if (vData.student) setStudent(vData.student);
+              const settledStatus = ["SUCCESSFUL", "PAID", "WAIVED"].includes(
+                vData.payment?.status,
+              );
+              if (
+                !settledStatus &&
+                (vData.processing || vData.settled === false || vData.payment?.status === "PROCESSING")
+              ) {
+                setInfoMessage(
+                  "Payment is authorized and awaiting capture. Your application will be submitted once capture is confirmed. Please do not pay again — refresh payment status shortly.",
+                );
+                return;
+              }
               setInfoMessage(
                 "Payment verified! Your application is now in the College Approval Queue.",
               );

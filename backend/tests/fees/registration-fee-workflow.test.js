@@ -269,6 +269,20 @@ describe("Issue #608 — Registration Fee Collection & Governance Safeguards", (
         fetch: mockRzpOrdersFetch,
         fetchPayments: mockRzpOrdersFetchPayments,
       },
+      payments: {
+        fetch: jest.fn(async (paymentId) => {
+          const doc = await RegistrationPayment.findOne({})
+            .sort({ createdAt: -1 })
+            .lean();
+          return {
+            id: paymentId,
+            order_id: doc?.activeOrderId || doc?.razorpayOrderId || null,
+            amount: 50000,
+            currency: "INR",
+            status: "captured",
+          };
+        }),
+      },
     });
     jest.spyOn(collegeRazorpayService, "getCollegeRazorpayConfig").mockImplementation(async (cId) => ({
       config: {
