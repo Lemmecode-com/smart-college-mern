@@ -487,7 +487,7 @@ const FeeSetting = () => {
         setEnableRuleOverrides(Boolean(updated.enableRuleOverrides));
       }
       if (updated.disabledRulesCount > 0) {
-        fetchFeeRules();
+        await refreshFeeRules();
         setRegFeeSuccess(
           `Registration fee settings saved. ${updated.disabledRulesCount} rule(s) in the previous currency were paused.`,
         );

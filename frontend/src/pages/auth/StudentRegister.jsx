@@ -292,7 +292,7 @@ export default function StudentRegister() {
         }
       } catch (err) {
         if (
-          axios.isCancel?.(err) ||
+          err?.code === "ERR_CANCELED" ||
           err?.name === "AbortError" ||
           err?.name === "CanceledError"
         ) {
