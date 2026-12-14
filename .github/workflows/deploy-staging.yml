@@ -58,6 +58,9 @@ jobs:
 
             echo "--- frontend install & build ---"
             cd frontend
+            grep -q "^VITE_API_BASE_URL=" .env.production \
+              && sed -i "s|^VITE_API_BASE_URL=.*|VITE_API_BASE_URL=${{ secrets.STAGING_VITE_API_BASE_URL }}|" .env.production \
+              || echo "VITE_API_BASE_URL=${{ secrets.STAGING_VITE_API_BASE_URL }}" >> .env.production
             npm ci
             npm run build
             echo "Frontend dist size: $(du -sh dist | cut -f1)"
