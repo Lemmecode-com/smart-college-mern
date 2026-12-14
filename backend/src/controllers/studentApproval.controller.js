@@ -55,6 +55,7 @@ const assertRegistrationFeeClearedForApproval = async (student) => {
     REGISTRATION_PAYMENT_STATUS.DISPUTED,
     REGISTRATION_PAYMENT_STATUS.CHARGED_BACK,
     REGISTRATION_PAYMENT_STATUS.REFUNDED,
+    REGISTRATION_PAYMENT_STATUS.PARTIALLY_REFUNDED,
   ];
 
   if (
@@ -63,6 +64,7 @@ const assertRegistrationFeeClearedForApproval = async (student) => {
       STUDENT_REGISTRATION_FEE_STATUS.DISPUTE_HOLD,
       STUDENT_REGISTRATION_FEE_STATUS.CHARGED_BACK,
       STUDENT_REGISTRATION_FEE_STATUS.REFUNDED,
+      STUDENT_REGISTRATION_FEE_STATUS.PARTIALLY_REFUNDED,
     ].includes(student.registrationFeeStatus) ||
     (regPayment && blockedDisputeOrRefundStatuses.includes(regPayment.status))
   ) {

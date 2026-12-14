@@ -10,6 +10,7 @@ const ApiResponse = require("../utils/ApiResponse");
 const {
   STUDENT_STATUS,
   REGISTRATION_PAYMENT_STATUS,
+  STUDENT_REGISTRATION_FEE_STATUS,
   WAIVER_STATUS,
 } = require("../utils/constants");
 const collegeRazorpayService = require("../services/collegeRazorpay.service");
@@ -166,7 +167,7 @@ exports.requestRegistrationPaymentResumeLink = async (req, res, next) => {
         student = await Student.findOne({
           college_id: college._id,
           email: normalizedEmail,
-        }).select("fullName email status user_id disputeHold college_id");
+        }).select("fullName email status registrationFeeStatus user_id disputeHold college_id");
         if (student) {
           [payment, user] = await Promise.all([
             RegistrationPayment.findOne({
@@ -183,8 +184,10 @@ exports.requestRegistrationPaymentResumeLink = async (req, res, next) => {
       college &&
         student &&
         student.status === STUDENT_STATUS.PENDING_PAYMENT &&
+        student.registrationFeeStatus !== STUDENT_REGISTRATION_FEE_STATUS.WAIVER_PENDING &&
         user?.isActive === true &&
         payment &&
+        payment.waiver?.status !== WAIVER_STATUS.PENDING_APPROVAL &&
         !RESUME_LINK_INELIGIBLE_STATUSES.has(payment.status) &&
         student.disputeHold === false &&
         payment.dispute?.status !== "OPEN" &&
@@ -265,7 +268,7 @@ exports.redeemRegistrationPaymentResumeLink = async (req, res, next) => {
       Student.findOne({
         _id: payment.student_id,
         college_id: payment.college_id,
-      }).select("fullName email status user_id disputeHold college_id"),
+      }).select("fullName email status registrationFeeStatus user_id disputeHold college_id"),
     ]);
     const user = student
       ? await User.findById(student.user_id).select("isActive")
@@ -306,6 +309,8 @@ exports.redeemRegistrationPaymentResumeLink = async (req, res, next) => {
 
     const eligible =
       student.status === STUDENT_STATUS.PENDING_PAYMENT &&
+      student.registrationFeeStatus !== STUDENT_REGISTRATION_FEE_STATUS.WAIVER_PENDING &&
+      payment.waiver?.status !== WAIVER_STATUS.PENDING_APPROVAL &&
       !RESUME_LINK_INELIGIBLE_STATUSES.has(payment.status) &&
       student.disputeHold === false &&
       payment.dispute?.status !== "OPEN" &&
@@ -433,6 +438,17 @@ exports.createCheckoutOrder = async (req, res, next) => {
       );
     }
 
+    if (
+      payment.waiver?.status === WAIVER_STATUS.PENDING_APPROVAL ||
+      student?.registrationFeeStatus === STUDENT_REGISTRATION_FEE_STATUS.WAIVER_PENDING
+    ) {
+      throw new AppError(
+        "A fee waiver request is pending review for this application. Online checkout is paused until the review is completed.",
+        409,
+        "WAIVER_PENDING_REVIEW",
+      );
+    }
+
     if (SETTLED_STATUSES.has(payment.status)) {
       throw new AppError(
         "Registration fee has already been paid. No additional payment is required.",
@@ -446,6 +462,7 @@ exports.createCheckoutOrder = async (req, res, next) => {
         REGISTRATION_PAYMENT_STATUS.DISPUTED,
         REGISTRATION_PAYMENT_STATUS.CHARGED_BACK,
         REGISTRATION_PAYMENT_STATUS.REFUNDED,
+        REGISTRATION_PAYMENT_STATUS.PARTIALLY_REFUNDED,
       ].includes(payment.status)
     ) {
       throw new AppError(
@@ -460,8 +477,11 @@ exports.createCheckoutOrder = async (req, res, next) => {
       payment.status === REGISTRATION_PAYMENT_STATUS.PROCESSING &&
       ((payment.checkoutLockExpiresAt &&
         new Date(payment.checkoutLockExpiresAt) > now) ||
-        !payment.activeAttemptExpiresAt ||
-        new Date(payment.activeAttemptExpiresAt) > now);
+        (payment.activeAttemptExpiresAt &&
+          new Date(payment.activeAttemptExpiresAt) > now) ||
+        (!payment.activeAttemptExpiresAt &&
+          payment.updatedAt &&
+          new Date(payment.updatedAt).getTime() + 15 * 60 * 1000 > now.getTime()));
 
     if (isProcessingActive) {
       throw new AppError(
@@ -603,6 +623,41 @@ exports.createCheckoutOrder = async (req, res, next) => {
         "A payment attempt is already in progress. Please wait or refresh payment status.",
         409,
         "PAYMENT_IN_PROGRESS",
+      );
+    }
+
+    // If switching away from an open attempt (e.g., Razorpay <-> Stripe), retire the old attempt cleanly
+    if (payment.activeSessionId && requestedGateway !== "stripe") {
+      try {
+        const prevStripe = await collegeStripeService.getStripeInstance(payment.college_id);
+        await prevStripe.checkout.sessions.expire(payment.activeSessionId);
+      } catch (expireErr) {
+        logger.logWarning("Failed to expire prior Stripe session during gateway switch", {
+          paymentId: payment._id,
+          sessionId: payment.activeSessionId,
+          error: expireErr.message,
+        });
+      }
+    }
+    if (
+      (payment.activeOrderId || payment.activeSessionId) &&
+      Array.isArray(lockedDoc.attempts) &&
+      lockedDoc.attempts.some((a) => a.status === REGISTRATION_PAYMENT_STATUS.INITIATED)
+    ) {
+      await RegistrationPayment.updateOne(
+        { _id: payment._id, checkoutLockToken: lockToken },
+        {
+          $set: {
+            "attempts.$[openAttempt].status": REGISTRATION_PAYMENT_STATUS.CANCELLED,
+            "attempts.$[openAttempt].completedAt": now,
+            "attempts.$[openAttempt].failureReason": `Superseded by ${gatewayUpper} checkout`,
+          },
+        },
+        {
+          arrayFilters: [
+            { "openAttempt.status": REGISTRATION_PAYMENT_STATUS.INITIATED },
+          ],
+        },
       );
     }
 
@@ -845,6 +900,7 @@ exports.cancelActiveAttempt = async (req, res, next) => {
         REGISTRATION_PAYMENT_STATUS.DISPUTED,
         REGISTRATION_PAYMENT_STATUS.CHARGED_BACK,
         REGISTRATION_PAYMENT_STATUS.REFUNDED,
+        REGISTRATION_PAYMENT_STATUS.PARTIALLY_REFUNDED,
       ].includes(payment.status)
     ) {
       throw new AppError(
@@ -1331,6 +1387,20 @@ exports.markClientPaymentState = async (req, res, next) => {
     ];
     if (!allowed.includes(targetState)) {
       throw new AppError("Invalid client state transition", 400, "INVALID_STATE");
+    }
+
+    if (
+      targetState === REGISTRATION_PAYMENT_STATUS.PROCESSING &&
+      !payment.activeOrderId &&
+      !payment.activeSessionId &&
+      !orderId &&
+      !sessionId
+    ) {
+      throw new AppError(
+        "Cannot enter PROCESSING state without an active checkout order or session.",
+        409,
+        "INVALID_STATE",
+      );
     }
 
     const updated = await updateNonSettledPaymentState({

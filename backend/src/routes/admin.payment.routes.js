@@ -23,6 +23,7 @@ const {
 const { getAdminReceipt } = require("../controllers/admin.receipt.controller");
 const {
   listRegistrationWaivers,
+  listWaiverEligibleApplicants,
   getRegistrationReconciliationQueue,
   reconcileRegistrationPaymentManual,
   getRegistrationPaymentReport,
@@ -140,6 +141,14 @@ router.get(
   role(ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL, ROLE.ACCOUNTANT, ROLE.ADMISSION_OFFICER),
   collegeMiddleware,
   listRegistrationWaivers,
+);
+
+router.get(
+  "/registration-waiver-eligible",
+  auth,
+  role(ROLE.COLLEGE_ADMIN, ROLE.ADMISSION_OFFICER, ROLE.ACCOUNTANT),
+  collegeMiddleware,
+  listWaiverEligibleApplicants,
 );
 
 router.get(

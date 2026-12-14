@@ -3,6 +3,7 @@ import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
+import { getRoleDashboardPath } from "../../../utils/roleDashboard";
 import { toast } from "react-toastify";
 import {
   FaCheckCircle,
@@ -12,7 +13,17 @@ import {
   FaSearch,
   FaSyncAlt,
   FaExclamationCircle,
+  FaPlus,
 } from "react-icons/fa";
+
+const WAIVER_REASON_OPTIONS = [
+  { value: "SCHOLARSHIP", label: "Scholarship" },
+  { value: "ECONOMIC_HARDSHIP", label: "Economic Hardship" },
+  { value: "STAFF_QUOTA", label: "Staff Quota" },
+  { value: "MERIT_EXEMPTION", label: "Merit Exemption" },
+  { value: "INSTITUTIONAL_DISCRETION", label: "Institutional Discretion" },
+  { value: "OTHER", label: "Other" },
+];
 
 const WAIVER_STATUS_BADGE = {
   PENDING_APPROVAL: { label: "Pending Checker", bg: "#fef3c7", color: "#92400e" },
@@ -24,6 +35,9 @@ const WAIVER_STATUS_BADGE = {
 export default function RegistrationWaivers() {
   const { user } = useContext(AuthContext);
   const isCheckerRole = ["PRINCIPAL", "COLLEGE_ADMIN"].includes(user?.role);
+  const isMakerRole = ["ACCOUNTANT", "ADMISSION_OFFICER", "COLLEGE_ADMIN"].includes(
+    user?.role,
+  );
 
   const [statusFilter, setStatusFilter] = useState("PENDING_APPROVAL");
   const [search, setSearch] = useState("");
@@ -36,6 +50,16 @@ export default function RegistrationWaivers() {
   const [decision, setDecision] = useState("APPROVE");
   const [remarks, setRemarks] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  // Maker request modal state
+  const [makerModalOpen, setMakerModalOpen] = useState(false);
+  const [eligibleApplicants, setEligibleApplicants] = useState([]);
+  const [eligibleLoading, setEligibleLoading] = useState(false);
+  const [eligibleSearch, setEligibleSearch] = useState("");
+  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [makerCategory, setMakerCategory] = useState("ECONOMIC_HARDSHIP");
+  const [makerDetails, setMakerDetails] = useState("");
+  const [makerSubmitting, setMakerSubmitting] = useState(false);
 
   const fetchWaivers = useCallback(async () => {
     setLoading(true);
@@ -104,11 +128,71 @@ export default function RegistrationWaivers() {
     }
   };
 
+  const fetchEligibleApplicants = useCallback(async (query = "") => {
+    setEligibleLoading(true);
+    try {
+      const res = await api.get("/admin/payments/registration-waiver-eligible", {
+        params: { search: query.trim() || undefined },
+      });
+      const data = res.data?.data || res.data || {};
+      const list = data.applicants || [];
+      setEligibleApplicants(list);
+      setSelectedStudentId((prev) =>
+        list.some((a) => String(a.studentId) === String(prev))
+          ? prev
+          : list[0]?.studentId || "",
+      );
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || "Unable to load eligible applicants.",
+      );
+      setEligibleApplicants([]);
+    } finally {
+      setEligibleLoading(false);
+    }
+  }, []);
+
+  const handleOpenMakerModal = () => {
+    setMakerModalOpen(true);
+    setEligibleSearch("");
+    setMakerCategory("ECONOMIC_HARDSHIP");
+    setMakerDetails("");
+    fetchEligibleApplicants("");
+  };
+
+  const handleSubmitMakerRequest = async (e) => {
+    e.preventDefault();
+    if (!selectedStudentId) {
+      toast.error("Please select an eligible applicant.");
+      return;
+    }
+    if (makerDetails.trim().length < 10) {
+      toast.error("Please enter waiver justification (at least 10 characters).");
+      return;
+    }
+    setMakerSubmitting(true);
+    try {
+      await api.post(`/students/${selectedStudentId}/registration-waiver/request`, {
+        reasonCategory: makerCategory,
+        reasonDetails: makerDetails.trim(),
+      });
+      toast.success("Waiver request submitted for Principal / College Admin review.");
+      setMakerModalOpen(false);
+      fetchWaivers();
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || "Failed to submit waiver request.",
+      );
+    } finally {
+      setMakerSubmitting(false);
+    }
+  };
+
   return (
     <div className="registration-waivers-page" style={{ padding: "1.25rem" }}>
       <Breadcrumb
         items={[
-          { label: "Dashboard", path: "/dashboard" },
+          { label: "Dashboard", path: getRoleDashboardPath(user?.role) },
           { label: "Registration Fee Waivers" },
         ]}
       />
@@ -118,25 +202,49 @@ export default function RegistrationWaivers() {
         title="Registration Fee Waivers (Maker-Checker)"
         subtitle="Audit-logged fee waiver queue. Only Principal or another College Admin can approve or reject submitted requests."
         actions={
-          <button
-            type="button"
-            className="btn btn-outline-primary"
-            onClick={fetchWaivers}
-            disabled={loading}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "0.4rem",
-              padding: "0.55rem 0.9rem",
-              borderRadius: "8px",
-              border: "1px solid #cbd5e1",
-              background: "#ffffff",
-              cursor: "pointer",
-            }}
-          >
-            <FaSyncAlt />
-            <span>Refresh</span>
-          </button>
+          <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+            {isMakerRole && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleOpenMakerModal}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.4rem",
+                  padding: "0.55rem 0.95rem",
+                  borderRadius: "8px",
+                  border: "none",
+                  background: "#1a4b6d",
+                  color: "#ffffff",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                <FaPlus />
+                <span>Request Fee Waiver</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-outline-primary"
+              onClick={fetchWaivers}
+              disabled={loading}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.4rem",
+                padding: "0.55rem 0.9rem",
+                borderRadius: "8px",
+                border: "1px solid #cbd5e1",
+                background: "#ffffff",
+                cursor: "pointer",
+              }}
+            >
+              <FaSyncAlt />
+              <span>Refresh</span>
+            </button>
+          </div>
         }
       />
 
@@ -523,6 +631,182 @@ export default function RegistrationWaivers() {
                   : decision === "APPROVE"
                     ? "Confirm Approval"
                     : "Confirm Rejection"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {makerModalOpen && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.55)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1200,
+            padding: "1rem",
+          }}
+          onClick={() => setMakerModalOpen(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSubmitMakerRequest}
+            style={{
+              maxWidth: "520px",
+              width: "100%",
+              background: "#ffffff",
+              borderRadius: "12px",
+              padding: "1.5rem",
+              boxShadow: "0 16px 40px rgba(15, 23, 42, 0.25)",
+            }}
+          >
+            <h4 style={{ marginTop: 0, color: "#0f172a" }}>
+              Request Registration Fee Waiver (Maker)
+            </h4>
+            <p style={{ fontSize: "0.84rem", color: "#475569", marginBottom: "1rem" }}>
+              Select an unpaid applicant to submit a fee waiver request for Checker approval.
+            </p>
+
+            <div style={{ marginBottom: "0.85rem" }}>
+              <label style={{ display: "block", fontSize: "0.84rem", fontWeight: 600, marginBottom: "0.35rem" }}>
+                Search Eligible Applicant
+              </label>
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <input
+                  type="text"
+                  value={eligibleSearch}
+                  onChange={(e) => setEligibleSearch(e.target.value)}
+                  placeholder="Filter by name or email..."
+                  style={{
+                    flex: 1,
+                    padding: "0.5rem 0.65rem",
+                    borderRadius: "8px",
+                    border: "1px solid #cbd5e1",
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => fetchEligibleApplicants(eligibleSearch)}
+                  disabled={eligibleLoading}
+                  style={{
+                    padding: "0.5rem 0.85rem",
+                    borderRadius: "8px",
+                    border: "1px solid #cbd5e1",
+                    background: "#f8fafc",
+                    cursor: "pointer",
+                  }}
+                >
+                  {eligibleLoading ? "..." : "Find"}
+                </button>
+              </div>
+            </div>
+
+            <div style={{ marginBottom: "0.85rem" }}>
+              <label style={{ display: "block", fontSize: "0.84rem", fontWeight: 600, marginBottom: "0.35rem" }}>
+                Applicant *
+              </label>
+              <select
+                value={selectedStudentId}
+                onChange={(e) => setSelectedStudentId(e.target.value)}
+                required
+                disabled={eligibleLoading || eligibleApplicants.length === 0}
+                style={{
+                  width: "100%",
+                  padding: "0.55rem",
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                }}
+              >
+                {eligibleApplicants.length === 0 ? (
+                  <option value="">
+                    {eligibleLoading
+                      ? "Loading eligible applicants..."
+                      : "No waiver-eligible pending applicants found"}
+                  </option>
+                ) : (
+                  eligibleApplicants.map((app) => (
+                    <option key={app.studentId} value={app.studentId}>
+                      {app.fullName} ({app.email}) — {app.currency} {app.amount} [{app.courseName}]
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+
+            <div style={{ marginBottom: "0.85rem" }}>
+              <label style={{ display: "block", fontSize: "0.84rem", fontWeight: 600, marginBottom: "0.35rem" }}>
+                Reason Category *
+              </label>
+              <select
+                value={makerCategory}
+                onChange={(e) => setMakerCategory(e.target.value)}
+                required
+                style={{
+                  width: "100%",
+                  padding: "0.55rem",
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                }}
+              >
+                {WAIVER_REASON_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ marginBottom: "1rem" }}>
+              <label style={{ display: "block", fontSize: "0.84rem", fontWeight: 600, marginBottom: "0.35rem" }}>
+                Justification Details * (min 10 characters)
+              </label>
+              <textarea
+                rows={3}
+                value={makerDetails}
+                onChange={(e) => setMakerDetails(e.target.value)}
+                required
+                minLength={10}
+                placeholder="Enter justification for fee waiver..."
+                style={{
+                  width: "100%",
+                  padding: "0.6rem",
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                }}
+              />
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.6rem" }}>
+              <button
+                type="button"
+                onClick={() => setMakerModalOpen(false)}
+                style={{
+                  padding: "0.5rem 0.9rem",
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                  background: "#ffffff",
+                  cursor: "pointer",
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={makerSubmitting || !selectedStudentId}
+                style={{
+                  padding: "0.5rem 1rem",
+                  borderRadius: "8px",
+                  border: "none",
+                  background: "#1a4b6d",
+                  color: "#ffffff",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                {makerSubmitting ? "Submitting..." : "Submit Waiver Request"}
               </button>
             </div>
           </form>

@@ -25,12 +25,15 @@ import PageHeader from "../../../../components/PageHeader";
 import Pagination from "../../../../components/Pagination";
 import StandardListView from "../../../../components/StandardListView/StandardListView";
 import { showError, showSuccess } from "../../../../utils/toast";
+import { extractBlobErrorMessage } from "../../../../utils/blobError";
+import { getRoleDashboardPath } from "../../../../utils/roleDashboard";
 import "./RegistrationRevenueReport.css";
 
 const PAGE_SIZE = 10;
 
 const RECEIPT_ELIGIBLE_STATUSES = new Set([
   "SUCCESSFUL",
+  "PAID",
   "PARTIALLY_REFUNDED",
   "REFUNDED",
   "WAIVED",
@@ -310,7 +313,7 @@ export default function RegistrationRevenueReport() {
       window.URL.revokeObjectURL(url);
       showSuccess("Registration fee receipt downloaded.");
     } catch (err) {
-      showError(err?.response?.data?.message || "Failed to download receipt.");
+      showError(await extractBlobErrorMessage(err, "Failed to download receipt."));
     } finally {
       setDownloadingId(null);
     }
@@ -585,7 +588,7 @@ export default function RegistrationRevenueReport() {
     <div className="reg-revenue-page">
       <Breadcrumb
         items={[
-          { label: "Dashboard", path: "/dashboard" },
+          { label: "Dashboard", path: getRoleDashboardPath(user?.role) },
           { label: "Reports", path: "/college-admin/reports-dashboard" },
           { label: "Registration Revenue Report" },
         ]}

@@ -196,6 +196,7 @@ export const rolePermissions = {
   ACCOUNTANT: {
     displayName: "Accountant",
     canAccess: [
+      "accountant-fees",
       "fee-structure",
       "payments",
       "receipts",

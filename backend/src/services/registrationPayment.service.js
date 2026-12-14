@@ -19,6 +19,7 @@ const {
   STUDENT_STATUS,
   REGISTRATION_PAYMENT_STATUS,
   STUDENT_REGISTRATION_FEE_STATUS,
+  WAIVER_STATUS,
   ROLE,
 } = require("../utils/constants");
 
@@ -462,6 +463,29 @@ async function assertActiveGatewayConfigured(collegeId) {
     );
   }
   return options;
+}
+
+/**
+ * Prevent disabling or deleting the last active gateway while registration fee collection is enabled.
+ */
+async function assertCanDisableOrDeleteGateway(collegeId, targetGatewayCode) {
+  const college = await College.findById(collegeId)
+    .select("registrationFeeConfig.enabled")
+    .lean();
+  if (!college?.registrationFeeConfig?.enabled) {
+    return;
+  }
+  const options = await getCollegePublicPaymentOptions(collegeId);
+  const hasOtherActiveGateway = options.gateways.some(
+    (g) => g.code !== String(targetGatewayCode || "").toLowerCase(),
+  );
+  if (!hasOtherActiveGateway) {
+    throw new AppError(
+      "Cannot disable or delete the last active payment gateway while registration fee collection is enabled. Disable registration fee collection first or enable another gateway.",
+      409,
+      "REGISTRATION_FEE_REQUIRES_GATEWAY",
+    );
+  }
 }
 
 /**
@@ -948,6 +972,9 @@ async function settleRegistrationPaymentSuccess({
     metadata: { paidAmount: normalizedPaid, currency: existing.currency, receiptNumber },
   });
 
+  const supersedePendingWaiver =
+    existing.waiver?.status === WAIVER_STATUS.PENDING_APPROVAL;
+
   const updateOps = {
     $set: {
       status: REGISTRATION_PAYMENT_STATUS.SUCCESSFUL,
@@ -966,9 +993,17 @@ async function settleRegistrationPaymentSuccess({
         : {}),
       activeOrderId: null,
       activeSessionId: null,
+      ...(supersedePendingWaiver
+        ? {
+            "waiver.status": WAIVER_STATUS.REJECTED,
+            "waiver.reviewedAt": now,
+            "waiver.reviewRemarks": "Superseded by completed online payment",
+          }
+        : {}),
       ...(source === "CRON" || source === "MANUAL_RECONCILE"
         ? {
             reconciliationStatus: "RECONCILED",
+            reconciliationFlag: null,
             reconciledAt: now,
             ...(actorUser?.id ? { reconciledBy: actorUser.id } : {}),
             ...(reconciliationNotes ? { reconciliationNotes } : {}),
@@ -1182,6 +1217,12 @@ async function updateNonSettledPaymentState({
   }
 
   payment.status = targetStatus;
+  if (
+    targetStatus === REGISTRATION_PAYMENT_STATUS.PROCESSING &&
+    !payment.activeAttemptExpiresAt
+  ) {
+    payment.activeAttemptExpiresAt = new Date(now.getTime() + 15 * 60 * 1000);
+  }
   if (
     [
       REGISTRATION_PAYMENT_STATUS.FAILED,
@@ -1727,6 +1768,7 @@ module.exports = {
   buildTransactionEvent,
   getCollegePublicPaymentOptions,
   assertActiveGatewayConfigured,
+  assertCanDisableOrDeleteGateway,
   generateRegistrationReceiptNumber,
   sanitizePublicRegistrationPayment,
   verifyScopedPaymentToken,
