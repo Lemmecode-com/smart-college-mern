@@ -266,19 +266,106 @@ export default function RegistrationWaivers() {
         <div style={{ padding: "2rem", textAlign: "center", color: "#64748b" }}>
           Loading waiver requests...
         </div>
-      ) : waivers.length === 0 ? (
-        <div
-          style={{
-            padding: "2.5rem",
-            textAlign: "center",
-            background: "#ffffff",
-            borderRadius: "12px",
-            border: "1px solid #e2e8f0",
-            color: "#64748b",
-          }}
-        >
-          No fee waiver requests found in this view.
-        </div>
+   ) : waivers.length === 0 ? (
+        (() => {
+          const hasSearch = search.trim().length > 0;
+          const emptyCopy = {
+            PENDING_APPROVAL: {
+              title: "You're all caught up",
+              text: "No waiver requests are waiting for review. New requests submitted by staff will appear here.",
+            },
+            APPROVED: {
+              title: "No approved waivers yet",
+              text: "Waivers that a checker approves will be listed here with their audit details.",
+            },
+            REJECTED: {
+              title: "No rejected waivers",
+              text: "Rejected requests and the reason given will appear here.",
+            },
+            ALL: {
+              title: "No waiver requests yet",
+              text: "Once a waiver is submitted for a registration fee, it will show up here.",
+            },
+          }[statusFilter] || {
+            title: "No fee waiver requests",
+            text: "There is nothing to show in this view.",
+          };
+          const btnBase = {
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.4rem",
+            height: "38px",
+            padding: "0 1rem",
+            borderRadius: "8px",
+            fontSize: "0.85rem",
+            fontWeight: 600,
+            cursor: "pointer",
+          };
+          return (
+            <div
+              style={{
+                padding: "2.75rem 1.5rem",
+                textAlign: "center",
+                background: "#ffffff",
+                borderRadius: "12px",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <div
+                aria-hidden="true"
+                style={{
+                  width: "56px",
+                  height: "56px",
+                  margin: "0 auto 0.9rem",
+                  borderRadius: "50%",
+                  background: "#e8f0f6",
+                  color: "#1a4b6d",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: "1.5rem",
+                }}
+              >
+                {hasSearch ? <FaSearch /> : <FaCheckCircle />}
+              </div>
+              <h4 style={{ margin: "0 0 0.35rem", fontSize: "1rem", fontWeight: 700, color: "#0f172a" }}>
+                {hasSearch ? "No matching requests" : emptyCopy.title}
+              </h4>
+              <p style={{ maxWidth: "380px", margin: "0 auto 1.1rem", fontSize: "0.85rem", lineHeight: 1.5, color: "#64748b" }}>
+                {hasSearch
+                  ? `Nothing matches "${search.trim()}" in this view. Try a different name or email.`
+                  : emptyCopy.text}
+              </p>
+              <div style={{ display: "flex", justifyContent: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                {hasSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    style={{ ...btnBase, border: "none", background: "#1a4b6d", color: "#ffffff" }}
+                  >
+                    Clear search
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={fetchWaivers}
+                  style={{ ...btnBase, border: "1px solid #cbd5e1", background: "#ffffff", color: "#1a4b6d" }}
+                >
+                  <FaSyncAlt /> Refresh
+                </button>
+                {!hasSearch && statusFilter === "PENDING_APPROVAL" && (
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter("ALL")}
+                    style={{ ...btnBase, border: "none", background: "#1a4b6d", color: "#ffffff" }}
+                  >
+                    View all requests
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()
       ) : (
         <div
           style={{

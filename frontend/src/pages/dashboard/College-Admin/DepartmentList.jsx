@@ -1003,6 +1003,20 @@ export default function DepartmentList() {
     line-height: 1.2;
     white-space: nowrap;
   }
+
+  .dm-toolbar { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; margin-bottom:1rem; }
+  .dm-toolbar__row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .dm-search { position:relative; flex:1 1 260px; min-width:0; }
+  .dm-search__icon { position:absolute; left:11px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:14px; }
+  .dm-search__input { width:100%; box-sizing:border-box; height:38px; padding:0 12px 0 34px; border:1px solid #d5dee6; border-radius:8px; font-size:13px; outline:none; background:#fff; }
+  .dm-select { flex:0 1 170px; min-width:0; height:38px; padding:0 10px; border:1px solid #d5dee6; border-radius:8px; font-size:13px; background:#fff; color:#1e293b; }
+  .dm-search__input:focus, .dm-select:focus { border-color:#1a4b6d; box-shadow:0 0 0 3px rgba(26,75,109,.12); }
+  .dm-toolbar__chips { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:10px; }
+  .dm-chip { display:inline-flex; align-items:center; gap:4px; padding:3px 4px 3px 10px; border-radius:999px; background:#e8f0f6; color:#1a4b6d; font-size:12px; font-weight:600; }
+  .dm-chip button { width:18px; height:18px; padding:0; border:0; background:transparent; color:inherit; cursor:pointer; font-size:14px; line-height:1; border-radius:50%; }
+  .dm-chip button:hover { background:rgba(0,0,0,.08); }
+  .dm-clear { background:none; border:0; padding:2px 4px; color:#0f6b78; font-size:12px; font-weight:600; cursor:pointer; }
+  @media (max-width:640px) { .dm-select { flex:1 1 45%; } }
 `}</style>
 <div
   style={{
@@ -1146,96 +1160,64 @@ export default function DepartmentList() {
         )}
 
         {/* ================= SEARCH & FILTER BAR ================= */}
-        <div
-          style={{
-            background: T.surface,
-            border: `1px solid ${T.border}`,
-            borderRadius: T.radiusLg,
-            boxShadow: T.shadow,
-            padding: "1.35rem",
-            marginBottom: "1.25rem",
-          }}
-        >
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "1rem", alignItems: "flex-end" }}>
-            <div style={{ flex: "2 1 260px", minWidth: 220 }}>
-              <label style={labelStyle}>Search Departments</label>
-              <div style={{ position: "relative" }}>
-                <FaSearch
-                  style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: T.textMuted, fontSize: 13 }}
-                />
-                <input
-                  type="text"
-                  placeholder="Search by name, code, or type..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  style={{ ...inputStyle, paddingLeft: 34, paddingRight: search ? 34 : 12 }}
-                />
-                {search && (
-                  <button
-                    onClick={() => setSearch("")}
-                    style={{
-                      position: "absolute",
-                      right: 8,
-                      top: "50%",
-                      transform: "translateY(-50%)",
-                      border: "none",
-                      background: "transparent",
-                      color: T.textMuted,
-                      cursor: "pointer",
-                      display: "flex",
-                    }}
-                  >
-                    <FaTimes size={12} />
-                  </button>
-                )}
-              </div>
+        <div className="dm-toolbar">
+          <div className="dm-toolbar__row">
+            <div className="dm-search">
+              <FaSearch className="dm-search__icon" aria-hidden="true" />
+              <input
+                type="search"
+                className="dm-search__input"
+                placeholder="Search by name, code, or type..."
+                aria-label="Search departments"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
             </div>
-
-            <div style={{ flex: "1 1 160px", minWidth: 160 }}>
-              <label style={labelStyle}>Filter by Status</label>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                style={{ ...inputStyle, cursor: "pointer" }}
-              >
-                <option value="All">All Statuses</option>
-                <option value="ACTIVE">Active</option>
-                <option value="INACTIVE">Inactive</option>
-              </select>
-            </div>
-
-            <div style={{ flex: "1 1 160px", minWidth: 160 }}>
-              <label style={labelStyle}>Filter by Type</label>
-              <select
-                value={typeFilter}
-                onChange={(e) => setTypeFilter(e.target.value)}
-                style={{ ...inputStyle, cursor: "pointer" }}
-              >
-                <option value="All">All Types</option>
-                {getUniqueTypes().map((type, idx) => (
-                  <option key={idx} value={type}>
-                    {type}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div style={{ flex: "0 0 auto" }}>
-              <Btn onClick={resetFilters} color={T.textMuted}>
-                <FaTimes size={12} /> Reset Filters
-              </Btn>
-            </div>
+            <select
+              className="dm-select"
+              aria-label="Filter by status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            >
+              <option value="All">All statuses</option>
+              <option value="ACTIVE">Active</option>
+              <option value="INACTIVE">Inactive</option>
+            </select>
+            <select
+              className="dm-select"
+              aria-label="Filter by type"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+            >
+              <option value="All">All types</option>
+              {getUniqueTypes().map((type, idx) => (
+                <option key={idx} value={type}>
+                  {type}
+                </option>
+              ))}
+            </select>
           </div>
-
-          {/* ================= ACTIVE FILTERS BADGES ================= */}
           {hasActiveFilters && (
-            <div style={{ marginTop: "1rem", paddingTop: "1rem", borderTop: `1px solid ${T.border}` }}>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
-                <span style={{ fontSize: "0.78rem", color: T.textMuted, marginRight: 4 }}>Active Filters:</span>
-                {search && <FilterBadge label={`Search: "${search}"`} onClear={() => setSearch("")} />}
-                {statusFilter !== "All" && <FilterBadge label={`Status: ${statusFilter}`} onClear={() => setStatusFilter("All")} />}
-                {typeFilter !== "All" && <FilterBadge label={`Type: ${typeFilter}`} onClear={() => setTypeFilter("All")} />}
-              </div>
+            <div className="dm-toolbar__chips">
+              {search && (
+                <span className="dm-chip">
+                  Search: "{search}"
+                  <button type="button" aria-label="Remove search filter" onClick={() => setSearch("")}>×</button>
+                </span>
+              )}
+              {statusFilter !== "All" && (
+                <span className="dm-chip">
+                  Status: {statusFilter}
+                  <button type="button" aria-label="Remove status filter" onClick={() => setStatusFilter("All")}>×</button>
+                </span>
+              )}
+              {typeFilter !== "All" && (
+                <span className="dm-chip">
+                  Type: {typeFilter}
+                  <button type="button" aria-label="Remove type filter" onClick={() => setTypeFilter("All")}>×</button>
+                </span>
+              )}
+              <button type="button" className="dm-clear" onClick={resetFilters}>Clear all</button>
             </div>
           )}
         </div>
