@@ -223,6 +223,16 @@ exports.handleStripeWebhook = async (req, res) => {
 
         if (regPayment) {
           const stripePiId = extractStripeId(session.payment_intent);
+          if (session.payment_status !== "paid") {
+            // Session completed but payment not yet paid (e.g. async method still processing)
+            // Do not settle; the async_payment_succeeded webhook will handle it
+            logger.logWarning("checkout.session.completed: payment_status is not 'paid', skipping settlement", {
+              sessionId: session.id,
+              paymentStatus: session.payment_status,
+              paymentId: regPayment._id,
+            });
+            break;
+          }
           try {
             await settleRegistrationPaymentSuccess({
               paymentId: regPayment._id,
@@ -244,13 +254,18 @@ exports.handleStripeWebhook = async (req, res) => {
             });
           } catch (regErr) {
             if (
-              ["PAYMENT_DISPUTED_LOCKED", "PAYMENT_STATE_CONFLICT"].includes(
+              ["PAYMENT_DISPUTED_LOCKED", "PAYMENT_STATE_CONFLICT", "PAYMENT_TERMINAL_OR_DISPUTED"].includes(
                 regErr.code,
               )
             ) {
-              logger.logWarning("Registration webhook ignored due to terminal/disputed state", {
+              logger.logWarning("checkout.session.completed ignored due to terminal/disputed state", {
                 paymentId: regPayment._id,
                 code: regErr.code,
+                stripeSessionId: session.id,
+                stripePaymentIntentId: stripePiId,
+                gatewayPaymentId: stripePiId,
+                amount: session.amount_total,
+                currency: session.currency || null,
               });
             } else {
               throw regErr;
@@ -472,6 +487,91 @@ exports.handleStripeWebhook = async (req, res) => {
         break;
       }
 
+      case "checkout.session.async_payment_succeeded": {
+        const session = event.data.object;
+        const { paymentPurpose, installmentName } = session.metadata || {};
+        const regPayment =
+          paymentPurpose === "REGISTRATION_FEE" ||
+          Boolean(session.metadata?.registrationPaymentId) ||
+          !installmentName
+            ? await resolveRegistrationPaymentFromStripeObject(session, collegeId)
+            : null;
+
+        if (regPayment) {
+          const stripePiId = extractStripeId(session.payment_intent);
+          if (session.payment_status !== "paid") {
+            logger.logWarning("checkout.session.async_payment_succeeded: payment_status is not 'paid', skipping settlement", {
+              sessionId: session.id,
+              paymentStatus: session.payment_status,
+              paymentId: regPayment._id,
+            });
+            break;
+          }
+          try {
+            await settleRegistrationPaymentSuccess({
+              paymentId: regPayment._id,
+              collegeId,
+              gateway: "STRIPE",
+              stripeSessionId: session.id,
+              stripePaymentIntentId: stripePiId,
+              transactionId: stripePiId || session.id,
+              paidAmount: session.amount_total
+                ? session.amount_total / 100
+                : regPayment.amount,
+              currency: (
+                session.currency ||
+                regPayment.currency ||
+                "INR"
+              ).toUpperCase(),
+              webhookEventId: event.id,
+              source: "WEBHOOK",
+            });
+          } catch (regErr) {
+            if (
+              ["PAYMENT_DISPUTED_LOCKED", "PAYMENT_STATE_CONFLICT", "PAYMENT_TERMINAL_OR_DISPUTED"].includes(
+                regErr.code,
+              )
+            ) {
+              logger.logWarning("checkout.session.async_payment_succeeded ignored due to terminal/disputed state", {
+                paymentId: regPayment._id,
+                code: regErr.code,
+                stripeSessionId: session.id,
+                stripePaymentIntentId: stripePiId,
+                amount: session.amount_total,
+                currency: session.currency || null,
+              });
+            } else {
+              throw regErr;
+            }
+          }
+        }
+        break;
+      }
+
+      case "checkout.session.async_payment_failed": {
+        const session = event.data.object;
+        const { paymentPurpose, installmentName } = session.metadata || {};
+        const regPayment =
+          paymentPurpose === "REGISTRATION_FEE" ||
+          Boolean(session.metadata?.registrationPaymentId) ||
+          !installmentName
+            ? await resolveRegistrationPaymentFromStripeObject(session, collegeId)
+            : null;
+
+        if (regPayment) {
+          await updateNonSettledPaymentState({
+            paymentId: regPayment._id,
+            targetStatus: REGISTRATION_PAYMENT_STATUS.FAILED,
+            gateway: "STRIPE",
+            sessionId: session.id,
+            failureReason: "Stripe async payment failed",
+            source: "WEBHOOK",
+            webhookEventId: event.id,
+          });
+        }
+        break;
+      }
+
       /* ========================================
          PAYMENT INTENT SUCCEEDED
          Payment confirmed by Stripe
@@ -532,6 +632,11 @@ exports.handleStripeWebhook = async (req, res) => {
                 {
                   paymentId: regPayment._id,
                   code: regErr.code,
+                  stripePaymentIntentId: paymentIntent.id,
+                  stripeSessionId:
+                    regPayment.activeSessionId || regPayment.stripeSessionId || null,
+                  amount: paymentIntent.amount_received ?? paymentIntent.amount ?? null,
+                  currency: paymentIntent.currency || null,
                 },
               );
             } else {

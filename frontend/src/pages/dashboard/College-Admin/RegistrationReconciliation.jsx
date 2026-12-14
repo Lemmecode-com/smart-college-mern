@@ -1,9 +1,12 @@
-import { useEffect, useState, useCallback } from "react";
+import { useContext, useEffect, useState, useCallback } from "react";
 import api from "../../../api/axios";
+import { AuthContext } from "../../../auth/AuthContext";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
 import "./RegistrationReconciliation.css";
 import { toast } from "react-toastify";
+import { extractBlobErrorMessage } from "../../../utils/blobError";
+import { getRoleDashboardPath } from "../../../utils/roleDashboard";
 import {
   FaBalanceScale,
   FaSyncAlt,
@@ -31,6 +34,7 @@ const STATE_BADGE_MAP = {
 };
 
 export default function RegistrationReconciliation() {
+  const { user } = useContext(AuthContext) || {};
   const [filterMode, setFilterMode] = useState("EXCEPTIONS");
   const [payments, setPayments] = useState([]);
   const [summary, setSummary] = useState({
@@ -138,7 +142,7 @@ export default function RegistrationReconciliation() {
       link.remove();
       window.URL.revokeObjectURL(url);
     } catch (err) {
-      toast.error(err.response?.data?.message || "Receipt download failed");
+      toast.error(await extractBlobErrorMessage(err, "Receipt download failed"));
     }
   };
 
@@ -146,7 +150,7 @@ export default function RegistrationReconciliation() {
     <div className="registration-reconciliation-page" style={{ padding: "1.25rem" }}>
       <Breadcrumb
         items={[
-          { label: "Dashboard", path: "/dashboard" },
+          { label: "Dashboard", path: getRoleDashboardPath(user?.role) },
           { label: "Registration Fee Reconciliation" },
         ]}
       />
@@ -324,7 +328,8 @@ export default function RegistrationReconciliation() {
                 const isSettled = ["SUCCESSFUL", "PAID", "WAIVED"].includes(p.status);
                 const isDisputed = p.status === "DISPUTED";
                 const isChargedBack = p.status === "CHARGED_BACK";
-                const canMarkPaidOrFailed = !isSettled && !isDisputed && !isChargedBack && p.status !== "REFUNDED";
+                const isRefunded = ["REFUNDED", "PARTIALLY_REFUNDED"].includes(p.status);
+                const canMarkPaidOrFailed = !isSettled && !isDisputed && !isChargedBack && !isRefunded;
 
                 return (
                   <tr key={p._id} style={{ borderBottom: "1px solid #f1f5f9" }}>
@@ -469,7 +474,7 @@ export default function RegistrationReconciliation() {
                           </button>
                         )}
 
-                        {isSettled && (
+                        {(isSettled || isRefunded) && (
                           <button
                             type="button"
                             onClick={() => handleDownloadReceipt(p)}

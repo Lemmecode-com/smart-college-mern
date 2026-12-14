@@ -55,6 +55,18 @@ exports.requestRegistrationFeeWaiver = async (req, res, next) => {
       throw new AppError("Applicant not found", 404, "STUDENT_NOT_FOUND");
     }
 
+    if (
+      ![STUDENT_STATUS.PENDING_PAYMENT, STUDENT_STATUS.PENDING].includes(
+        student.status,
+      )
+    ) {
+      throw new AppError(
+        `Cannot request fee waiver for applicant in ${student.status} status.`,
+        409,
+        "INVALID_STUDENT_STATE",
+      );
+    }
+
     const regPayment = await RegistrationPayment.findOne({
       college_id: req.college_id,
       student_id: student._id,
@@ -206,6 +218,18 @@ exports.reviewRegistrationFeeWaiver = async (req, res, next) => {
     });
     if (!student) {
       throw new AppError("Applicant not found", 404, "STUDENT_NOT_FOUND");
+    }
+
+    if (
+      ![STUDENT_STATUS.PENDING_PAYMENT, STUDENT_STATUS.PENDING].includes(
+        student.status,
+      )
+    ) {
+      throw new AppError(
+        `Cannot review fee waiver for applicant in ${student.status} status.`,
+        409,
+        "INVALID_STUDENT_STATE",
+      );
     }
 
     const regPayment = await RegistrationPayment.findOne({
@@ -394,7 +418,10 @@ exports.reviewRegistrationFeeWaiver = async (req, res, next) => {
       );
     }
 
-    const updatedStudent = await Student.findById(student._id);
+    const updatedStudent = await Student.findById(student._id).populate(
+      "course_id",
+      "name",
+    );
 
     // Non-blocking application confirmation email once claimed
     (async () => {
@@ -410,6 +437,7 @@ exports.reviewRegistrationFeeWaiver = async (req, res, next) => {
             to: updatedStudent.email,
             studentName: updatedStudent.fullName,
             collegeName: collegeDoc?.name || "Our College",
+            courseName: updatedStudent.course_id?.name || undefined,
             admissionYear: updatedStudent.admissionYear,
             collegeId: req.college_id,
           });
@@ -521,6 +549,88 @@ exports.listRegistrationWaivers = async (req, res, next) => {
       res,
       { waivers: filtered, total: filtered.length },
       "Registration fee waivers retrieved",
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /api/admin/payments/registration-waiver-eligible
+ * List pending applicants eligible for a Maker fee waiver request (Maker roles only).
+ */
+exports.listWaiverEligibleApplicants = async (req, res, next) => {
+  try {
+    const college = await College.findById(req.college_id)
+      .select("registrationFeeConfig.allowManualFeeWaiver")
+      .lean();
+    const collegeAllowWaiver = Boolean(
+      college?.registrationFeeConfig?.allowManualFeeWaiver,
+    );
+
+    const records = await RegistrationPayment.find({
+      college_id: req.college_id,
+      status: { $nin: NON_WAIVABLE_STATUSES },
+      "waiver.status": {
+        $nin: [WAIVER_STATUS.PENDING_APPROVAL, WAIVER_STATUS.APPROVED],
+      },
+    })
+      .select("student_id amount currency status feeConfigSnapshot.allowManualFeeWaiver waiver.status")
+      .populate({
+        path: "student_id",
+        select: "fullName email status registrationFeeStatus course_id department_id",
+        populate: [
+          { path: "course_id", select: "name" },
+          { path: "department_id", select: "name" },
+        ],
+      })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const search = req.query.search ? String(req.query.search).trim().toLowerCase() : "";
+    const applicants = records
+      .filter((r) => {
+        const st = r.student_id;
+        if (!st) return false;
+        if (![STUDENT_STATUS.PENDING_PAYMENT, STUDENT_STATUS.PENDING].includes(st.status)) {
+          return false;
+        }
+        if (st.registrationFeeStatus === STUDENT_REGISTRATION_FEE_STATUS.NOT_REQUIRED) {
+          return false;
+        }
+        const allowed = Boolean(
+          collegeAllowWaiver || r.feeConfigSnapshot?.allowManualFeeWaiver,
+        );
+        if (!allowed) return false;
+        if (!search) return true;
+        return (
+          st.fullName?.toLowerCase().includes(search) ||
+          st.email?.toLowerCase().includes(search)
+        );
+      })
+      .slice(0, 50)
+      .map((r) => ({
+        paymentId: r._id,
+        studentId: r.student_id._id,
+        fullName: r.student_id.fullName,
+        email: r.student_id.email,
+        courseName: r.student_id.course_id?.name || "—",
+        departmentName: r.student_id.department_id?.name || "—",
+        studentStatus: r.student_id.status,
+        registrationFeeStatus: r.student_id.registrationFeeStatus,
+        paymentStatus: r.status,
+        amount: r.amount,
+        currency: r.currency || "INR",
+      }));
+
+    return ApiResponse.success(
+      res,
+      {
+        applicants,
+        total: applicants.length,
+        allowManualFeeWaiver: collegeAllowWaiver,
+      },
+      "Eligible waiver applicants retrieved",
     );
   } catch (error) {
     next(error);
@@ -662,9 +772,11 @@ exports.reconcileRegistrationPaymentManual = async (req, res, next) => {
     if (action === "MARK_PAID") {
       if (
         [
+          REGISTRATION_PAYMENT_STATUS.WAIVED,
           REGISTRATION_PAYMENT_STATUS.DISPUTED,
           REGISTRATION_PAYMENT_STATUS.CHARGED_BACK,
           REGISTRATION_PAYMENT_STATUS.REFUNDED,
+          REGISTRATION_PAYMENT_STATUS.PARTIALLY_REFUNDED,
         ].includes(payment.status)
       ) {
         throw new AppError(
@@ -699,9 +811,17 @@ exports.reconcileRegistrationPaymentManual = async (req, res, next) => {
     }
 
     if (action === "MARK_FAILED") {
-      if (SETTLED_STATUSES.has(payment.status)) {
+      if (
+        SETTLED_STATUSES.has(payment.status) ||
+        [
+          REGISTRATION_PAYMENT_STATUS.DISPUTED,
+          REGISTRATION_PAYMENT_STATUS.CHARGED_BACK,
+          REGISTRATION_PAYMENT_STATUS.REFUNDED,
+          REGISTRATION_PAYMENT_STATUS.PARTIALLY_REFUNDED,
+        ].includes(payment.status)
+      ) {
         throw new AppError(
-          "Cannot mark an already settled or waived payment as FAILED",
+          `Cannot mark ${payment.status} payment as FAILED`,
           409,
           "PAYMENT_STATE_LOCKED",
         );
@@ -870,7 +990,14 @@ exports.getStaffRegistrationReceipt = async (req, res, next) => {
       throw new AppError("Registration payment not found", 404, "PAYMENT_NOT_FOUND");
     }
 
-    if (!SETTLED_STATUSES.has(payment.status)) {
+    const staffReceiptEligible =
+      SETTLED_STATUSES.has(payment.status) ||
+      [
+        REGISTRATION_PAYMENT_STATUS.PARTIALLY_REFUNDED,
+        REGISTRATION_PAYMENT_STATUS.REFUNDED,
+      ].includes(payment.status);
+
+    if (!staffReceiptEligible) {
       throw new AppError(
         "Receipt unavailable until payment is settled or waived",
         409,

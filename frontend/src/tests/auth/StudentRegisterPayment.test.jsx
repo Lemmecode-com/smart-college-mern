@@ -370,6 +370,124 @@ describe("StudentRegister & RegistrationPaymentCheckout (#608)", () => {
     expect(payBtn.disabled).toBe(false);
   });
 
+  it("shows awaiting-capture instead of success when Razorpay verify returns processing", async () => {
+    const onPaid = vi.fn();
+    let rzpHandler = null;
+    window.Razorpay = class {
+      constructor(opts) {
+        rzpHandler = opts.handler;
+      }
+      open() {}
+      on() {}
+    };
+    mockPublicPost.mockImplementation((url) => {
+      if (url.includes("/verify/razorpay")) {
+        return Promise.resolve({
+          data: {
+            data: {
+              alreadyPaid: false,
+              settled: false,
+              processing: true,
+              payment: {
+                _id: "pay4",
+                status: "PROCESSING",
+                amount: 500,
+                currency: "INR",
+                events: [],
+              },
+            },
+          },
+        });
+      }
+      if (url.includes("/mark-client-state")) {
+        return Promise.resolve({
+          data: {
+            data: {
+              payment: {
+                _id: "pay4",
+                status: "PROCESSING",
+                amount: 500,
+                currency: "INR",
+                events: [],
+              },
+            },
+          },
+        });
+      }
+      if (url.includes("/checkout")) {
+        return Promise.resolve({
+          data: {
+            data: {
+              gateway: "RAZORPAY",
+              keyId: "rzp_key",
+              orderId: "order_pay4",
+              amount: 50000,
+              currency: "INR",
+              prefill: {},
+            },
+          },
+        });
+      }
+      return Promise.resolve({ data: { data: {} } });
+    });
+
+    await act(async () => {
+      root.render(
+        <RegistrationPaymentCheckout
+          paymentId="pay4"
+          token="tok4"
+          onPaid={onPaid}
+          initialPayment={{
+            _id: "pay4",
+            status: "INITIATED",
+            amount: 500,
+            currency: "INR",
+            events: [],
+          }}
+          initialStudent={{
+            fullName: "Neha Patil",
+            email: "neha@student.com",
+            status: "PENDING_PAYMENT",
+          }}
+          initialCollege={{ name: "Novaa Institute", code: "REGFEE01" }}
+          initialPaymentOptions={{
+            gateways: [{ code: "razorpay", keyId: "rzp_key" }],
+            defaultGateway: "razorpay",
+            hasActiveGateway: true,
+          }}
+        />,
+      );
+    });
+
+    const payBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Pay ₹500 Now"),
+    );
+    await act(async () => {
+      payBtn.click();
+    });
+
+    expect(rzpHandler).toBeTruthy();
+
+    await act(async () => {
+      await rzpHandler({
+        razorpay_order_id: "order_pay4",
+        razorpay_payment_id: "pay_612_frontend",
+        razorpay_signature: "sig_612",
+      });
+    });
+
+    expect(onPaid).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Payment verified!");
+    expect(container.textContent).toContain("awaiting capture");
+
+    const payBtnAfter = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Pay ₹500 Now"),
+    );
+    expect(payBtnAfter.disabled).toBe(true);
+
+    delete window.Razorpay;
+  });
+
   it("renders Category in Step 2 alongside Department/Course and updates live fee quote", async () => {
     vi.useFakeTimers();
     try {

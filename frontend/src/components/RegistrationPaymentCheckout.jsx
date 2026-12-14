@@ -13,6 +13,7 @@ import {
   FaBan,
 } from "react-icons/fa";
 import RegistrationPaymentResumeLinkRequest from "./RegistrationPaymentResumeLinkRequest";
+import { extractBlobErrorMessage } from "../utils/blobError";
 
 const publicApi = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL });
 
@@ -165,9 +166,12 @@ export default function RegistrationPaymentCheckout({
 
   const effectiveId = paymentId || payment?._id;
   const isSettled = ["SUCCESSFUL", "PAID", "WAIVED"].includes(payment?.status);
-  const isLockedDispute = ["DISPUTED", "CHARGED_BACK", "REFUNDED"].includes(
-    payment?.status,
-  );
+  const isLockedDispute = [
+    "DISPUTED",
+    "CHARGED_BACK",
+    "REFUNDED",
+    "PARTIALLY_REFUNDED",
+  ].includes(payment?.status);
   const canRetryPay = !isSettled && !isLockedDispute;
   const hasUnexpiredAttempt = Boolean(
     payment?.activeAttemptExpiresAt &&
@@ -377,6 +381,18 @@ export default function RegistrationPaymentCheckout({
               const vData = verifyRes.data?.data || verifyRes.data || {};
               if (vData.payment) setPayment(vData.payment);
               if (vData.student) setStudent(vData.student);
+              const settledStatus = ["SUCCESSFUL", "PAID", "WAIVED"].includes(
+                vData.payment?.status,
+              );
+              if (
+                !settledStatus &&
+                (vData.processing || vData.settled === false || vData.payment?.status === "PROCESSING")
+              ) {
+                setInfoMessage(
+                  "Payment is authorized and awaiting capture. Your application will be submitted once capture is confirmed. Please do not pay again — refresh payment status shortly.",
+                );
+                return;
+              }
               setInfoMessage(
                 "Payment verified! Your application is now in the College Approval Queue.",
               );
@@ -463,7 +479,7 @@ export default function RegistrationPaymentCheckout({
       window.URL.revokeObjectURL(url);
     } catch (err) {
       setError(
-        err.response?.data?.message || "Failed to download PDF receipt",
+        await extractBlobErrorMessage(err, "Failed to download PDF receipt"),
       );
     } finally {
       setDownloading(false);
@@ -717,13 +733,19 @@ export default function RegistrationPaymentCheckout({
             <span>
               {payment?.status === "CHARGED_BACK"
                 ? "Chargeback Recorded — Online Checkout Locked"
-                : "Payment Disputed — Application Hold Active"}
+                : payment?.status === "REFUNDED"
+                  ? "Payment Refunded — Online Checkout Locked"
+                  : payment?.status === "PARTIALLY_REFUNDED"
+                    ? "Partial Refund Recorded — Online Checkout Locked"
+                    : "Payment Disputed — Application Hold Active"}
             </span>
           </div>
           <p style={{ fontSize: "0.85rem", marginTop: "0.35rem" }}>
             {payment?.status === "CHARGED_BACK"
               ? "A final chargeback was recorded on this payment. Please contact the college finance office."
-              : "Your transaction is currently under dispute review by the payment gateway and college finance team."}
+              : payment?.status === "REFUNDED" || payment?.status === "PARTIALLY_REFUNDED"
+                ? "A refund has been recorded for this registration payment. Please contact the college finance or admissions office for next steps."
+                : "Your transaction is currently under dispute review by the payment gateway and college finance team."}
           </p>
         </div>
       )}

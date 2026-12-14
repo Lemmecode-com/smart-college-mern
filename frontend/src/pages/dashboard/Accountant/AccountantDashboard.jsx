@@ -33,6 +33,7 @@ import {
    FaTimesCircle,
    FaChartBar,
    FaExternalLinkAlt,
+   FaClipboardCheck,
 } from "react-icons/fa";
 
 // Brand Colors
@@ -513,6 +514,41 @@ export default function AccountantDashboard() {
                   onClick={() => handleNavigate("/college-admin/student-reports")}
                 >
                   <span className="action-btn-label"><FaUser /> Student Reports</span>
+                  <FaExternalLinkAlt className="action-btn-arrow" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="action-card">
+            <div className="action-header">
+              <div className="action-icon"><BadgeCheck /></div>
+              <div className="action-header-copy">
+                <h3>Registration Fee Governance</h3>
+                <p>Waiver requests, reconciliation, and revenue ledger</p>
+              </div>
+            </div>
+            <div className="action-body">
+              <div className="action-buttons">
+                <button
+                  className="action-btn"
+                  onClick={() => handleNavigate("/admissions/registration-waivers")}
+                >
+                  <span className="action-btn-label"><FaClipboardCheck /> Registration Fee Waivers</span>
+                  <FaExternalLinkAlt className="action-btn-arrow" aria-hidden="true" />
+                </button>
+                <button
+                  className="action-btn secondary"
+                  onClick={() => handleNavigate("/finance/registration-reconciliation")}
+                >
+                  <span className="action-btn-label"><FaHistory /> Registration Reconciliation</span>
+                  <FaExternalLinkAlt className="action-btn-arrow" aria-hidden="true" />
+                </button>
+                <button
+                  className="action-btn secondary"
+                  onClick={() => handleNavigate("/college-admin/reports/registration-revenue")}
+                >
+                  <span className="action-btn-label"><FaFileInvoiceDollar /> Registration Revenue Report</span>
                   <FaExternalLinkAlt className="action-btn-arrow" aria-hidden="true" />
                 </button>
               </div>

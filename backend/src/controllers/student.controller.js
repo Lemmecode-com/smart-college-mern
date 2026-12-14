@@ -18,6 +18,7 @@ const {
   STUDENT_STATUS,
   REGISTRATION_PAYMENT_STATUS,
   STUDENT_REGISTRATION_FEE_STATUS,
+  WAIVER_STATUS,
 } = require("../utils/constants");
 const emailService = require("../services/email.service");
 const {
@@ -299,6 +300,8 @@ exports.registerStudent = async (req, res, next) => {
         existingPayment &&
         linkedUser?.isActive === true &&
         exists.disputeHold === false &&
+        exists.registrationFeeStatus !== STUDENT_REGISTRATION_FEE_STATUS.WAIVER_PENDING &&
+        existingPayment.waiver?.status !== WAIVER_STATUS.PENDING_APPROVAL &&
         !ineligiblePaymentStatuses.has(existingPayment.status) &&
         existingPayment.dispute?.status !== "OPEN" &&
         existingPayment.dispute?.status !== "UNDER_REVIEW",

@@ -14,6 +14,9 @@ const {
 const AppError = require("../utils/AppError");
 const Razorpay = require("razorpay");
 const logger = require("../utils/logger");
+const {
+  assertCanDisableOrDeleteGateway,
+} = require("../services/registrationPayment.service");
 
 /**
  * Get Razorpay configuration for the current college
@@ -91,6 +94,10 @@ exports.toggleRazorpayActive = async (req, res, next) => {
         400,
         "VALIDATION_ERROR",
       );
+    }
+
+    if (isActive === false) {
+      await assertCanDisableOrDeleteGateway(collegeId, "razorpay");
     }
 
     let config = await CollegePaymentConfig.findOne({
@@ -347,18 +354,24 @@ exports.deleteRazorpayConfig = async (req, res, next) => {
   try {
     const collegeId = req.college_id;
 
-    const config = await CollegePaymentConfig.findOneAndDelete({
+    const existingConfig = await CollegePaymentConfig.findOne({
       collegeId,
       gatewayCode: "razorpay",
     });
 
-    if (!config) {
+    if (!existingConfig) {
       throw new AppError(
         "Razorpay configuration not found",
         404,
         "CONFIG_NOT_FOUND",
       );
     }
+
+    if (existingConfig.isActive) {
+      await assertCanDisableOrDeleteGateway(collegeId, "razorpay");
+    }
+
+    await CollegePaymentConfig.deleteOne({ _id: existingConfig._id });
 
     // Invalidate cache
     invalidateRazorpayInstanceCache(collegeId.toString());
