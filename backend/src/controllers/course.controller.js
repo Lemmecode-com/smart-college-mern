@@ -227,12 +227,6 @@ exports.getCourseById = async (req, res, next) => {
       throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
     }
 
-    const RegistrationFeeRule = require("../models/registrationFeeRule.model");
-    await RegistrationFeeRule.updateMany(
-      { college_id: req.college_id, course_id: course._id, enabled: true },
-      { $set: { enabled: false } },
-    );
-
     let departmentQuota = null;
     if (course.department_id) {
       const deptId = course.department_id._id || course.department_id;
@@ -410,11 +404,14 @@ exports.updateCourse = async (req, res, next) => {
       throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
     }
 
-    const RegistrationFeeRule = require("../models/registrationFeeRule.model");
-    await RegistrationFeeRule.updateMany(
-      { college_id: req.college_id, course_id: course._id, enabled: true },
-      { $set: { enabled: false } },
-    );
+    const goingInactive = wasActive && !willBeActive;
+    if (goingInactive || departmentChanged) {
+      const RegistrationFeeRule = require("../models/registrationFeeRule.model");
+      await RegistrationFeeRule.updateMany(
+        { college_id: req.college_id, course_id: course._id, enabled: true },
+        { $set: { enabled: false } },
+      );
+    }
 
     ApiResponse.success(res, { course }, "Course updated successfully");
   } catch (error) {

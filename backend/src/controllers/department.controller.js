@@ -162,6 +162,9 @@ exports.updateDepartment = async (req, res) => {
     return ApiResponse.error(res, "Department not found", "DEPARTMENT_NOT_FOUND", 404);
   }
 
+  const wasActiveDept =
+    existingDepartment.status === "ACTIVE" && existingDepartment.isActive !== false;
+
   const oldValues = {
     name: existingDepartment.name,
     code: existingDepartment.code,
@@ -240,6 +243,15 @@ exports.updateDepartment = async (req, res) => {
   AuditService.logDepartmentUpdated(req.user, department._id, department.name, oldValues, newValues, req).catch((err) =>
     console.error("Audit log failed:", err.message)
   );
+
+  const willBeActiveDept = department.status === "ACTIVE" && department.isActive !== false;
+  if (wasActiveDept && !willBeActiveDept) {
+    const RegistrationFeeRule = require("../models/registrationFeeRule.model");
+    await RegistrationFeeRule.updateMany(
+      { college_id: req.college_id, department_id: department._id, enabled: true },
+      { $set: { enabled: false } },
+    );
+  }
 
   ApiResponse.success(res, { department: enrichedDepartment }, "Department updated successfully");
 };
