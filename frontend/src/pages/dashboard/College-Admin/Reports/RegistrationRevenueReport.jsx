@@ -228,6 +228,17 @@ export default function RegistrationRevenueReport() {
     return filteredPayments.slice(startIdx, startIdx + PAGE_SIZE);
   }, [filteredPayments, safePage]);
 
+  const kpiCurrency = useMemo(() => {
+    const currencies = Array.from(
+      new Set(
+        filteredPayments
+          .map((p) => (p?.currency ? String(p.currency).toUpperCase() : null))
+          .filter(Boolean),
+      ),
+    );
+    return currencies.length === 1 ? currencies[0] : "INR";
+  }, [filteredPayments]);
+
   // Compute KPIs directly from filtered rows using backend fields (paidAmount, refundedAmount, netAmount).
   // WAIVED records always contribute 0 to collected and net revenue.
   const filteredKpis = useMemo(() => {
@@ -665,7 +676,7 @@ export default function RegistrationRevenueReport() {
               <FaMoneyBillWave className="reg-revenue-kpi-icon" aria-hidden="true" />
             </div>
             <div className="reg-revenue-kpi-value">
-              {formatMoney(filteredKpis.totalCollected)}
+              {formatMoney(filteredKpis.totalCollected, kpiCurrency)}
             </div>
             <span className="reg-revenue-kpi-sub">
               Sum of paid amounts (excludes waivers)
@@ -678,7 +689,7 @@ export default function RegistrationRevenueReport() {
               <FaUndoAlt className="reg-revenue-kpi-icon" aria-hidden="true" />
             </div>
             <div className="reg-revenue-kpi-value">
-              {formatMoney(filteredKpis.totalRefunded)}
+              {formatMoney(filteredKpis.totalRefunded, kpiCurrency)}
             </div>
             <span className="reg-revenue-kpi-sub">
               Refunds / chargebacks issued
@@ -691,7 +702,7 @@ export default function RegistrationRevenueReport() {
               <FaBalanceScale className="reg-revenue-kpi-icon" aria-hidden="true" />
             </div>
             <div className="reg-revenue-kpi-value">
-              {formatMoney(filteredKpis.netRevenue)}
+              {formatMoney(filteredKpis.netRevenue, kpiCurrency)}
             </div>
             <span className="reg-revenue-kpi-sub">
               Collected minus refunded (from ledger)

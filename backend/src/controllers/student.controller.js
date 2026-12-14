@@ -165,6 +165,14 @@ exports.ensureRegistrationOpen = async (req, res, next) => {
     const { collegeCode } = req.params;
     const college = await collegeService.findCollegeByCode(collegeCode);
 
+    if (college.isActive === false) {
+      throw new AppError(
+        "College admissions are currently closed.",
+        403,
+        "COLLEGE_INACTIVE"
+      );
+    }
+
     if (!college.setupCompleted) {
       throw new AppError(
         "College admissions are not open yet. Setup is still in progress.",
@@ -238,6 +246,14 @@ exports.registerStudent = async (req, res, next) => {
 
     // 1️⃣ Resolve college and enforce setup completion BEFORE persisting any files
     const college = req.registrationCollege || (await collegeService.findCollegeByCode(collegeCode));
+
+    if (college.isActive === false) {
+      throw new AppError(
+        "College admissions are currently closed.",
+        403,
+        "COLLEGE_INACTIVE"
+      );
+    }
 
     if (!college.setupCompleted) {
       throw new AppError(
@@ -1474,7 +1490,7 @@ exports.getApprovedStudents = async (req, res) => {
   try {
     // 📄 Pagination parameters
     const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
+    const limit = Math.min(Math.max(parseInt(req.query.limit) || 20, 1), 1000);
     const skip = (page - 1) * limit;
 
     // 🔍 Filter options
@@ -1594,7 +1610,7 @@ exports.getRegisteredStudents = async (req, res, next) => {
   try {
     // 📄 Pagination parameters
     const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
+    const limit = Math.min(Math.max(parseInt(req.query.limit) || 20, 1), 1000);
     const skip = (page - 1) * limit;
 
     // 🔍 Filter options
@@ -1675,7 +1691,7 @@ exports.getRegisteredStudents = async (req, res, next) => {
         college_id: req.college_id,
         student_id: { $in: studentIds },
       })
-        .select("-paymentTokenHash")
+        .select("-paymentTokenHash -resumeLinkTokenHash -resumeLinkTokenExpiresAt -resumeLinkTokenUsedAt")
         .lean(),
     ]);
 
@@ -1793,7 +1809,7 @@ exports.getRegisteredStudentById = async (req, res) => {
       college_id: req.college_id,
       student_id: student._id,
     })
-      .select("-paymentTokenHash")
+      .select("-paymentTokenHash -resumeLinkTokenHash -resumeLinkTokenExpiresAt -resumeLinkTokenUsedAt")
       .lean();
 
 // Format student data — legacy file path fields removed (now GridFS-based)
@@ -1842,7 +1858,7 @@ exports.getStudentsForTeacher = async (req, res) => {
   try {
     // 📄 Pagination parameters
     const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
+    const limit = Math.min(Math.max(parseInt(req.query.limit) || 20, 1), 1000);
     const skip = (page - 1) * limit;
 
     // First, get the teacher's profile to find their assigned subjects

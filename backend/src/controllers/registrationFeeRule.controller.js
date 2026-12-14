@@ -689,6 +689,15 @@ exports.bulkUpsertRegistrationFeeRules = async (req, res, next) => {
       "Registration fee rules saved",
     );
   } catch (error) {
+    if (error?.code === 11000) {
+      return next(
+        new AppError(
+          "A registration fee rule already exists for one of these department, course, and category combinations.",
+          409,
+          "DUPLICATE_FEE_RULE",
+        ),
+      );
+    }
     next(error);
   }
 };

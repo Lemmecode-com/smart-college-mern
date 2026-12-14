@@ -464,8 +464,8 @@ const FeeSetting = () => {
     setRegFeeSuccess("");
     const parsedAmount = Number(regFeeAmount || 0);
 
-    if (regFeeEnabled && (!Number.isFinite(parsedAmount) || parsedAmount <= 0)) {
-      setRegFeeError("Enter a flat registration fee greater than 0 when enabled.");
+    if (regFeeEnabled && (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > 1000000)) {
+      setRegFeeError("Enter a flat registration fee between 1 and 1,000,000 when enabled.");
       return false;
     }
 
@@ -486,7 +486,14 @@ const FeeSetting = () => {
       if (updated.enableRuleOverrides !== undefined) {
         setEnableRuleOverrides(Boolean(updated.enableRuleOverrides));
       }
-      setRegFeeSuccess("Registration fee settings saved successfully.");
+      if (updated.disabledRulesCount > 0) {
+        fetchFeeRules();
+        setRegFeeSuccess(
+          `Registration fee settings saved. ${updated.disabledRulesCount} rule(s) in the previous currency were paused.`,
+        );
+      } else {
+        setRegFeeSuccess("Registration fee settings saved successfully.");
+      }
       toast.success("Registration fee policy updated");
       return true;
     } catch (err) {
@@ -3238,6 +3245,27 @@ const FeeSetting = () => {
           </div>
 
           <div className="registration-fee-action-row">
+            {feeRules.some(
+              (r) =>
+                r.enabled &&
+                r.currency &&
+                String(r.currency).toUpperCase() !== String(regFeeCurrency).toUpperCase(),
+            ) && (
+              <div
+                role="alert"
+                style={{
+                  marginBottom: "0.75rem",
+                  padding: "0.65rem 0.9rem",
+                  borderRadius: "8px",
+                  background: "#fffbeb",
+                  border: "1px solid #fde68a",
+                  color: "#92400e",
+                  fontSize: "0.84rem",
+                }}
+              >
+                Saving currency as <strong>{regFeeCurrency}</strong> will automatically pause existing custom rules configured in another currency.
+              </div>
+            )}
             <button
               type="button"
               className="btn-save"
@@ -3744,7 +3772,7 @@ const FeeSetting = () => {
                   {previewResolved.source === "DISABLED"
                     ? "Disabled"
                     : previewResolved.amount === 0
-                      ? "No Fee (₹0)"
+                      ? `No Fee (${formatFeeCurrency(0, regFeeCurrency)})`
                       : formatFeeCurrency(previewResolved.amount, regFeeCurrency)}
                 </strong>
                 <div className="fee-preview-result-description">

@@ -6,6 +6,7 @@ const FeeStructure = require("../models/feeStructure.model");
 const User = require("../models/user.model");
 const CollegeEmailConfig = require("../models/collegeEmailConfig.model");
 const CollegePaymentConfig = require("../models/collegePaymentConfig.model");
+const RegistrationFeeRule = require("../models/registrationFeeRule.model");
 const ApiResponse = require("../utils/ApiResponse");
 const { getStorageProvider } = require("../services/storage");
 const DocumentService = require("../services/document.service");
@@ -396,6 +397,19 @@ exports.updateRegistrationFeeSettings = async (req, res, next) => {
     };
     await college.save();
 
+    let disabledRulesCount = 0;
+    if (nextCurrency !== oldPolicy.currency) {
+      const disableRes = await RegistrationFeeRule.updateMany(
+        {
+          college_id: college._id,
+          enabled: true,
+          currency: { $ne: nextCurrency },
+        },
+        { $set: { enabled: false, updatedBy: req.user?.id || null } },
+      );
+      disabledRulesCount = disableRes?.modifiedCount || 0;
+    }
+
     const paymentOptions = await getCollegePublicPaymentOptions(college._id);
     const newPolicy = resolveCollegeRegistrationFeePolicy(college);
 
@@ -447,6 +461,7 @@ exports.updateRegistrationFeeSettings = async (req, res, next) => {
         updatedBy: college.registrationFeeConfig.updatedBy,
         paymentGatewayConfigured: paymentOptions.hasActiveGateway,
         activePaymentGateways: paymentOptions.gateways.map((g) => g.code),
+        disabledRulesCount,
       },
       "Registration fee settings updated",
     );

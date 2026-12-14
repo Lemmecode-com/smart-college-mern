@@ -1,16 +1,15 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
+import publicApi from "../../api/publicAxios";
 import RegistrationPaymentCheckout from "../../components/RegistrationPaymentCheckout";
 import RegistrationPaymentResumeLinkRequest from "../../components/RegistrationPaymentResumeLinkRequest";
 import "./RegistrationPaymentCancel.css";
-
-const publicApi = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL });
 
 export default function RegistrationPaymentCancel() {
   const navigate = useNavigate();
   const params = new URLSearchParams(window.location.search);
   const paymentId = params.get("paymentId");
+  const collegeCodeParam = params.get("collegeCode");
   const [token] = useState(() => {
     if (!paymentId) return "";
     try {
@@ -19,9 +18,11 @@ export default function RegistrationPaymentCancel() {
       return "";
     }
   });
+  const [cancelSynced, setCancelSynced] = useState(!paymentId || !token);
 
   useEffect(() => {
     if (!paymentId || !token) return;
+    let active = true;
     publicApi
       .post(`/public/registration-fee/${paymentId}/mark-client-state`, {
         token,
@@ -29,7 +30,13 @@ export default function RegistrationPaymentCancel() {
         gateway: "STRIPE",
         reason: "Stripe Checkout cancelled by applicant",
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setCancelSynced(true);
+      });
+    return () => {
+      active = false;
+    };
   }, [paymentId, token]);
 
   return (
@@ -44,11 +51,19 @@ export default function RegistrationPaymentCancel() {
         </div>
 
         {paymentId && token ? (
-          <RegistrationPaymentCheckout
-            paymentId={paymentId}
-            token={token}
-            onBack={() => navigate("/")}
-          />
+          cancelSynced ? (
+            <RegistrationPaymentCheckout
+              paymentId={paymentId}
+              token={token}
+              onBack={() =>
+                navigate(collegeCodeParam ? `/register/${collegeCodeParam}` : "/")
+              }
+            />
+          ) : (
+            <section className="registration-cancel-card" role="status">
+              <p>Updating payment status...</p>
+            </section>
+          )
         ) : (
           <section className="registration-cancel-card">
             <h1>Get a new payment link</h1>

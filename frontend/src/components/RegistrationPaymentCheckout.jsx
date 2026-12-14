@@ -1,5 +1,4 @@
 import { useEffect, useState, useCallback } from "react";
-import axios from "axios";
 import {
   FaCreditCard,
   FaCheckCircle,
@@ -12,22 +11,9 @@ import {
   FaHistory,
   FaBan,
 } from "react-icons/fa";
+import publicApi from "../api/publicAxios";
 import RegistrationPaymentResumeLinkRequest from "./RegistrationPaymentResumeLinkRequest";
 import { extractBlobErrorMessage } from "../utils/blobError";
-
-const publicApi = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL });
-
-publicApi.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    if (error.response?.data?.error) {
-      const { error: errorObj } = error.response.data;
-      error.response.data.message = errorObj.message;
-      error.response.data.code = errorObj.code;
-    }
-    return Promise.reject(error);
-  },
-);
 
 const STATUS_CONFIG = {
   INITIATED: {
@@ -446,6 +432,17 @@ export default function RegistrationPaymentCheckout({
           err.response?.data?.message || "",
         );
       setLinkNeedsRenewal(expired);
+      if (
+        [
+          "ALREADY_PAID",
+          "FEE_ALREADY_WAIVED",
+          "PAYMENT_IN_PROGRESS",
+          "WAIVER_PENDING_REVIEW",
+          "PAYMENT_REQUIRES_RECONCILIATION",
+        ].includes(code)
+      ) {
+        fetchStatus();
+      }
       setError(
         expired
           ? "This payment link has expired or was already used. Request a new email link to continue."
@@ -520,7 +517,7 @@ export default function RegistrationPaymentCheckout({
               marginBottom: "0.25rem",
             }}
           >
-            Phase 1 Admission Registration Fee
+            Admission Registration Fee
           </p>
           <h3 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#0f172a" }}>
             {college?.name || "College"} — Registration Checkout
@@ -566,7 +563,7 @@ export default function RegistrationPaymentCheckout({
             {formatCurrency(payment?.amount, payment?.currency)}
           </div>
           <span style={{ fontSize: "0.72rem", color: "#64748b" }}>
-            {payment?.currency || "INR"} • Exempt from GST (Phase 1 Flat Fee)
+            {payment?.currency || "INR"} • Exempt from GST (Registration Fee)
           </span>
         </div>
 

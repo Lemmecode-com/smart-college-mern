@@ -433,6 +433,14 @@ exports.bulkApproveStudents = async (req, res, next) => {
       );
     }
 
+    if (studentIds.length > 200) {
+      throw new AppError(
+        "Maximum 200 students can be bulk approved at once",
+        400,
+        "BATCH_LIMIT_EXCEEDED",
+      );
+    }
+
     const results = { approved: [], failed: [] };
 
     for (const studentId of studentIds) {
@@ -651,7 +659,7 @@ exports.rejectStudent = async (req, res, next) => {
     const student = await Student.findOne({
       _id: studentId,
       college_id: req.college_id,
-      status: "PENDING",
+      status: { $in: [STUDENT_STATUS.PENDING, STUDENT_STATUS.PENDING_PAYMENT] },
     });
 
     if (!student) {
@@ -703,13 +711,13 @@ exports.rejectStudent = async (req, res, next) => {
       })
       .catch((err) => console.error("Security audit log failed:", err.message));
 
+    const college = await College.findById(student.college_id)
+      .select("name code")
+      .lean();
+
     // 📧 Send rejection email (non-blocking)
     (async () => {
       try {
-        const college = await College.findById(student.college_id).select(
-          "name",
-        );
-
         await sendAdmissionRejectionEmail({
           to: student.email,
           studentName: student.fullName,
@@ -743,7 +751,7 @@ exports.rejectStudent = async (req, res, next) => {
         title: "Admission Application Status",
         message: `Your admission application for ${student.course_id} has been ${allowReapply ? "rejected" : "declined"}. ${reason ? "Reason: " + reason : ""} ${allowReapply ? "You may reapply after addressing the issues." : ""}`,
         type: "ACADEMIC",
-        actionUrl: allowReapply ? `/register/${student.college_id}` : undefined,
+        actionUrl: allowReapply && college?.code ? `/register/${college.code}` : undefined,
         expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
       });
       console.log(

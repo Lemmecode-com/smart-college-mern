@@ -12,6 +12,7 @@ import ApiError from "../../../components/ApiError";
 import Loading from "../../../components/Loading";
 import { logger } from "../../../utils/logger";
 import { extractDivisionsList } from "../../../utils/divisionParser";
+import { isRegistrationFeeBlocked } from "../../../utils/registrationFeeStatus";
 import {
   FaUniversity,
   FaBook,
@@ -2087,60 +2088,76 @@ if (loading) {
       )}
 
       {/* ================= STICKY BOTTOM ACTION BAR ================= */}
-      {student.status === STUDENT_STATUS.PENDING && canEdit("students") && (
-        <div className="sticky-action-bar-enterprise">
-          <div className="sticky-action-content">
-            <div className="sticky-action-info">
-              <div className="sticky-student-title">
-                <strong>{student.fullName}</strong>
-                <span className="sticky-badge-pill">
-                  {allRequiredDocsVerified ? (
-                    <span className="text-success-badge">
-                      <FaCheckCircle className="me-1" /> All Docs Verified
+      {(student.status === STUDENT_STATUS.PENDING ||
+        student.status === STUDENT_STATUS.PENDING_PAYMENT) &&
+        canEdit("students") && (() => {
+          const feeBlocked = isRegistrationFeeBlocked(student);
+          return (
+            <div className="sticky-action-bar-enterprise">
+              <div className="sticky-action-content">
+                <div className="sticky-action-info">
+                  <div className="sticky-student-title">
+                    <strong>{student.fullName}</strong>
+                    <span className="sticky-badge-pill">
+                      {allRequiredDocsVerified ? (
+                        <span className="text-success-badge">
+                          <FaCheckCircle className="me-1" /> All Docs Verified
+                        </span>
+                      ) : (
+                        <span className="text-warning-badge">
+                          <FaExclamationTriangle className="me-1" />{" "}
+                          {unverifiedRequiredDocs.length} Pending
+                        </span>
+                      )}
                     </span>
-                  ) : (
-                    <span className="text-warning-badge">
-                      <FaExclamationTriangle className="me-1" />{" "}
-                      {unverifiedRequiredDocs.length} Pending
-                    </span>
-                  )}
-                </span>
-              </div>
-              <div className="sticky-sub-info">
-                {student.course_id?.name || "Course"} • Semester{" "}
-                {student.currentSemester || "1"}
-              </div>
-            </div>
-            <div className="sticky-action-buttons">
-              <button
-                className="btn-approve-sticky"
-                onClick={handleApproveClick}
-                disabled={
-                  approving ||
-                  (requiredDocTypes.length > 0 && !allRequiredDocsVerified)
-                }
-                title={
-                  !allRequiredDocsVerified
-                    ? "Verify all required documents before approval"
-                    : "Approve Student Admission"
-                }
-              >
-                <FaCheckCircle className="me-1" />
-                {approving ? "Approving..." : "Approve Student"}
-              </button>
+                    {feeBlocked && (
+                      <span className="sticky-badge-pill">
+                        <span className="text-warning-badge">
+                          <FaExclamationTriangle className="me-1" /> Fee:{" "}
+                          {student.registrationFeeStatus || student.registrationPayment?.status || "PENDING"}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                  <div className="sticky-sub-info">
+                    {student.course_id?.name || "Course"} • Semester{" "}
+                    {student.currentSemester || "1"}
+                  </div>
+                </div>
+                <div className="sticky-action-buttons">
+                  <button
+                    className="btn-approve-sticky"
+                    onClick={handleApproveClick}
+                    disabled={
+                      approving ||
+                      feeBlocked ||
+                      (requiredDocTypes.length > 0 && !allRequiredDocsVerified)
+                    }
+                    title={
+                      feeBlocked
+                        ? "Blocked until registration fee is paid or waived and dispute-free"
+                        : !allRequiredDocsVerified
+                          ? "Verify all required documents before approval"
+                          : "Approve Student Admission"
+                    }
+                  >
+                    <FaCheckCircle className="me-1" />
+                    {approving ? "Approving..." : "Approve Student"}
+                  </button>
 
-              <button
-                className="btn-reject-sticky"
-                onClick={handleRejectClick}
-                disabled={rejecting}
-              >
-                <FaTimesCircle className="me-1" />
-                {rejecting ? "Rejecting..." : "Reject Student"}
-              </button>
+                  <button
+                    className="btn-reject-sticky"
+                    onClick={handleRejectClick}
+                    disabled={rejecting}
+                  >
+                    <FaTimesCircle className="me-1" />
+                    {rejecting ? "Rejecting..." : "Reject Student"}
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          );
+        })()}
 
       {/* ================= DESIGN SYSTEM CSS ================= */}
       <style>

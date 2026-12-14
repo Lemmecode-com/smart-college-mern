@@ -20,6 +20,7 @@ import useRole from "../../../hooks/useRole";
 import ApiError from "../../../components/ApiError";
 import { logger } from "../../../utils/logger";
 import { extractDivisionsList } from "../../../utils/divisionParser";
+import { isRegistrationFeeBlocked } from "../../../utils/registrationFeeStatus";
 
 import {
   FaSearch,
@@ -104,6 +105,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   const [waiverCategory, setWaiverCategory] = useState("ECONOMIC_HARDSHIP");
   const [waiverDetails, setWaiverDetails] = useState("");
   const [submittingWaiver, setSubmittingWaiver] = useState(false);
+  const [collegeAllowManualFeeWaiver, setCollegeAllowManualFeeWaiver] = useState(false);
   const [stats, setStats] = useState({
     total: 0,
     byDepartment: {},
@@ -141,42 +143,6 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   }
 
   /* ================= FETCH PENDING STUDENTS ================= */
-  const isRegistrationFeeBlocked = (student) => {
-    if (!student) return false;
-    if (student.status === "PENDING_PAYMENT" || student.disputeHold) return true;
-    const feeStatus = student.registrationFeeStatus;
-    if (
-      [
-        "PENDING",
-        "PENDING_PAYMENT",
-        "WAIVER_PENDING",
-        "WAIVER_REJECTED",
-        "DISPUTE_HOLD",
-        "CHARGED_BACK",
-        "REFUNDED",
-      ].includes(feeStatus)
-    ) {
-      return true;
-    }
-    const payStatus = student.registrationPayment?.status;
-    if (
-      payStatus &&
-      [
-        "INITIATED",
-        "PROCESSING",
-        "FAILED",
-        "CANCELLED",
-        "EXPIRED",
-        "DISPUTED",
-        "CHARGED_BACK",
-        "REFUNDED",
-      ].includes(payStatus)
-    ) {
-      return true;
-    }
-    return false;
-  };
-
   const fetchQueueSummary = async () => {
     try {
       const res = await Promise.resolve(
@@ -186,7 +152,9 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
       if (!Array.isArray(raw)) return;
 
       const nextCounts = {
-        READY: raw.filter((s) => s.status === "PENDING").length,
+        READY: raw.filter(
+          (s) => s.status === "PENDING" && !isRegistrationFeeBlocked(s),
+        ).length,
         AWAITING_PAYMENT: raw.filter((s) => s.status === "PENDING_PAYMENT").length,
         WAIVER_PENDING: raw.filter((s) =>
           ["PENDING_APPROVAL", "REQUESTED"].includes(
@@ -223,7 +191,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
         endpoint = "/students/registered?status=ALL&disputeHold=true";
       }
 
-      const res = await api.get(endpoint);
+      const res = await api.get(endpoint, { params: { limit: 500 } });
       if (fetchId !== latestFetchIdRef.current) return;
 
       let data;
@@ -237,7 +205,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
 
       const list =
         resolvedTab === "READY"
-          ? data.filter((s) => s.status === "PENDING")
+          ? data.filter((s) => s.status === "PENDING" && !isRegistrationFeeBlocked(s))
           : data;
       setStudents(list);
       setQueueCounts((prev) => ({ ...prev, [resolvedTab]: list.length }));
@@ -303,16 +271,19 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
 
   /* ================= SELECTION HANDLERS ================= */
   const toggleStudent = (id) => {
+    const target = students.find((s) => s._id === id);
+    if (target && isRegistrationFeeBlocked(target)) return;
     const next = new Set(selectedStudents);
     next.has(id) ? next.delete(id) : next.add(id);
     setSelectedStudents(next);
   };
 
   const toggleSelectAll = () => {
-    if (selectedStudents.size === paginatedStudents.length) {
+    const selectable = paginatedStudents.filter((s) => !isRegistrationFeeBlocked(s));
+    if (selectable.length > 0 && selectedStudents.size === selectable.length) {
       setSelectedStudents(new Set());
     } else {
-      setSelectedStudents(new Set(paginatedStudents.map((s) => s._id)));
+      setSelectedStudents(new Set(selectable.map((s) => s._id)));
     }
   };
 
@@ -457,6 +428,12 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
 
   useEffect(() => {
     fetchQueueSummary();
+    Promise.resolve(api.get("/college/registration-fee-settings"))
+      .then((res) => {
+        const cfg = res?.data?.data || res?.data || {};
+        setCollegeAllowManualFeeWaiver(Boolean(cfg.allowManualFeeWaiver));
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -778,6 +755,7 @@ const columns = [
         DISPUTE_HOLD: { label: "Dispute Hold", bg: "#ffedd5", color: "#c2410c" },
         CHARGED_BACK: { label: "Charged Back", bg: "#fecaca", color: "#7f1d1d" },
         REFUNDED: { label: "Refunded", bg: "#fee2e2", color: "#991b1b" },
+        PARTIALLY_REFUNDED: { label: "Partial Refund", bg: "#ede9fe", color: "#5b21b6" },
       };
       const meta =
         payStatus === "CHARGED_BACK"
@@ -938,13 +916,14 @@ const tableActions = {
         ["PENDING", "PENDING_PAYMENT", "WAIVER_REJECTED"].includes(
           student.registrationFeeStatus,
         ) &&
-        !["SUCCESSFUL", "PAID", "WAIVED", "PROCESSING", "DISPUTED", "CHARGED_BACK", "REFUNDED"].includes(
+        !["SUCCESSFUL", "PAID", "WAIVED", "PROCESSING", "DISPUTED", "CHARGED_BACK", "REFUNDED", "PARTIALLY_REFUNDED"].includes(
           student.registrationPayment?.status,
         ) &&
         !["PENDING_APPROVAL", "REQUESTED"].includes(
           student.registrationPayment?.waiver?.status,
         ) &&
-        student.registrationPayment?.feeConfigSnapshot?.allowManualFeeWaiver === true,
+        (student.registrationPayment?.feeConfigSnapshot?.allowManualFeeWaiver === true ||
+          collegeAllowManualFeeWaiver),
       title: "Submit Maker-Checker Fee Waiver Request",
       onClick: (student) => handleOpenWaiverModal(student),
     },
@@ -1329,7 +1308,7 @@ const tableActions = {
     columns={columns}
     data={paginatedStudents}
     selection={{
-      enabled: true,
+      enabled: activeQueueTab === "READY",
       selectedIds: selectedStudents,
       getRowId: (student) => student._id,
       onToggle: toggleStudent,

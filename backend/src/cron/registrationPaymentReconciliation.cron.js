@@ -129,8 +129,30 @@ async function reconcilePendingRegistrationPayments({
       };
     }
 
-    const staleCutoff = new Date(Date.now() - olderThanMs);
-    const escalationCutoff = new Date(Date.now() - escalationThresholdMs);
+    const now = new Date();
+    const staleCutoff = new Date(now.getTime() - olderThanMs);
+    const escalationCutoff = new Date(now.getTime() - escalationThresholdMs);
+
+    // Expire truly abandoned INITIATED registrations past token + attempt expiry
+    await RegistrationPayment.updateMany(
+      {
+        status: REGISTRATION_PAYMENT_STATUS.INITIATED,
+        paymentTokenExpiresAt: { $lte: now },
+        $or: [
+          { activeAttemptExpiresAt: null },
+          { activeAttemptExpiresAt: { $lte: now } },
+        ],
+      },
+      {
+        $set: {
+          status: REGISTRATION_PAYMENT_STATUS.EXPIRED,
+          activeOrderId: null,
+          activeSessionId: null,
+          activeAttemptExpiresAt: null,
+          activeCheckoutUrl: null,
+        },
+      },
+    );
 
     const candidates = await RegistrationPayment.find({
       status: {
@@ -139,7 +161,14 @@ async function reconcilePendingRegistrationPayments({
           REGISTRATION_PAYMENT_STATUS.PROCESSING,
         ],
       },
-      reconciliationStatus: { $ne: "RECONCILED" },
+      reconciliationStatus: { $nin: ["RECONCILED", "REQUIRES_ACTION"] },
+      $or: [
+        { "attempts.0": { $exists: true } },
+        { activeOrderId: { $ne: null } },
+        { razorpayOrderId: { $ne: null } },
+        { activeSessionId: { $ne: null } },
+        { stripeSessionId: { $ne: null } },
+      ],
       updatedAt: { $lte: staleCutoff },
     })
       .sort({ updatedAt: 1 })

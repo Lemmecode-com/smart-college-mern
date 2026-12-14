@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
-import axios from "axios";
 import { FaExclamationCircle } from "react-icons/fa";
+import publicApi from "../api/publicAxios";
 import "./RegistrationPaymentResumeLinkRequest.css";
-
-const publicApi = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL });
 const GENERIC_MESSAGE =
   "If an application is waiting for payment, we have emailed a link to that address.";
 
@@ -63,6 +61,10 @@ export default function RegistrationPaymentResumeLinkRequest({
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (!collegeCode && !code.trim()) {
+      setError("Please enter your college code.");
+      return;
+    }
     const validation = validateEmail(email);
     if (validation) {
       setValidationError(validation);
@@ -78,8 +80,11 @@ export default function RegistrationPaymentResumeLinkRequest({
       });
       setRequestSent(true);
       setCooldown(60);
-    } catch {
-      setError("We couldn't send the request. Please try again.");
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "We couldn't send the request. Please try again.",
+      );
     } finally {
       setSending(false);
     }

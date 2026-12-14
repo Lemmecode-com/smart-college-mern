@@ -522,7 +522,7 @@ exports.listRegistrationWaivers = async (req, res, next) => {
     };
 
     const records = await RegistrationPayment.find(filter)
-      .select("-paymentTokenHash")
+      .select("-paymentTokenHash -resumeLinkTokenHash -resumeLinkTokenExpiresAt -resumeLinkTokenUsedAt")
       .populate({
         path: "student_id",
         select: "fullName email mobileNumber status registrationFeeStatus course_id department_id",
@@ -680,7 +680,7 @@ exports.getRegistrationReconciliationQueue = async (req, res, next) => {
     }
 
     const payments = await RegistrationPayment.find(query)
-      .select("-paymentTokenHash")
+      .select("-paymentTokenHash -resumeLinkTokenHash -resumeLinkTokenExpiresAt -resumeLinkTokenUsedAt")
       .populate({
         path: "student_id",
         select: "fullName email mobileNumber status registrationFeeStatus disputeHold course_id",
@@ -747,14 +747,24 @@ exports.reconcileRegistrationPaymentManual = async (req, res, next) => {
     }
 
     if (action === "PROBE_GATEWAY") {
-      const probe = await probeGatewayAndReconcileIfPaid(payment, {
-        source: "MANUAL_RECONCILE",
-        actorUser: req.user,
-        req,
-      });
+      let probe;
+      try {
+        probe = await probeGatewayAndReconcileIfPaid(payment, {
+          source: "MANUAL_RECONCILE",
+          actorUser: req.user,
+          req,
+          throwOnGatewayError: true,
+        });
+      } catch (probeErr) {
+        throw new AppError(
+          probeErr.message || "Unable to poll payment gateway. Please verify gateway credentials and try again.",
+          probeErr.statusCode || 502,
+          probeErr.code || "GATEWAY_PROBE_FAILED",
+        );
+      }
 
       const latest = await RegistrationPayment.findById(payment._id)
-        .select("-paymentTokenHash")
+        .select("-paymentTokenHash -resumeLinkTokenHash -resumeLinkTokenExpiresAt -resumeLinkTokenUsedAt")
         .populate("student_id", "fullName email status registrationFeeStatus disputeHold");
 
       return ApiResponse.success(
@@ -926,7 +936,7 @@ exports.reconcileRegistrationPaymentManual = async (req, res, next) => {
 exports.getRegistrationPaymentReport = async (req, res, next) => {
   try {
     const payments = await RegistrationPayment.find({ college_id: req.college_id })
-      .select("-paymentTokenHash")
+      .select("-paymentTokenHash -resumeLinkTokenHash -resumeLinkTokenExpiresAt -resumeLinkTokenUsedAt")
       .populate("student_id", "fullName email status registrationFeeStatus")
       .sort({ createdAt: -1 })
       .lean();
@@ -961,9 +971,26 @@ exports.getRegistrationPaymentReport = async (req, res, next) => {
       chargedBackCount: payments.filter(
         (p) => p.status === REGISTRATION_PAYMENT_STATUS.CHARGED_BACK,
       ).length,
+      refundedCount: payments.filter(
+        (p) => p.status === REGISTRATION_PAYMENT_STATUS.REFUNDED,
+      ).length,
+      partiallyRefundedCount: payments.filter(
+        (p) => p.status === REGISTRATION_PAYMENT_STATUS.PARTIALLY_REFUNDED,
+      ).length,
       totalCollected: payments.reduce((sum, p) => sum + (p.paidAmount || 0), 0),
       totalRefunded: payments.reduce((sum, p) => sum + (p.refundedAmount || 0), 0),
       netCollected: payments.reduce((sum, p) => sum + (p.netAmount || 0), 0),
+      currencyBreakdown: payments.reduce((acc, p) => {
+        const curr = String(p.currency || "INR").toUpperCase();
+        if (!acc[curr]) {
+          acc[curr] = { totalCollected: 0, totalRefunded: 0, netCollected: 0, count: 0 };
+        }
+        acc[curr].totalCollected += p.paidAmount || 0;
+        acc[curr].totalRefunded += p.refundedAmount || 0;
+        acc[curr].netCollected += p.netAmount || 0;
+        acc[curr].count += 1;
+        return acc;
+      }, {}),
     };
 
     return ApiResponse.success(

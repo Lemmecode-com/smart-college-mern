@@ -270,6 +270,7 @@ async function resolveRegistrationFee({
   const activeRules = await RegistrationFeeRule.find({
     college_id: college._id,
     enabled: true,
+    currency: policy.currency,
   }).lean();
 
   const matchesId = (fieldVal, targetStr) =>
@@ -1293,11 +1294,23 @@ async function processRegistrationRefund({
     return payment;
   }
 
+  if (
+    [
+      REGISTRATION_PAYMENT_STATUS.WAIVED,
+      REGISTRATION_PAYMENT_STATUS.CHARGED_BACK,
+    ].includes(payment.status)
+  ) {
+    return payment;
+  }
+
   const paidBase = payment.paidAmount > 0 ? payment.paidAmount : payment.amount;
   const incRefund =
     refundAmount !== undefined && refundAmount !== null
       ? Number(refundAmount)
       : paidBase;
+  if (!Number.isFinite(incRefund) || incRefund <= 0) {
+    return payment;
+  }
   const previousStatus = payment.status;
   const nextTotalRefunded = Math.min(paidBase, (payment.refundedAmount || 0) + incRefund);
   const netAmount = Math.max(0, paidBase - nextTotalRefunded);

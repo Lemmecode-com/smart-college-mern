@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import axios from "axios";
+import publicApi from "../../api/publicAxios";
 import RegistrationPaymentCheckout from "../../components/RegistrationPaymentCheckout";
 import RegistrationPaymentResumeLinkRequest from "../../components/RegistrationPaymentResumeLinkRequest";
 import "./RegistrationPaymentLink.css";
-
-const publicApi = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL });
 
 export default function RegistrationPaymentLink() {
   const { token } = useParams();
@@ -13,6 +11,7 @@ export default function RegistrationPaymentLink() {
   const [loading, setLoading] = useState(true);
   const [checkout, setCheckout] = useState(null);
   const [alreadyPaid, setAlreadyPaid] = useState(false);
+  const [linkError, setLinkError] = useState("");
   const [showNewLinkForm, setShowNewLinkForm] = useState(false);
 
   useEffect(() => {
@@ -22,6 +21,7 @@ export default function RegistrationPaymentLink() {
       setLoading(true);
       setAlreadyPaid(false);
       setCheckout(null);
+      setLinkError("");
       try {
         const response = await publicApi.post(
           "/public/registration-fee/resume-link/redeem",
@@ -39,10 +39,14 @@ export default function RegistrationPaymentLink() {
           throw new Error("Payment link response is incomplete");
         }
         setCheckout(data);
-      } catch {
+      } catch (err) {
         if (active) {
           setCheckout(null);
           setAlreadyPaid(false);
+          setLinkError(
+            err.response?.data?.message ||
+              "This link has expired or was already used. Request a new email link to continue.",
+          );
         }
       } finally {
         if (active) setLoading(false);
@@ -116,8 +120,8 @@ export default function RegistrationPaymentLink() {
       <section className="registration-link-card" role="alert">
         <h1>This payment link is unavailable</h1>
         <p>
-          This link has expired or was already used. Request a new email link to
-          continue.
+          {linkError ||
+            "This link has expired or was already used. Request a new email link to continue."}
         </p>
         {!showNewLinkForm ? (
           <button type="button" onClick={() => setShowNewLinkForm(true)}>

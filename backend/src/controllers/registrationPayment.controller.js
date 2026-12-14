@@ -18,6 +18,7 @@ const collegeStripeService = require("../services/collegeStripe.service");
 const { generateRegistrationReceiptPdf } = require("../utils/pdfReceipt");
 const securityAuditService = require("../services/securityAudit.service");
 const logger = require("../utils/logger");
+const { getFrontendBaseUrl } = require("../utils/urlBuilder");
 const {
   REGISTRATION_RESUME_LINK_MESSAGE,
   hashRegistrationResumeEmail,
@@ -472,6 +473,14 @@ exports.createCheckoutOrder = async (req, res, next) => {
       );
     }
 
+    if (payment.reconciliationStatus === "REQUIRES_ACTION") {
+      throw new AppError(
+        "This payment has a pending reconciliation flag under finance review. Please contact the college finance office before retrying.",
+        409,
+        "PAYMENT_REQUIRES_RECONCILIATION",
+      );
+    }
+
     const now = new Date();
     const isProcessingActive =
       payment.status === REGISTRATION_PAYMENT_STATUS.PROCESSING &&
@@ -748,10 +757,7 @@ exports.createCheckoutOrder = async (req, res, next) => {
 
       // Stripe Checkout Session
       const stripe = await collegeStripeService.getStripeInstance(payment.college_id);
-      const frontendOrigin = (process.env.FRONTEND_URL || "http://localhost:5173").replace(
-        /\/$/,
-        "",
-      );
+      const frontendOrigin = getFrontendBaseUrl().replace(/\/$/, "");
 
       const session = await stripe.checkout.sessions.create({
         mode: "payment",

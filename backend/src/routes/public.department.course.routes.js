@@ -51,6 +51,12 @@ router.get("/departments/:collegeCode", normalizeCollegeCode, async (req, res) =
     if (!college) {
       return res.status(404).json({ message: "College not found" });
     }
+    if (college.isActive === false) {
+      return res.status(403).json({
+        message: "College admissions are currently closed.",
+        code: "COLLEGE_INACTIVE",
+      });
+    }
 
     const { registrationFee, paymentOptions } =
       await buildPublicRegistrationFeeSummary(college);
@@ -99,6 +105,12 @@ router.get("/courses/:collegeCode/department/:departmentId", normalizeCollegeCod
     if (!college) {
       return res.status(404).json({ message: "College not found" });
     }
+    if (college.isActive === false) {
+      return res.status(403).json({
+        message: "College admissions are currently closed.",
+        code: "COLLEGE_INACTIVE",
+      });
+    }
 
     if (!college.setupCompleted) {
       return res.status(403).json({
@@ -143,6 +155,12 @@ router.get("/registration-fee/:collegeCode", normalizeCollegeCode, async (req, r
     const college = await College.findOne({ code: collegeCode });
     if (!college) {
       return res.status(404).json({ message: "College not found" });
+    }
+    if (college.isActive === false) {
+      return res.status(403).json({
+        message: "College admissions are currently closed.",
+        code: "COLLEGE_INACTIVE",
+      });
     }
 
     const { registrationFee, paymentOptions } =
@@ -195,6 +213,12 @@ router.get("/registration-fee/:collegeCode/quote", normalizeCollegeCode, async (
     const college = await College.findOne({ code: collegeCode });
     if (!college) {
       return res.status(404).json({ message: "College not found" });
+    }
+    if (college.isActive === false) {
+      return res.status(403).json({
+        message: "College admissions are currently closed.",
+        code: "COLLEGE_INACTIVE",
+      });
     }
 
     const [fee, paymentOptions] = await Promise.all([

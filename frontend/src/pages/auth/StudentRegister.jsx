@@ -1,7 +1,7 @@
 import { useParams, useNavigate } from "react-router-dom";
 import { useEffect, useState, useCallback, useRef } from "react";
-import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
+import publicApi from "../../api/publicAxios";
 import ConfirmModal from "../../components/ConfirmModal";
 import RegistrationPaymentCheckout from "../../components/RegistrationPaymentCheckout";
 import RegistrationPaymentResumeLinkRequest from "../../components/RegistrationPaymentResumeLinkRequest";
@@ -31,21 +31,14 @@ import {
   FaCreditCard,
 } from "react-icons/fa";
 
-/* ── Public Axios ── */
-const publicApi = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL });
-
-publicApi.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    if (error.response?.data?.error) {
-      const { error: errorObj } = error.response.data;
-      error.response.data.message = errorObj.message;
-      error.response.data.code = errorObj.code;
-      error.response.data.details = errorObj.details;
-    }
-    return Promise.reject(error);
-  },
-);
+/* ── Formatting Helper ── */
+const formatRegistrationAmount = (amount, currency = "INR") => {
+  const num = Number(amount || 0);
+  const curr = String(currency || "INR").toUpperCase();
+  const locale = curr === "USD" ? "en-US" : "en-IN";
+  const symbol = curr === "USD" ? "$" : "₹";
+  return `${symbol}${num.toLocaleString(locale)}`;
+};
 
 /* ── API Cache ── */
 const apiCache = new Map();
@@ -174,6 +167,48 @@ export default function StudentRegister() {
   }, [fetchCollegePublicData]);
 
   useEffect(() => {
+    if (!collegeCode) return;
+    let saved = null;
+    try {
+      const raw = sessionStorage.getItem(`novaa_reg_checkout_${collegeCode}`);
+      saved = raw ? JSON.parse(raw) : null;
+    } catch {
+      saved = null;
+    }
+    if (!saved?.paymentId || !saved?.token) return;
+
+    let active = true;
+    publicApi
+      .get(`/public/registration-fee/${saved.paymentId}/status`, {
+        params: { token: saved.token },
+      })
+      .then((res) => {
+        if (!active) return;
+        const data = res.data?.data || res.data || {};
+        if (!data.payment?._id) return;
+        setActiveCheckoutSession({
+          paymentId: data.payment._id,
+          token: saved.token,
+          payment: data.payment,
+          student: data.student,
+          college: data.college || { name: collegeCode, code: collegeCode },
+          paymentOptions: data.paymentOptions,
+        });
+      })
+      .catch(() => {
+        try {
+          sessionStorage.removeItem(`novaa_reg_checkout_${collegeCode}`);
+        } catch {
+          // Ignore storage errors
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [collegeCode]);
+
+  useEffect(() => {
     if (initialResumeParam && registrationFee.required) {
       setShowResumeBox(true);
     }
@@ -212,7 +247,10 @@ export default function StudentRegister() {
     registrationFee?.required,
   );
   const feeGatewayUnavailable = Boolean(
-    registrationFee?.configuredEnabled && !paymentOptions?.hasActiveGateway,
+    registrationFee?.configuredEnabled &&
+      !paymentOptions?.hasActiveGateway &&
+      (!registrationFee?.hasCustomRules ||
+        (liveFeeQuote && Number(liveFeeQuote.amount || 0) > 0)),
   );
 
   // Live Department / Course / Category registration fee quote (debounced 300ms + cancel stale)
@@ -718,7 +756,7 @@ export default function StudentRegister() {
       formData.append("course_id", form.course_id);
       formData.append("admissionYear", form.admissionYear);
       formData.append("currentSemester", "1");
-      if (showFeeBanner) {
+      if (showFeeBanner || registrationFee?.configuredEnabled) {
         const expectedAmount =
           overrideExpectedFee !== null && overrideExpectedFee !== undefined
             ? Number(overrideExpectedFee)
@@ -768,6 +806,13 @@ export default function StudentRegister() {
             sessionStorage.setItem(
               `novaa_reg_payment_${resData.registrationPayment._id}`,
               resData.paymentToken,
+            );
+            sessionStorage.setItem(
+              `novaa_reg_checkout_${collegeCode}`,
+              JSON.stringify({
+                paymentId: resData.registrationPayment._id,
+                token: resData.paymentToken,
+              }),
             );
           }
         } catch {
@@ -1746,8 +1791,7 @@ export default function StudentRegister() {
               <div className="sr-course-fee-banner__amount">
                 {effectiveFeeRequired ? (
                   <>
-                    {effectiveFeeCurrency === "USD" ? "$" : "₹"}
-                    {effectiveFeeAmount.toLocaleString("en-IN")}{" "}
+                    {formatRegistrationAmount(effectiveFeeAmount, effectiveFeeCurrency)}{" "}
                     <span className="sr-course-fee-banner__currency">
                       {effectiveFeeCurrency}
                     </span>
@@ -1904,14 +1948,13 @@ export default function StudentRegister() {
               <div className="sr-final-fee-summary-strip__amount">
                 {effectiveFeeRequired ? (
                   <>
-                    {effectiveFeeCurrency === "USD" ? "$" : "₹"}
-                    {effectiveFeeAmount.toLocaleString("en-IN")}{" "}
+                    {formatRegistrationAmount(effectiveFeeAmount, effectiveFeeCurrency)}{" "}
                     <span className="sr-final-fee-summary-strip__currency">
                       {effectiveFeeCurrency}
                     </span>
                   </>
                 ) : (
-                  "₹0"
+                  formatRegistrationAmount(0, effectiveFeeCurrency)
                 )}
               </div>
               {!effectiveFeeRequired && (
@@ -2086,7 +2129,14 @@ export default function StudentRegister() {
               initialStudent={activeCheckoutSession.student}
               initialCollege={activeCheckoutSession.college}
               initialPaymentOptions={activeCheckoutSession.paymentOptions}
-              onBack={() => setActiveCheckoutSession(null)}
+              onBack={() => {
+                try {
+                  sessionStorage.removeItem(`novaa_reg_checkout_${collegeCode}`);
+                } catch {
+                  // Ignore storage errors
+                }
+                setActiveCheckoutSession(null);
+              }}
             />
           ) : (
             <>
@@ -2120,7 +2170,7 @@ export default function StudentRegister() {
                               <span>
                                 <strong>
                                   {effectiveFeeRequired
-                                    ? `Application Fee: ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")} (${effectiveFeeCurrency})`
+                                    ? `Application Fee: ${formatRegistrationAmount(effectiveFeeAmount, effectiveFeeCurrency)} (${effectiveFeeCurrency})`
                                     : "No registration fee for your selection"}
                                 </strong>{" "}
                                 {effectiveFeeRequired
@@ -2254,7 +2304,7 @@ export default function StudentRegister() {
                 >
                   <span style={{ fontSize: "0.88rem", fontWeight: 600 }}>
                     {feeChangedModal.required
-                      ? `Registration fee changed to ${feeChangedModal.currency === "USD" ? "$" : "₹"}${Number(feeChangedModal.amount || 0).toLocaleString("en-IN")} (${feeChangedModal.currency}). Please confirm to resubmit.`
+                      ? `Registration fee changed to ${formatRegistrationAmount(feeChangedModal.amount, feeChangedModal.currency)} (${feeChangedModal.currency}). Please confirm to resubmit.`
                       : "No registration fee is required for your selection now. Please confirm to resubmit."}
                   </span>
                   <button
@@ -2377,7 +2427,7 @@ export default function StudentRegister() {
                           <FaCheckCircle />
                           <span>
                             {effectiveFeeRequired
-                              ? `Submit & Pay ${effectiveFeeCurrency === "USD" ? "$" : "₹"}${effectiveFeeAmount.toLocaleString("en-IN")}`
+                              ? `Submit & Pay ${formatRegistrationAmount(effectiveFeeAmount, effectiveFeeCurrency)}`
                               : "Submit Registration"}
                           </span>
                         </>
@@ -2410,9 +2460,7 @@ export default function StudentRegister() {
         title="Confirm Registration"
         message={
           effectiveFeeRequired
-            ? `Are you sure you want to submit your registration and proceed to pay ${
-                effectiveFeeCurrency === "USD" ? "$" : "₹"
-              }${effectiveFeeAmount.toLocaleString("en-IN")} (${effectiveFeeCurrency}) online? Payment places your application in the college approval queue.`
+            ? `Are you sure you want to submit your registration and proceed to pay ${formatRegistrationAmount(effectiveFeeAmount, effectiveFeeCurrency)} (${effectiveFeeCurrency}) online? Payment places your application in the college approval queue.`
             : "Are you sure you want to submit your registration?\n        Once submitted, your application will be sent for verification and some information may not be editable."
         }
         type="warning"
@@ -2437,9 +2485,7 @@ export default function StudentRegister() {
         message={
           feeChangedModal
             ? feeChangedModal.required
-              ? `The applicable registration fee for your selection is now ${
-                  feeChangedModal.currency === "USD" ? "$" : "₹"
-                }${Number(feeChangedModal.amount || 0).toLocaleString("en-IN")} (${
+              ? `The applicable registration fee for your selection is now ${formatRegistrationAmount(feeChangedModal.amount, feeChangedModal.currency)} (${
                   feeChangedModal.currency
                 }). Confirm to submit with the updated fee.`
               : "No registration fee is required for your selection now. Confirm to submit your registration."

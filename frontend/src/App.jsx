@@ -564,6 +564,7 @@ function AppContent({
     location.pathname === "/forgot-password" ||
     location.pathname === "/verify-otp" ||
     location.pathname.startsWith("/register/") ||
+    location.pathname.startsWith("/registration-payment/") ||
     location.pathname.startsWith("/reupload-document/");
 
   // Check if user is authenticated

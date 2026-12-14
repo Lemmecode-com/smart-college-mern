@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
+import publicApi from "../../api/publicAxios";
+import RegistrationPaymentResumeLinkRequest from "../../components/RegistrationPaymentResumeLinkRequest";
+import { extractBlobErrorMessage } from "../../utils/blobError";
 import {
   FaCheckCircle,
   FaClock,
@@ -9,8 +11,6 @@ import {
   FaSyncAlt,
   FaUniversity,
 } from "react-icons/fa";
-
-const publicApi = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL });
 
 export default function RegistrationPaymentSuccess() {
   const navigate = useNavigate();
@@ -94,8 +94,13 @@ export default function RegistrationPaymentSuccess() {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-    } catch {
-      setError("Could not download the receipt. Request a new payment link by email and try again.");
+    } catch (err) {
+      setError(
+        await extractBlobErrorMessage(
+          err,
+          "Could not download the receipt. Request a new payment link by email and try again.",
+        ),
+      );
     } finally {
       setDownloading(false);
     }
@@ -245,7 +250,7 @@ export default function RegistrationPaymentSuccess() {
               <span>{error}</span>
             </div>
 
-            <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", marginBottom: "1rem" }}>
               <button
                 type="button"
                 onClick={verifyStripe}
@@ -280,6 +285,18 @@ export default function RegistrationPaymentSuccess() {
               >
                 Back to Home
               </button>
+            </div>
+
+            <div
+              style={{
+                paddingTop: "1rem",
+                borderTop: "1px solid #e2e8f0",
+              }}
+            >
+              <p style={{ fontSize: "0.84rem", color: "#475569", marginBottom: "0.5rem" }}>
+                Need a fresh payment or status link?
+              </p>
+              <RegistrationPaymentResumeLinkRequest compact />
             </div>
           </div>
         )}
