@@ -281,7 +281,7 @@ export default function DepartmentList() {
   const [loading, setLoading] = useState(true);
   const [showHelp, setShowHelp] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage] = useState(5); // Fixed at 5 records per page
+  const [itemsPerPage] = useState(10); // Fixed at 10 records per page
   const [showRemoveHodModal, setShowRemoveHodModal] = useState(false);
   const [selectedDepartment, setSelectedDepartment] = useState(null);
   const [removingHod, setRemovingHod] = useState(false);

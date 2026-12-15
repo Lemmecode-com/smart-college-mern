@@ -163,7 +163,7 @@ export default function AuditLogs() {
 
       const params = new URLSearchParams({
         page: currentPage,
-        limit: 20,
+        limit: 10,
       });
 
       if (filters.action) params.append("action", filters.action);
@@ -943,9 +943,9 @@ const renderPagination = () => {
                 </tbody>
               </table>
             </div>
-            <p className="audit-table-scroll-hint">
+            {/* <p className="audit-table-scroll-hint">
               Swipe horizontally to view all columns
-            </p>
+            </p> */}
 
             {/* Pagination */}
             {renderPagination()}

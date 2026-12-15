@@ -3,6 +3,7 @@ import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
+import Pagination from "../../../components/Pagination";
 import { getRoleDashboardPath } from "../../../utils/roleDashboard";
 import { toast } from "react-toastify";
 import {
@@ -32,6 +33,8 @@ const WAIVER_STATUS_BADGE = {
   REJECTED: { label: "Rejected", bg: "#fee2e2", color: "#991b1b" },
 };
 
+const ITEMS_PER_PAGE = 10;
+
 export default function RegistrationWaivers() {
   const { user } = useContext(AuthContext);
   const isCheckerRole = ["PRINCIPAL", "COLLEGE_ADMIN"].includes(user?.role);
@@ -44,6 +47,7 @@ export default function RegistrationWaivers() {
   const [waivers, setWaivers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [page, setPage] = useState(1);
 
   // Checker review modal state
   const [reviewTarget, setReviewTarget] = useState(null);
@@ -86,6 +90,20 @@ export default function RegistrationWaivers() {
   useEffect(() => {
     fetchWaivers();
   }, [fetchWaivers]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [statusFilter, search]);
+
+  const totalPages = Math.ceil(waivers.length / ITEMS_PER_PAGE);
+  const paginatedWaivers = waivers.slice(
+    (page - 1) * ITEMS_PER_PAGE,
+    page * ITEMS_PER_PAGE,
+  );
+
+  useEffect(() => {
+    if (page > 1 && page > totalPages) setPage(Math.max(1, totalPages));
+  }, [page, totalPages]);
 
   const handleOpenReview = (row, chosenDecision) => {
     setReviewTarget(row);
@@ -288,7 +306,7 @@ export default function RegistrationWaivers() {
             padding: "0.45rem 0.9rem",
             borderRadius: "8px",
             border: "none",
-            background: isActive ? "#1a4b6d" : "transparent",
+            background: isActive ? "#0E3742" : "transparent",
             color: isActive ? "#ffffff" : "#475569",
             fontWeight: 600,
             fontSize: "0.84rem",
@@ -486,16 +504,16 @@ export default function RegistrationWaivers() {
         >
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
             <thead>
-              <tr style={{ background: "#F1F5F9", textAlign: "left", borderBottom: "1px solid #E2E8F0" }}>
-                <th style={{ padding: "0.75rem 1rem", color: "#334155", fontWeight: 600, fontSize: "13px" }}>Applicant</th>
-                <th style={{ padding: "0.75rem 1rem", color: "#334155", fontWeight: 600, fontSize: "13px" }}>Course & Snapshot Fee</th>
-                <th style={{ padding: "0.75rem 1rem", color: "#334155", fontWeight: 600, fontSize: "13px" }}>Maker Request</th>
-                <th style={{ padding: "0.75rem 1rem", color: "#334155", fontWeight: 600, fontSize: "13px" }}>Status & Reviewer</th>
-                <th style={{ padding: "0.75rem 1rem", color: "#334155", fontWeight: 600, fontSize: "13px" }}>Checker Actions</th>
+              <tr style={{ background: "#0E3746", textAlign: "left", borderBottom: "1px solid #E2E8F0" }}>
+                <th style={{ padding: "0.75rem 1rem", color: "#fcfdfe", fontWeight: 600, fontSize: "13px" }}>Applicant</th>
+                <th style={{ padding: "0.75rem 1rem", color: "#fcfdfe", fontWeight: 600, fontSize: "13px" }}>Course & Snapshot Fee</th>
+                <th style={{ padding: "0.75rem 1rem", color: "#fcfdfe", fontWeight: 600, fontSize: "13px" }}>Maker Request</th>
+                <th style={{ padding: "0.75rem 1rem", color: "#fcfdfe", fontWeight: 600, fontSize: "13px" }}>Status & Reviewer</th>
+                <th style={{ padding: "0.75rem 1rem", color: "#fcfdfe", fontWeight: 600, fontSize: "13px" }}>Checker Actions</th>
               </tr>
             </thead>
             <tbody>
-              {waivers.map((w) => {
+              {paginatedWaivers.map((w) => {
                 const badge =
                   WAIVER_STATUS_BADGE[w.waiver?.status] ||
                   WAIVER_STATUS_BADGE.PENDING_APPROVAL;
@@ -626,6 +644,11 @@ export default function RegistrationWaivers() {
               })}
             </tbody>
           </table>
+        </div>
+      )}
+      {!loading && waivers.length > 0 && totalPages > 1 && (
+        <div style={{ marginTop: "12px", marginBottom: "8px" }}>
+          <Pagination page={page} totalPages={totalPages} setPage={setPage} />
         </div>
       )}
 

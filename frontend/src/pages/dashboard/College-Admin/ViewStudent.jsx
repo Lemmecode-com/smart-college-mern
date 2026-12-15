@@ -340,27 +340,6 @@ function DocumentCard({
           )}
         </div>
 
-        {isUploaded && (
-          <button
-            className="btn-view-document"
-            onClick={() =>
-              onView({
-                path,
-                documentId,
-                label,
-                originalFileName: displayFileName,
-                mimeType,
-                verificationStatus,
-                type,
-              })
-            }
-            aria-label={`View ${label}`}
-          >
-            <FaEye className="me-1" />
-            View
-          </button>
-        )}
-
         {/* 📋 Verification status badge */}
         {isUploaded && (
           <span
@@ -380,27 +359,49 @@ function DocumentCard({
           </span>
         )}
 
-        {/* ✨ Per-document Verify / Reject actions (College Admin only, PENDING student) */}
-        {canVerifyNow && (
-          <div className="doc-verification-actions">
+        {isUploaded && (
+          <div className="doc-action-row">
             <button
-              className="btn-verify-document"
-              onClick={() => onVerify(documentId)}
-              disabled={isVerifying}
-              aria-label={`Verify ${label}`}
+              className="btn-view-document"
+              onClick={() =>
+                onView({
+                  path,
+                  documentId,
+                  label,
+                  originalFileName: displayFileName,
+                  mimeType,
+                  verificationStatus,
+                  type,
+                })
+              }
+              aria-label={`View ${label}`}
             >
-              <FaCheckCircle className="me-1" />
-              {isVerifying ? "Verifying..." : "Verify"}
+              <FaEye className="me-1" />
+              View
             </button>
-            <button
-              className="btn-reject-document"
-              onClick={() => onReject(documentId)}
-              disabled={isRejecting}
-              aria-label={`Reject ${label}`}
-            >
-              <FaTimesCircle className="me-1" />
-              {isRejecting ? "Rejecting..." : "Reject"}
-            </button>
+            {canVerifyNow && (
+              <>
+                {/* ✨ Per-document Verify / Reject actions (College Admin only, PENDING student) */}
+                <button
+                  className="btn-verify-document"
+                  onClick={() => onVerify(documentId)}
+                  disabled={isVerifying}
+                  aria-label={`Verify ${label}`}
+                >
+                  <FaCheckCircle className="me-1" />
+                  {isVerifying ? "Verifying..." : "Verify"}
+                </button>
+                <button
+                  className="btn-reject-document"
+                  onClick={() => onReject(documentId)}
+                  disabled={isRejecting}
+                  aria-label={`Reject ${label}`}
+                >
+                  <FaTimesCircle className="me-1" />
+                  {isRejecting ? "Rejecting..." : "Reject"}
+                </button>
+              </>
+            )}
           </div>
         )}
 
@@ -452,7 +453,6 @@ function DocumentCard({
     </div>
   );
 }
-
 
 // Error Display Component
 function ErrorDisplay({ error, onRetry }) {
@@ -834,28 +834,35 @@ export default function ViewStudent() {
     ).length;
   }, [student, requiredDocTypes]);
 
-  // List of uploaded required documents that are still PENDING verification
-  const pendingRequiredDocs = useMemo(() => {
+  const optionalPendingCount = useMemo(
+    () =>
+      uploadedDocuments.filter(
+        (d) => !d.mandatory && d.isUploaded && d.verificationStatus === "PENDING"
+      ).length,
+    [uploadedDocuments]
+  );
+
+  // List of all uploaded documents (required + optional) still PENDING verification
+  const pendingAllDocs = useMemo(() => {
     return uploadedDocuments.filter(
       (d) =>
-        d.mandatory &&
         d.isUploaded &&
         d.documentId &&
         d.verificationStatus === "PENDING"
     );
   }, [uploadedDocuments]);
 
-  const handleVerifyAllRequired = useCallback(async () => {
-    if (pendingRequiredDocs.length === 0) return;
+  const handleVerifyAll = useCallback(async () => {
+    if (pendingAllDocs.length === 0) return;
     setVerifyingAll(true);
     try {
-      for (const doc of pendingRequiredDocs) {
+      for (const doc of pendingAllDocs) {
         await api.put(
           `/students/${studentId}/documents/${doc.documentId}/verify`
         );
       }
       toast.success(
-        `All ${pendingRequiredDocs.length} required documents verified successfully!`,
+        `All ${pendingAllDocs.length} pending documents verified successfully!`,
         { position: "top-right", autoClose: 3000 }
       );
       await fetchStudent({ showLoading: false });
@@ -867,7 +874,7 @@ export default function ViewStudent() {
     } finally {
       setVerifyingAll(false);
     }
-  }, [pendingRequiredDocs, studentId, fetchStudent]);
+  }, [pendingAllDocs, studentId, fetchStudent]);
 
   /* ================= ACTION HANDLERS ================= */
   const handleViewDocument = useCallback((docInput, maybeDocId) => {
@@ -1541,32 +1548,55 @@ if (loading) {
                  </div>
                  <div className="d-flex align-items-center gap-2">
                    <span className="card-badge">
-                     {requiredVerifiedCount}/{requiredDocTypes.length} Verified
+                     {requiredVerifiedCount}/{requiredDocTypes.length} Required Verified
                    </span>
-                   {canVerifyDocs && pendingRequiredDocs.length > 0 && (
-                     <button
-                       type="button"
-                       className="btn-verify-all-docs"
-                       onClick={handleVerifyAllRequired}
-                       disabled={verifyingAll}
-                       title="Verify all pending required documents at once"
-                     >
-                       <FaCheckCircle className="me-1" />
-                       {verifyingAll ? "Verifying..." : `Verify All (${pendingRequiredDocs.length})`}
-                     </button>
+                    {canVerifyDocs && pendingAllDocs.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn-verify-all-docs"
+                        onClick={handleVerifyAll}
+                        disabled={verifyingAll}
+                        title="Verify all pending documents at once"
+                      >
+                        <FaCheckCircle className="me-1" />
+                        {verifyingAll ? "Verifying..." : `Verify All (${pendingAllDocs.length})`}
+                      </button>
                    )}
                  </div>
                </div>
                <div className="card-body-enterprise">
-                 <div className="doc-verification-progress">
-                   <div
-                     className="doc-verification-progress-bar"
-                     style={{
-                       width: `${(requiredVerifiedCount / requiredDocTypes.length) * 100}%`,
-                     }}
-                   />
-                 </div>
-                 {allRequiredDocsVerified ? (
+                  <div className="doc-verification-progress">
+                    <div
+                      className="doc-verification-progress-bar"
+                      style={{
+                        width: `${(requiredVerifiedCount / requiredDocTypes.length) * 100}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="doc-verification-stats">
+                    <div className="doc-verification-stat">
+                      <span className="doc-verification-stat-dot doc-verification-stat-dot-verified" />
+                      <span className="doc-verification-stat-label">Required verified</span>
+                      <span className="doc-verification-stat-value">
+                        {requiredVerifiedCount}/{requiredDocTypes.length}
+                      </span>
+                    </div>
+                    <div className="doc-verification-stat">
+                      <span className="doc-verification-stat-dot doc-verification-stat-dot-pending" />
+                      <span className="doc-verification-stat-label">Required pending</span>
+                      <span className="doc-verification-stat-value">
+                        {unverifiedRequiredDocs.length}
+                      </span>
+                    </div>
+                    {optionalPendingCount > 0 && (
+                      <div className="doc-verification-stat">
+                        <span className="doc-verification-stat-dot doc-verification-stat-dot-optional" />
+                        <span className="doc-verification-stat-label">Optional pending</span>
+                        <span className="doc-verification-stat-value">{optionalPendingCount}</span>
+                      </div>
+                    )}
+                  </div>
+                  {allRequiredDocsVerified ? (
                    <div className="doc-verification-ok">
                      <FaCheckCircle className="doc-verification-ok-icon" />
                      <span>All required documents verified. You may now approve this student.</span>
@@ -1589,6 +1619,11 @@ if (loading) {
              </div>
            )}
 
+         </div>
+       </div>
+
+
+      <div className="documents-section-enterprise">
 {/* Uploaded Documents */}
             {uploadedDocuments.length > 0 && (
              <div className="content-card-enterprise">
@@ -1653,16 +1688,19 @@ if (loading) {
                </div>
              </div>
            )}
-         </div>
-       </div>
-
+      </div>
       {/* ================= MODALS ================= */}
       <ConfirmModal
         isOpen={showApproveConfirm}
         onClose={() => setShowApproveConfirm(false)}
         onConfirm={handleApprove}
         title="Approve Student"
-        message="Are you sure you want to approve this student? This action will grant them full access to the system and cannot be undone."
+        message={
+          "Are you sure you want to approve this student? This action will grant them full access to the system and cannot be undone." +
+          (optionalPendingCount > 0
+            ? ` Note: ${optionalPendingCount} optional document(s) are still not verified.`
+            : "")
+        }
         type="success"
         confirmText="Approve"
         cancelText="Cancel"
@@ -2094,14 +2132,25 @@ if (loading) {
               <div className="sticky-student-title">
                 <strong>{student.fullName}</strong>
                 <span className="sticky-badge-pill">
-                  {allRequiredDocsVerified ? (
+                  {requiredDocTypes.length === 0 ? (
+                    <span className="text-warning-badge">
+                      <FaExclamationTriangle className="me-1" /> No required docs
+                    </span>
+                  ) : allRequiredDocsVerified ? (
                     <span className="text-success-badge">
-                      <FaCheckCircle className="me-1" /> All Docs Verified
+                      <FaCheckCircle className="me-1" />{" "}
+                      {optionalPendingCount === 0
+                        ? "All docs verified"
+                        : `Required docs verified (${requiredVerifiedCount}/${requiredDocTypes.length})`}
                     </span>
                   ) : (
                     <span className="text-warning-badge">
-                      <FaExclamationTriangle className="me-1" />{" "}
-                      {unverifiedRequiredDocs.length} Pending
+                      <FaExclamationTriangle className="me-1" /> {unverifiedRequiredDocs.length} required document pending
+                    </span>
+                  )}
+                  {optionalPendingCount > 0 && (
+                    <span className="text-info-badge" style={{ marginLeft: "0.5rem" }}>
+                      <FaInfoCircle className="me-1" /> {optionalPendingCount} optional document pending
                     </span>
                   )}
                 </span>
@@ -2120,8 +2169,8 @@ if (loading) {
                   (requiredDocTypes.length > 0 && !allRequiredDocsVerified)
                 }
                 title={
-                  !allRequiredDocsVerified
-                    ? "Verify all required documents before approval"
+                  requiredDocTypes.length > 0 && !allRequiredDocsVerified
+                    ? `Verify ${unverifiedRequiredDocs.length} required document(s) first`
                     : "Approve Student Admission"
                 }
               >
@@ -2421,11 +2470,16 @@ if (loading) {
           display: grid;
           grid-template-columns: 1fr 1fr;
           gap: 1.5rem;
-          margin-bottom: 1.5rem;
-          align-items: start;
+          align-items: stretch;
         }
         
-        .content-column { min-width: 0; }
+        .content-column {
+          min-width: 0;
+          display: flex;
+          flex-direction: column;
+        }
+
+        .content-column:first-child > .content-card-enterprise:last-child { flex: 1; }
         
         /* Content Card */
         .content-card-enterprise {
@@ -2544,12 +2598,15 @@ if (loading) {
         /* Document Card */
         .documents-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+          grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+          align-items: stretch;
           gap: 1rem;
           padding-bottom: 0.5rem;
         }
         
         .document-card-enterprise {
+          display: flex;
+          flex-direction: column;
           background: linear-gradient(135deg, #f9fafb 0%, #f3f4f6 100%);
           border: 1px solid #e5e7eb;
           border-radius: 13px;
@@ -2586,6 +2643,10 @@ if (loading) {
         }
         
         .document-label {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 4px;
           font-size: 0.8rem;
           font-weight: 700;
           color: #374151;
@@ -2597,6 +2658,8 @@ if (loading) {
           display: flex;
           flex-direction: column;
           gap: 0.65rem;
+          flex: 1;
+          min-width: 0;
         }
         
         .document-filename {
@@ -2608,9 +2671,9 @@ if (loading) {
         }
         
         .btn-view-document {
-          background: linear-gradient(135deg, #0f3a4a 0%, #134952 100%);
-          color: #ffffff;
-          border: none;
+          background: #ffffff;
+          color: #0f3a4a;
+          border: 1px solid #cbd5e1;
           padding: 0.5rem 1rem;
           border-radius: 8px;
           font-size: 0.8rem;
@@ -2624,8 +2687,9 @@ if (loading) {
         }
         
         .btn-view-document:hover {
+          background: #f8fafc;
           transform: translateY(-1px);
-          box-shadow: 0 4px 12px rgba(15, 58, 74, 0.3);
+          box-shadow: 0 2px 8px rgba(15, 58, 74, 0.12);
         }
         
         .doc-badge {
@@ -2634,7 +2698,7 @@ if (loading) {
           font-weight: 700;
           padding: 0.14rem 0.5rem;
           border-radius: 9999px;
-          margin-left: 0.5rem;
+          margin-left: 0;
           text-transform: uppercase;
           letter-spacing: 0.03em;
         }
@@ -2643,7 +2707,19 @@ if (loading) {
         .doc-badge-optional { background: rgba(107, 114, 128, 0.1); color: #6b7280; }
 
          /* Document Verification Summary */
-         .doc-verification-summary { margin-bottom: 1.5rem; }
+         .doc-verification-summary {
+           margin-bottom: 1.5rem;
+           flex: 1;
+           display: flex;
+           flex-direction: column;
+         }
+
+         .doc-verification-summary .card-body-enterprise {
+           flex: 1;
+           display: flex;
+           flex-direction: column;
+           justify-content: space-between;
+         }
 
          .doc-verification-progress {
            width: 100%;
@@ -2659,6 +2735,43 @@ if (loading) {
            background: linear-gradient(90deg, #10b981 0%, #059669 100%);
            border-radius: 4px;
            transition: width 0.3s ease;
+         }
+
+         .doc-verification-stats {
+           display: flex;
+           flex-direction: column;
+           gap: 0.45rem;
+           padding: 0.65rem 0.8rem;
+           border: 1px solid rgba(15, 58, 74, 0.12);
+           border-radius: 9px;
+           background: #f8fafc;
+         }
+
+         .doc-verification-stat {
+           display: flex;
+           align-items: center;
+           gap: 0.5rem;
+           font-size: 0.8rem;
+           color: #334155;
+         }
+
+         .doc-verification-stat-dot {
+           width: 8px;
+           height: 8px;
+           border-radius: 50%;
+           flex-shrink: 0;
+         }
+
+         .doc-verification-stat-dot-verified { background: #10b981; }
+         .doc-verification-stat-dot-pending { background: #f59e0b; }
+         .doc-verification-stat-dot-optional { background: #0ea5e9; }
+
+         .doc-verification-stat-label { flex: 1; }
+
+         .doc-verification-stat-value {
+           font-weight: 700;
+           color: #0f3a4a;
+           white-space: nowrap;
          }
 
          .doc-verification-ok, .doc-verification-warning {
@@ -2684,13 +2797,22 @@ if (loading) {
            padding: 0.65rem 0.8rem;
            border: 1px solid rgba(245, 158, 11, 0.2);
            border-radius: 9px;
-           flex-direction: column;
-           gap: 0.3rem;
+           flex-direction: row;
+           flex-wrap: wrap;
+           align-items: center;
+           gap: 0.5rem;
+           row-gap: 0.3rem;
          }
 
-         .doc-verification-warning-icon { color: #f59e0b; }
+         .doc-verification-warning > span {
+           flex: 1 1 auto;
+           min-width: 0;
+         }
+
+         .doc-verification-warning-icon { color: #f59e0b; margin-top: 0; }
 
          .doc-verification-warning-list {
+           flex: 1 1 100%;
            list-style: disc inside;
            margin: 0.3rem 0 0 0.25rem;
            padding-left: 0;
@@ -2712,11 +2834,48 @@ if (loading) {
 
          .doc-verification-icon { font-size: 0.78rem; }
 
-         .doc-verification-actions { display: flex; gap: 0.5rem; }
+         .doc-verification-actions { display: flex; gap: 0.5rem; margin-top: auto; }
+
+         .doc-action-row {
+           display: flex;
+           flex-wrap: wrap;
+           gap: 0.5rem;
+           width: 100%;
+         }
+         .doc-action-row .btn-view-document {
+           flex: 1 1 100%;
+         }
+         .doc-action-row .btn-verify-document,
+         .doc-action-row .btn-reject-document {
+           flex: 1 1 calc(50% - 0.25rem);
+           min-width: 0;
+           white-space: nowrap;
+           justify-content: center;
+         }
+
+         .document-card-body .doc-admin-upload-wrapper {
+           width: 100%;
+         }
+
+         .documents-section-enterprise {
+           width: 100%;
+         }
+
+         .doc-verification-optional {
+           display: flex;
+           align-items: flex-start;
+           gap: 0.5rem;
+           font-size: 0.83rem;
+           color: #075985;
+           background: rgba(14, 165, 233, 0.08);
+           padding: 0.65rem 0.8rem;
+           border: 1px solid rgba(14, 165, 233, 0.2);
+           border-radius: 9px;
+         }
 
          .btn-verify-document, .btn-reject-document {
            flex: 1 1 auto;
-           border: none;
+           border: 1px solid transparent;
            padding: 0.4rem 0.6rem;
            border-radius: 8px;
            font-size: 0.75rem;
@@ -2729,10 +2888,10 @@ if (loading) {
            transition: all 0.2s ease;
          }
 
-         .btn-verify-document { background: rgba(16, 185, 129, 0.12); color: #065f46; }
-         .btn-verify-document:hover:not(:disabled) { background: rgba(16, 185, 129, 0.2); }
-         .btn-reject-document { background: rgba(239, 68, 68, 0.12); color: #7f1d1d; }
-         .btn-reject-document:hover:not(:disabled) { background: rgba(239, 68, 68, 0.2); }
+         .btn-verify-document { background: #10b981; color: #ffffff; }
+         .btn-verify-document:hover:not(:disabled) { background: #059669; }
+         .btn-reject-document { background: #ffffff; color: #e11d48; border-color: #fecdd3; }
+         .btn-reject-document:hover:not(:disabled) { background: #fff1f2; }
 
          .btn-admin-upload, .btn-admin-replace {
            width: 100%;
@@ -3685,6 +3844,13 @@ if (loading) {
         .text-warning-badge {
           color: #d97706;
           background: rgba(245, 158, 11, 0.1);
+          padding: 2px 8px;
+          border-radius: 12px;
+        }
+
+        .text-info-badge {
+          color: #475569;
+          background: #f1f5f9;
           padding: 2px 8px;
           border-radius: 12px;
         }

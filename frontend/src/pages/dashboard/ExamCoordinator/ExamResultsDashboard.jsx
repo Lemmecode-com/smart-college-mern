@@ -1254,13 +1254,13 @@ export default function ExamResultsDashboard() {
               <table className="table">
                 <thead>
                   <tr>
-                    <th style={{ width: "42px" }}>Sr. No.</th>
-                    <th>Exam &amp; Category</th>
-                    <th>Course &amp; Academic Session</th>
-                    <th>Result Lifecycle</th>
-                    <th className="text-center">Results</th>
-                    <th className="text-center">Pass / Fail / Incomplete</th>
-                    <th className="text-end">Actions</th>
+                    <th style={{ width: "42px", background: "#0e3746", color: "white" }}>Sr. No.</th>
+                    <th style={{background: "#0e3746", color: "white" }}>Exam &amp; Category</th>
+                    <th style={{background: "#0e3746", color: "white" }}>Course &amp; Academic Session</th>
+                    <th style={{background: "#0e3746", color: "white" }}>Result Lifecycle</th>
+                    <th className="text-center" style={{background: "#0e3746", color: "white" }}>Results</th>
+                    <th className="text-center" style={{background: "#0e3746", color: "white" }}>Pass / Fail / Incomplete</th>
+                    <th className="text-end" style={{background: "#0e3746", color: "white" }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
