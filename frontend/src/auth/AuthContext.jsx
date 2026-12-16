@@ -195,6 +195,7 @@ const performSessionInvalidation = useCallback(async (reason = "TOKEN_EXPIRED", 
             college_id: profileRes.data.college_id || null,
             email: profileRes.data.email || null,
             name: profileRes.data.name || null,
+            permissions: profileRes.data.permissions || [],
           });
         } catch (profileError) {
           // Fallback to basic info if profile fetch fails
@@ -206,6 +207,7 @@ const performSessionInvalidation = useCallback(async (reason = "TOKEN_EXPIRED", 
             college_id: userInfo.college_id || null,
             email: null,
             name: null,
+            permissions: [],
           });
         }
 
@@ -290,6 +292,7 @@ const logoutDueToSessionInvalidation = async () => {
             college_id: res.data.college_id || null,
             email: res.data.email || null,
             name: res.data.name || null,
+            permissions: res.data.permissions || [],
           });
           setAuthError(null);
           setSessionExpiryRedirectInProgress(false);
@@ -411,6 +414,7 @@ const logoutDueToSessionInvalidation = async () => {
         login,
         logout,
         logoutDueToSessionInvalidation,
+        hasPermission: (resource, action) => (user?.permissions || []).some((p) => p.resource === resource && p.action === action),
         isAuthenticated: Boolean(user),
       }}
     >

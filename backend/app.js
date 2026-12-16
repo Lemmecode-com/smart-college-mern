@@ -242,6 +242,9 @@ app.use("/api/inquiries", require("./src/routes/inquiry.routes"));
 /* ================= GENERAL SETTINGS ================= */
 app.use("/api/general-settings", require("./src/routes/generalSettings.routes"));
 
+/* ================= ENQUIRY FORM CONFIG ================= */
+app.use("/api/enquiries", require("./src/routes/enquiry.routes"));
+
 /* ================= HEALTH CHECK ROUTE ================= */
 // Health check endpoint (must be before 404 handler)
 app.get("/health-check", (req, res) => {

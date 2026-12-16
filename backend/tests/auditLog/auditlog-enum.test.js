@@ -113,6 +113,42 @@ describe("AUD-TC-001 — AuditLog Exam module enum foundation", () => {
     expect(found.userRole).toBe("EXAM_COORDINATOR");
   });
 
+  it("accepts all new Enquiry action and resourceType enum values", async () => {
+    const enquiryActions = [
+      "ENQUIRY_CONFIG_UPDATED",
+      "ENQUIRY_FORM_PUBLISHED",
+      "ENQUIRY_FORM_UNPUBLISHED",
+      "ENQUIRY_ASSIGNED",
+      "ENQUIRY_STATUS_UPDATED",
+      "ENQUIRY_NOTE_ADDED",
+      "ENQUIRY_EXPORTED",
+      "ENQUIRY_CONVERTED",
+    ];
+    const enquiryResourceTypes = ["EnquiryFormConfig", "CollegeEnquiry"];
+
+    for (const action of enquiryActions) {
+      const log = await AuditLog.create(
+        buildBaseAudit({
+          action,
+          resourceType: "EnquiryFormConfig",
+          userRole: "COLLEGE_ADMIN",
+        }),
+      );
+      expect(log.action).toBe(action);
+    }
+
+    for (const resourceType of enquiryResourceTypes) {
+      const log = await AuditLog.create(
+        buildBaseAudit({
+          action: "ENQUIRY_CONFIG_UPDATED",
+          resourceType,
+          userRole: "COLLEGE_ADMIN",
+        }),
+      );
+      expect(log.resourceType).toBe(resourceType);
+    }
+  });
+
   it("rejects an unsupported action value (validation still enforced)", async () => {
     let error;
     try {

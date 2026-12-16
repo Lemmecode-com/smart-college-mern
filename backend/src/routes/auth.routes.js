@@ -63,6 +63,17 @@ router.get("/me", auth, async (req, res) => {
       }
     }
 
+    const permService = require("../services/permission.service");
+    const perms = await permService.getRolePermissions(role, college_id);
+    const seenPerms = new Set();
+    userData.permissions = [];
+    for (const p of perms) {
+      const key = `${p.resource}:${p.action}`;
+      if (!seenPerms.has(key)) {
+        seenPerms.add(key);
+        userData.permissions.push({ resource: p.resource, action: p.action });
+      }
+    }
     res.json(userData);
   } catch (error) {
     console.error("/auth/me error:", error.message);

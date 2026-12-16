@@ -11,6 +11,7 @@
     "migrate:password-reset": "node scripts/migrate-password-reset.js",
     "migrate:promotion-indexes": "node scripts/migrate-promotion-indexes.js",
     "migrate:unique-studentfee-index": "node scripts/migrate-unique-studentfee-index.js",
+    "migrate:enquiry-permissions": "node src/migrations/004-enquiry-permissions.js",
     "seed": "node scripts/seed-data.js",
     "seed:minimal": "node scripts/seed-data.js --minimal",
     "seed:users": "node scripts/seed-data.js --users"

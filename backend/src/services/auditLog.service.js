@@ -971,6 +971,66 @@ class AuditLogService {
     });
   }
 
+  async logEnquiryConfigUpdated(user, collegeId, configId, oldValues, newValues, req) {
+    return await this.logAudit({
+      collegeId,
+      userId: user.id,
+      userEmail: user.email,
+      userRole: user.role,
+      action: "ENQUIRY_CONFIG_UPDATED",
+      resourceType: "EnquiryFormConfig",
+      resourceId: configId,
+      ipAddress: this.getClientIP(req),
+      userAgent: req?.get ? req.get("user-agent") : "unknown",
+      endpoint: req?.originalUrl,
+      method: req?.method,
+      statusCode: 200,
+      oldValues,
+      newValues,
+    });
+  }
+
+  async logEnquiryFormPublished(user, collegeId, config, req) {
+    return await this.logAudit({
+      collegeId,
+      userId: user.id,
+      userEmail: user.email,
+      userRole: user.role,
+      action: "ENQUIRY_FORM_PUBLISHED",
+      resourceType: "EnquiryFormConfig",
+      resourceId: config._id,
+      ipAddress: this.getClientIP(req),
+      userAgent: req?.get ? req.get("user-agent") : "unknown",
+      endpoint: req?.originalUrl,
+      method: req?.method,
+      statusCode: 200,
+      newValues: {
+        isPublished: true,
+        version: config.version,
+        publishedAt: config.publishedAt,
+      },
+    });
+  }
+
+  async logEnquiryFormUnpublished(user, collegeId, config, req) {
+    return await this.logAudit({
+      collegeId,
+      userId: user.id,
+      userEmail: user.email,
+      userRole: user.role,
+      action: "ENQUIRY_FORM_UNPUBLISHED",
+      resourceType: "EnquiryFormConfig",
+      resourceId: config._id,
+      ipAddress: this.getClientIP(req),
+      userAgent: req?.get ? req.get("user-agent") : "unknown",
+      endpoint: req?.originalUrl,
+      method: req?.method,
+      statusCode: 200,
+      oldValues: { isPublished: true },
+      newValues: { isPublished: false },
+    });
+  }
+
   _inferRoleFromTeacher(teacherId) {
     // Best-effort: we don't have teacher role info here; return null
     return null;
