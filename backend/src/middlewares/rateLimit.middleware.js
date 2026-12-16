@@ -45,6 +45,12 @@ const isRegistrationResumeLinkRequest = (req) =>
   String(req.originalUrl || "").split("?")[0].replace(/\/$/, "") ===
     "/api/public/registration-fee/resume-link";
 
+const isEnquirySubmitRequest = (req) =>
+  req.method === "POST" &&
+  /^\/api\/public\/enquiry\/[^/]+\/submit$/i.test(
+    String(req.originalUrl || "").split("?")[0].replace(/\/$/, ""),
+  );
+
 const markRegistrationResumeLimit = (req, _res, next) => {
   req.registrationResumeRateLimited = true;
   next();
@@ -277,7 +283,8 @@ const publicLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => `ip:${normalizeIp(req)}`,
-  skip: isRegistrationResumeLinkRequest,
+  skip: (req) =>
+    isRegistrationResumeLinkRequest(req) || isEnquirySubmitRequest(req),
 });
 
 const registrationResumeIpLimiter = rateLimit({
@@ -434,6 +441,36 @@ const documentReuploadLimiter = rateLimit({
   },
 });
 
+/**
+ * Public Enquiry Submit Rate Limiter
+ * 10 submissions per 15 minutes keyed by IP + normalized collegeCode.
+ */
+const enquirySubmitLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const code = String(req.params?.collegeCode || "").trim().toLowerCase();
+    return `ip:${normalizeIp(req)}:college:${code}`;
+  },
+  handler: (req, res, _next, options) => {
+    const windowMs = typeof options?.windowMs === "number" ? options.windowMs : 15 * 60 * 1000;
+    const retryAfter = Math.ceil(windowMs / 1000);
+    logger.logWarning("RATE LIMIT HIT - Public Enquiry Submit", {
+      collegeCode: String(req.params?.collegeCode || "").trim().toLowerCase(),
+      endpoint: "/api/public/enquiry/:collegeCode/submit",
+      retryAfter,
+    });
+    res.status(429).json({
+      success: false,
+      code: "RATE_LIMIT_EXCEEDED",
+      message: "Too many enquiry submissions. Please try again after 15 minutes.",
+      retryAfter,
+    });
+  },
+});
+
 module.exports = {
   globalLimiter,
   authLimiter,
@@ -441,6 +478,7 @@ module.exports = {
   paymentLimiter,
   healthCheckLimiter,
   publicLimiter,
+  enquirySubmitLimiter,
   registrationResumeIpLimiter,
   registrationResumeEmailLimiter,
   webhookLimiter,

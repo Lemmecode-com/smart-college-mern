@@ -106,6 +106,10 @@ app.use(securityMiddleware);
 // Specific limiters applied BEFORE globalLimiter to avoid double-counting
 app.use("/health-check", healthCheckLimiter);
 app.use("/api/public", publicLimiter);
+app.use(
+  "/api/public/enquiry",
+  require("./src/routes/publicEnquiry.routes"),
+);
 app.use("/api/stripe", paymentLimiter);
 app.use("/api/admin/payments", paymentLimiter);
 app.use("/api/fees/structure", paymentLimiter);

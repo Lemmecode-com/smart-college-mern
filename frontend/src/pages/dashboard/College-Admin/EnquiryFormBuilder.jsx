@@ -1,0 +1,1452 @@
+import React, { useState, useEffect, useCallback, useContext } from "react";
+import {
+  Container,
+  Row,
+  Col,
+  Card,
+  Form,
+  Button,
+  Badge,
+  Alert,
+  Collapse,
+  InputGroup,
+} from "react-bootstrap";
+import {
+  FaWpforms,
+  FaSave,
+  FaRocket,
+  FaPauseCircle,
+  FaArrowUp,
+  FaArrowDown,
+  FaTrash,
+  FaPlus,
+  FaDesktop,
+  FaMobileAlt,
+  FaCopy,
+  FaChevronDown,
+  FaChevronUp,
+  FaShareAlt,
+} from "react-icons/fa";
+import { toast } from "react-toastify";
+import Breadcrumb from "../../../components/Breadcrumb";
+import PageHeader from "../../../components/PageHeader";
+import Loading from "../../../components/Loading";
+import ApiError from "../../../components/ApiError";
+import ConfirmModal from "../../../components/ConfirmModal";
+import DynamicEnquiryForm from "../../../components/enquiry/DynamicEnquiryForm";
+import { AuthContext } from "../../../auth/AuthContext";
+import {
+  getConfig,
+  getConfigLibrary,
+  saveConfig,
+  publishConfig,
+  unpublishConfig,
+  CUSTOM_FIELD_TYPES,
+} from "../../../api/enquiry";
+import { logger } from "../../../utils/logger";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
+
+const validateEmbedOrigin = (raw) => {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return { valid: false, error: "Please enter a domain origin" };
+  if (trimmed.includes("*")) {
+    return { valid: false, error: "Wildcards (*) are not allowed" };
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return {
+      valid: false,
+      error: "Enter a valid origin (e.g. https://admissions.college.edu)",
+    };
+  }
+  if (parsed.protocol !== "https:") {
+    return { valid: false, error: "Only https:// origins are allowed" };
+  }
+  if ((parsed.pathname && parsed.pathname !== "/") || parsed.search || parsed.hash) {
+    return {
+      valid: false,
+      error: "Do not include a path, query string, or hash",
+    };
+  }
+  const normalized = `${parsed.protocol}//${parsed.hostname}${parsed.port ? `:${parsed.port}` : ""}`.toLowerCase();
+  return { valid: true, value: normalized };
+};
+
+const makeClientId = () =>
+  `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+const toEditableConfig = (cfg) => ({
+  collegeCode: cfg?.collegeCode || "",
+  isEnabled: Boolean(cfg?.isEnabled),
+  isPublished: Boolean(cfg?.isPublished),
+  version: cfg?.version || 1,
+  publishedAt: cfg?.publishedAt || null,
+  title: cfg?.title || "Enquiry Form",
+  description: cfg?.description || "",
+  fields: (cfg?.fields || [])
+    .slice()
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .map((f, idx) => ({
+      _uid: f.fieldId || makeClientId(),
+      fieldId: f.fieldId || undefined,
+      key: f.key,
+      source: f.source,
+      type: f.type,
+      label: f.label || "",
+      placeholder: f.placeholder || "",
+      required: Boolean(f.required),
+      enabled: f.enabled !== false,
+      order: idx,
+      options: (f.options || []).map((o) => ({
+        label: o.label || "",
+        value: o.value || "",
+      })),
+      validation: f.validation || {},
+    })),
+  allowedEmbedDomains: [...(cfg?.allowedEmbedDomains || [])],
+  notifications: {
+    notifyStaffOnNew: cfg?.notifications?.notifyStaffOnNew !== false,
+    staffEmails: [...(cfg?.notifications?.staffEmails || [])],
+    sendProspectAck: Boolean(cfg?.notifications?.sendProspectAck),
+    ackSubject: cfg?.notifications?.ackSubject || "",
+    ackMessage: cfg?.notifications?.ackMessage || "",
+  },
+  duplicatePolicy: cfg?.duplicatePolicy || {
+    enabled: true,
+    windowDays: 7,
+    matchOn: ["email", "phone"],
+  },
+  spamProtection: cfg?.spamProtection || {
+    honeypotEnabled: true,
+    captchaEnabled: false,
+  },
+});
+
+const buildSavePayload = (draft) => ({
+  title: draft.title,
+  description: draft.description,
+  isEnabled: draft.isEnabled,
+  fields: draft.fields.map((f, idx) => {
+    const out = {
+      source: f.source,
+      type: f.type,
+      label: f.label,
+      placeholder: f.placeholder,
+      required: Boolean(f.required),
+      enabled: Boolean(f.enabled),
+      order: idx,
+      options: f.type === "dropdown" ? f.options : [],
+    };
+    if (f.fieldId) {
+      out.fieldId = f.fieldId;
+    }
+    if (f.key) {
+      out.key = f.key;
+    }
+    if (f.validation && typeof f.validation === "object") {
+      const cleanVal = { ...f.validation };
+      delete cleanVal.pattern;
+      if (Object.keys(cleanVal).length > 0) {
+        out.validation = cleanVal;
+      }
+    }
+    return out;
+  }),
+  allowedEmbedDomains: draft.allowedEmbedDomains,
+  notifications: {
+    notifyStaffOnNew: draft.notifications.notifyStaffOnNew,
+    staffEmails: draft.notifications.staffEmails,
+    sendProspectAck: draft.notifications.sendProspectAck,
+    ackSubject: draft.notifications.ackSubject,
+    ackMessage: draft.notifications.ackMessage,
+  },
+});
+
+export default function EnquiryFormBuilder() {
+  const { user, hasPermission } = useContext(AuthContext) || {};
+  const canEdit =
+    user?.role === "COLLEGE_ADMIN" ||
+    Boolean(hasPermission?.("enquiry-config", "UPDATE"));
+  const isReadOnly = !canEdit;
+
+  const [config, setConfig] = useState(null);
+  const [library, setLibrary] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [isDirty, setIsDirty] = useState(false);
+
+  const [saving, setSaving] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [showPublishModal, setShowPublishModal] = useState(false);
+  const [showUnpublishModal, setShowUnpublishModal] = useState(false);
+
+  const [bannerError, setBannerError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [previewWidth, setPreviewWidth] = useState("desktop");
+  const [previewValues, setPreviewValues] = useState({});
+
+  const [selectedLibraryKey, setSelectedLibraryKey] = useState("");
+  const [showCustomForm, setShowCustomForm] = useState(false);
+  const [customDraft, setCustomDraft] = useState({
+    type: "text",
+    label: "",
+    placeholder: "",
+    required: false,
+    optionsText: "",
+  });
+
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [domainInput, setDomainInput] = useState("");
+  const [domainError, setDomainError] = useState("");
+  const [staffEmailInput, setStaffEmailInput] = useState("");
+  const [staffEmailError, setStaffEmailError] = useState("");
+
+  const loadInitialData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [cfgRes, libRes] = await Promise.all([
+        getConfig(),
+        getConfigLibrary(),
+      ]);
+      setConfig(toEditableConfig(cfgRes));
+      setLibrary(Array.isArray(libRes?.library) ? libRes.library : []);
+      setIsDirty(false);
+      setBannerError("");
+      setFieldErrors({});
+    } catch (err) {
+      logger.logError("Failed to load enquiry form builder", err);
+      setLoadError({
+        message: err.response?.data?.message || "Failed to load form builder",
+        statusCode: err.response?.status,
+        errorCode: err.response?.data?.code,
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadInitialData();
+  }, [loadInitialData]);
+
+  useEffect(() => {
+    if (!isDirty) return undefined;
+    const onBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isDirty]);
+
+  const updateDraft = (updater) => {
+    if (isReadOnly) return;
+    setConfig((prev) => (typeof updater === "function" ? updater(prev) : updater));
+    setIsDirty(true);
+    setBannerError("");
+  };
+
+  const applyServerError = (err, fallback) => {
+    const code = err?.response?.data?.code;
+    const message = err?.response?.data?.message || fallback;
+    const data = err?.response?.data?.data || {};
+
+    if (code === "ENQUIRY_CONFIG_INVALID") {
+      if (data.fieldKey) {
+        setFieldErrors((prev) => ({ ...prev, [data.fieldKey]: message }));
+      }
+      setBannerError(message);
+    } else {
+      const keyMatch = /Field "([^"]+)"/.exec(message || "");
+      if (keyMatch) {
+        setFieldErrors((prev) => ({ ...prev, [keyMatch[1]]: message }));
+      }
+      setBannerError(message);
+    }
+    toast.error(message);
+  };
+
+  const handleSaveDraft = async () => {
+    if (isReadOnly || !config) return false;
+    setSaving(true);
+    setBannerError("");
+    setFieldErrors({});
+    try {
+      const saved = await saveConfig(buildSavePayload(config));
+      setConfig(toEditableConfig(saved));
+      setIsDirty(false);
+      toast.success("Form draft saved");
+      return true;
+    } catch (err) {
+      logger.logError("Failed to save enquiry config", err);
+      applyServerError(err, "Failed to save form configuration");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmPublish = async () => {
+    if (isReadOnly || !config) return;
+    setPublishing(true);
+    setBannerError("");
+    setFieldErrors({});
+    try {
+      if (isDirty) {
+        await saveConfig(buildSavePayload(config));
+      }
+      const published = await publishConfig();
+      setConfig(toEditableConfig(published));
+      setIsDirty(false);
+      setShowPublishModal(false);
+      toast.success("Enquiry form published");
+    } catch (err) {
+      logger.logError("Failed to publish enquiry form", err);
+      setShowPublishModal(false);
+      applyServerError(err, "Failed to publish form");
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handleConfirmUnpublish = async () => {
+    if (isReadOnly || !config) return;
+    setPublishing(true);
+    setBannerError("");
+    try {
+      const unpublished = await unpublishConfig();
+      setConfig(toEditableConfig(unpublished));
+      setShowUnpublishModal(false);
+      toast.success("Enquiry form unpublished");
+    } catch (err) {
+      logger.logError("Failed to unpublish enquiry form", err);
+      setShowUnpublishModal(false);
+      applyServerError(err, "Failed to unpublish form");
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const moveField = (index, direction) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= config.fields.length) return;
+    updateDraft((prev) => {
+      const next = [...prev.fields];
+      const [moved] = next.splice(index, 1);
+      next.splice(targetIdx, 0, moved);
+      return {
+        ...prev,
+        fields: next.map((f, idx) => ({ ...f, order: idx })),
+      };
+    });
+  };
+
+  const updateFieldAt = (index, patch) => {
+    const targetKey = config.fields[index]?.key;
+    if (targetKey && fieldErrors[targetKey]) {
+      setFieldErrors((prev) => {
+        const copy = { ...prev };
+        delete copy[targetKey];
+        return copy;
+      });
+    }
+    updateDraft((prev) => ({
+      ...prev,
+      fields: prev.fields.map((f, idx) =>
+        idx === index ? { ...f, ...patch } : f
+      ),
+    }));
+  };
+
+  const removeCustomField = (index) => {
+    updateDraft((prev) => ({
+      ...prev,
+      fields: prev.fields
+        .filter((_, idx) => idx !== index)
+        .map((f, idx) => ({ ...f, order: idx })),
+    }));
+  };
+
+  const handleAddLibraryField = () => {
+    if (!selectedLibraryKey) return;
+    const lib = library.find((item) => item.key === selectedLibraryKey);
+    if (!lib) return;
+    updateDraft((prev) => ({
+      ...prev,
+      fields: [
+        ...prev.fields,
+        {
+          _uid: makeClientId(),
+          key: lib.key,
+          source: "LIBRARY",
+          type: lib.type,
+          label: lib.label,
+          placeholder: lib.placeholder || "",
+          required: Boolean(lib.required),
+          enabled: true,
+          order: prev.fields.length,
+          options: [],
+          validation: lib.validation || {},
+        },
+      ],
+    }));
+    setSelectedLibraryKey("");
+  };
+
+  const handleAddCustomField = (e) => {
+    e.preventDefault();
+    const label = customDraft.label.trim();
+    if (!label) {
+      setBannerError("Custom field label is required");
+      return;
+    }
+
+    let options = [];
+    if (customDraft.type === "dropdown") {
+      const rawLines = customDraft.optionsText
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const seen = new Set();
+      for (const item of rawLines) {
+        if (seen.has(item.toLowerCase())) {
+          setBannerError("Dropdown options must be unique");
+          return;
+        }
+        seen.add(item.toLowerCase());
+        options.push({ label: item, value: item });
+      }
+      if (options.length === 0) {
+        setBannerError("Dropdown custom field requires at least one option");
+        return;
+      }
+    }
+
+    updateDraft((prev) => ({
+      ...prev,
+      fields: [
+        ...prev.fields,
+        {
+          _uid: makeClientId(),
+          source: "CUSTOM",
+          type: customDraft.type,
+          label,
+          placeholder: customDraft.placeholder.trim(),
+          required: Boolean(customDraft.required),
+          enabled: true,
+          order: prev.fields.length,
+          options,
+          validation: {},
+        },
+      ],
+    }));
+    setCustomDraft({
+      type: "text",
+      label: "",
+      placeholder: "",
+      required: false,
+      optionsText: "",
+    });
+    setShowCustomForm(false);
+  };
+
+  const handleAddDomain = () => {
+    setDomainError("");
+    if (config.allowedEmbedDomains.length >= 10) {
+      setDomainError("Maximum 10 embed domains allowed");
+      return;
+    }
+    const res = validateEmbedOrigin(domainInput);
+    if (!res.valid) {
+      setDomainError(res.error);
+      return;
+    }
+    if (config.allowedEmbedDomains.includes(res.value)) {
+      setDomainError("Domain already added");
+      return;
+    }
+    updateDraft((prev) => ({
+      ...prev,
+      allowedEmbedDomains: [...prev.allowedEmbedDomains, res.value],
+    }));
+    setDomainInput("");
+  };
+
+  const handleAddStaffEmail = () => {
+    setStaffEmailError("");
+    const email = staffEmailInput.trim().toLowerCase();
+    if (!email || !EMAIL_RE.test(email)) {
+      setStaffEmailError("Enter a valid email address");
+      return;
+    }
+    if (config.notifications.staffEmails.length >= 10) {
+      setStaffEmailError("Maximum 10 staff emails allowed");
+      return;
+    }
+    if (config.notifications.staffEmails.includes(email)) {
+      setStaffEmailError("Email already added");
+      return;
+    }
+    updateDraft((prev) => ({
+      ...prev,
+      notifications: {
+        ...prev.notifications,
+        staffEmails: [...prev.notifications.staffEmails, email],
+      },
+    }));
+    setStaffEmailInput("");
+  };
+
+  const copyText = async (text, label) => {
+    try {
+      await navigator.clipboard?.writeText(text);
+      toast.success(`${label} copied`);
+    } catch {
+      toast.error(`Unable to copy ${label}`);
+    }
+  };
+
+  if (loading) {
+    return (
+      <Container fluid className="py-3">
+        <Loading text="Loading enquiry form builder..." />
+      </Container>
+    );
+  }
+
+  if (loadError || !config) {
+    return (
+      <Container fluid className="py-3">
+        <ApiError
+          title="Unable to Load Form Builder"
+          message={loadError?.message || "Configuration unavailable"}
+          statusCode={loadError?.statusCode}
+          errorCode={loadError?.errorCode}
+          onRetry={loadInitialData}
+        />
+      </Container>
+    );
+  }
+
+  const availableLibraryFields = library.filter(
+    (lf) => !config.fields.some((f) => f.key === lf.key)
+  );
+  const collegeCode =
+    config.collegeCode || user?.collegeCode || user?.college?.code || "";
+  const origin =
+    typeof window !== "undefined" ? window.location.origin : "";
+  const novaaLink = `${origin}/enquiry/${collegeCode}`;
+  const iframeSnippet = `<iframe src="${origin}/embed/enquiry/${collegeCode}" width="100%" height="650" frameborder="0" title="Enquiry Form"></iframe>`;
+  const resizeScript = `<script>
+  (function () {
+    var novaaOrigin = "${origin}";
+    window.addEventListener("message", function (event) {
+      if (event.origin !== novaaOrigin) return;
+      var data = event.data;
+      if (!data || data.type !== "novaa-enquiry-height") return;
+      var iframe = document.querySelector('iframe[src*="/embed/enquiry/"]');
+      if (iframe && typeof data.height === "number") {
+        iframe.style.height = data.height + "px";
+      }
+    });
+  })();
+</script>`;
+
+  const statusBadge = !config.isEnabled ? (
+    <Badge bg="secondary" data-testid="config-status-badge">
+      Collection off
+    </Badge>
+  ) : config.isPublished ? (
+    <Badge bg="success" data-testid="config-status-badge">
+      Published (v{config.version || 1})
+    </Badge>
+  ) : (
+    <Badge bg="warning" text="dark" data-testid="config-status-badge">
+      Draft
+    </Badge>
+  );
+
+  return (
+    <Container fluid className="py-3">
+      <Breadcrumb
+        items={[
+          { label: "Dashboard", path: "/dashboard" },
+          { label: "Enquiries", path: "/enquiries" },
+          { label: "Form Builder" },
+        ]}
+      />
+
+      <PageHeader
+        icon={FaWpforms}
+        title="Enquiry Form Builder"
+        subtitle="Configure public enquiry fields, validation, notifications, and publishing"
+        actions={
+          <div className="d-flex gap-2 flex-wrap">
+            <Button
+              variant="light"
+              size="sm"
+              disabled={isReadOnly || saving || publishing}
+              onClick={handleSaveDraft}
+            >
+              <FaSave className="me-1" />
+              {saving ? "Saving..." : "Save Draft"}
+            </Button>
+            {config.isPublished && (
+              <Button
+                variant="outline-warning"
+                size="sm"
+                disabled={isReadOnly || saving || publishing}
+                onClick={() => setShowUnpublishModal(true)}
+              >
+                <FaPauseCircle className="me-1" />
+                Unpublish
+              </Button>
+            )}
+            <Button
+              variant="success"
+              size="sm"
+              disabled={isReadOnly || saving || publishing}
+              onClick={() => setShowPublishModal(true)}
+            >
+              <FaRocket className="me-1" />
+              {config.isPublished ? "Republish" : "Publish"}
+            </Button>
+          </div>
+        }
+      >
+        {statusBadge}
+        {isDirty && <Badge bg="info">Unsaved changes</Badge>}
+      </PageHeader>
+
+      {isReadOnly && (
+        <Alert variant="info" className="mb-3">
+          Read-only view: Only College Admins can edit or publish enquiry form
+          configurations.
+        </Alert>
+      )}
+
+      {bannerError && (
+        <Alert
+          variant="danger"
+          dismissible
+          onClose={() => setBannerError("")}
+          className="mb-3"
+        >
+          {bannerError}
+        </Alert>
+      )}
+
+      <Row className="g-4">
+        {/* Left: Builder Controls */}
+        <Col lg={7}>
+          <Card className="shadow-sm border-0 mb-4">
+            <Card.Header className="bg-white fw-bold">
+              General Settings
+            </Card.Header>
+            <Card.Body>
+              <Form.Check
+                type="switch"
+                id="collect-enquiries-switch"
+                label="Collect enquiries"
+                checked={config.isEnabled}
+                disabled={isReadOnly}
+                onChange={(e) =>
+                  updateDraft((prev) => ({
+                    ...prev,
+                    isEnabled: e.target.checked,
+                  }))
+                }
+                className="mb-3 fw-semibold"
+              />
+              <Form.Group className="mb-3">
+                <Form.Label className="small fw-semibold">Form Title</Form.Label>
+                <Form.Control
+                  type="text"
+                  maxLength={120}
+                  value={config.title}
+                  disabled={isReadOnly}
+                  onChange={(e) =>
+                    updateDraft((prev) => ({ ...prev, title: e.target.value }))
+                  }
+                  aria-label="Form Title"
+                />
+              </Form.Group>
+              <Form.Group>
+                <Form.Label className="small fw-semibold">
+                  Description
+                </Form.Label>
+                <Form.Control
+                  as="textarea"
+                  rows={2}
+                  maxLength={1000}
+                  value={config.description}
+                  disabled={isReadOnly}
+                  onChange={(e) =>
+                    updateDraft((prev) => ({
+                      ...prev,
+                      description: e.target.value,
+                    }))
+                  }
+                  aria-label="Form Description"
+                />
+              </Form.Group>
+            </Card.Body>
+          </Card>
+
+          <Card className="shadow-sm border-0 mb-4">
+            <Card.Header className="bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+              <span className="fw-bold">
+                Form Fields ({config.fields.length}/30)
+              </span>
+              <div className="d-flex gap-2 flex-wrap">
+                {availableLibraryFields.length > 0 && (
+                  <InputGroup size="sm" style={{ width: "auto" }}>
+                    <Form.Select
+                      value={selectedLibraryKey}
+                      disabled={isReadOnly || config.fields.length >= 30}
+                      onChange={(e) => setSelectedLibraryKey(e.target.value)}
+                      aria-label="Add field from library"
+                    >
+                      <option value="">Add field from library...</option>
+                      {availableLibraryFields.map((lf) => (
+                        <option key={lf.key} value={lf.key}>
+                          {lf.label} ({lf.type})
+                        </option>
+                      ))}
+                    </Form.Select>
+                    <Button
+                      variant="outline-primary"
+                      disabled={
+                        isReadOnly ||
+                        !selectedLibraryKey ||
+                        config.fields.length >= 30
+                      }
+                      onClick={handleAddLibraryField}
+                    >
+                      <FaPlus /> Add
+                    </Button>
+                  </InputGroup>
+                )}
+                <Button
+                  variant="outline-secondary"
+                  size="sm"
+                  disabled={isReadOnly || config.fields.length >= 30}
+                  onClick={() => setShowCustomForm((prev) => !prev)}
+                >
+                  <FaPlus className="me-1" />
+                  Add custom field
+                </Button>
+              </div>
+            </Card.Header>
+            <Card.Body>
+              {showCustomForm && (
+                <Card className="border bg-light mb-3">
+                  <Card.Body>
+                    <h6 className="fw-bold mb-2">New Custom Field</h6>
+                    <Row className="g-2">
+                      <Col sm={4}>
+                        <Form.Select
+                          size="sm"
+                          value={customDraft.type}
+                          disabled={isReadOnly}
+                          onChange={(e) =>
+                            setCustomDraft((prev) => ({
+                              ...prev,
+                              type: e.target.value,
+                            }))
+                          }
+                          aria-label="Custom field type"
+                        >
+                          {CUSTOM_FIELD_TYPES.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </Form.Select>
+                      </Col>
+                      <Col sm={4}>
+                        <Form.Control
+                          size="sm"
+                          type="text"
+                          placeholder="Label"
+                          value={customDraft.label}
+                          disabled={isReadOnly}
+                          onChange={(e) =>
+                            setCustomDraft((prev) => ({
+                              ...prev,
+                              label: e.target.value,
+                            }))
+                          }
+                          aria-label="Custom field label"
+                        />
+                      </Col>
+                      <Col sm={4}>
+                        <Form.Control
+                          size="sm"
+                          type="text"
+                          placeholder="Placeholder"
+                          value={customDraft.placeholder}
+                          disabled={isReadOnly}
+                          onChange={(e) =>
+                            setCustomDraft((prev) => ({
+                              ...prev,
+                              placeholder: e.target.value,
+                            }))
+                          }
+                          aria-label="Custom field placeholder"
+                        />
+                      </Col>
+                      {customDraft.type === "dropdown" && (
+                        <Col xs={12}>
+                          <Form.Control
+                            size="sm"
+                            type="text"
+                            placeholder="Options (comma-separated, e.g. Hostel, Transport)"
+                            value={customDraft.optionsText}
+                            disabled={isReadOnly}
+                            onChange={(e) =>
+                              setCustomDraft((prev) => ({
+                                ...prev,
+                                optionsText: e.target.value,
+                              }))
+                            }
+                            aria-label="Custom field options"
+                          />
+                        </Col>
+                      )}
+                      <Col xs={12} className="d-flex justify-content-between align-items-center">
+                        <Form.Check
+                          type="switch"
+                          id="custom-field-required"
+                          label="Required"
+                          checked={customDraft.required}
+                          disabled={isReadOnly}
+                          onChange={(e) =>
+                            setCustomDraft((prev) => ({
+                              ...prev,
+                              required: e.target.checked,
+                            }))
+                          }
+                        />
+                        <div className="d-flex gap-2">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setShowCustomForm(false)}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            disabled={isReadOnly}
+                            onClick={handleAddCustomField}
+                          >
+                            Add Field
+                          </Button>
+                        </div>
+                      </Col>
+                    </Row>
+                  </Card.Body>
+                </Card>
+              )}
+
+              {config.fields.map((field, index) => {
+                const fErr = field.key ? fieldErrors[field.key] : "";
+                return (
+                  <Card
+                    key={field._uid}
+                    className={`mb-3 ${!field.enabled ? "opacity-75 bg-light" : ""}`}
+                    data-testid={`builder-field-${field.key || index}`}
+                  >
+                    <Card.Body>
+                      <div className="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                        <div className="d-flex align-items-center gap-2">
+                          <span className="fw-bold">{field.label || "Untitled"}</span>
+                          <Badge bg="light" text="dark" className="border">
+                            {field.type}
+                          </Badge>
+                          <Badge bg={field.source === "LIBRARY" ? "info" : "secondary"}>
+                            {field.source}
+                          </Badge>
+                        </div>
+                        <div className="d-flex align-items-center gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline-secondary"
+                            disabled={isReadOnly || index === 0}
+                            onClick={() => moveField(index, -1)}
+                            aria-label={`Move ${field.label} up`}
+                          >
+                            <FaArrowUp />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline-secondary"
+                            disabled={
+                              isReadOnly || index === config.fields.length - 1
+                            }
+                            onClick={() => moveField(index, 1)}
+                            aria-label={`Move ${field.label} down`}
+                          >
+                            <FaArrowDown />
+                          </Button>
+                          {field.source === "CUSTOM" && (
+                            <Button
+                              size="sm"
+                              variant="outline-danger"
+                              disabled={isReadOnly}
+                              onClick={() => removeCustomField(index)}
+                              aria-label={`Remove ${field.label}`}
+                            >
+                              <FaTrash />
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+
+                      {fErr && (
+                        <Alert variant="danger" className="py-1 px-2 small mb-2">
+                          {fErr}
+                        </Alert>
+                      )}
+
+                      <Row className="g-2 mb-2">
+                        <Col sm={6}>
+                          <Form.Label className="small text-muted mb-1">
+                            Label
+                          </Form.Label>
+                          <Form.Control
+                            size="sm"
+                            type="text"
+                            maxLength={100}
+                            value={field.label}
+                            disabled={isReadOnly}
+                            onChange={(e) =>
+                              updateFieldAt(index, { label: e.target.value })
+                            }
+                            aria-label={`Label for ${field.key || field.label}`}
+                          />
+                        </Col>
+                        <Col sm={6}>
+                          <Form.Label className="small text-muted mb-1">
+                            Placeholder
+                          </Form.Label>
+                          <Form.Control
+                            size="sm"
+                            type="text"
+                            maxLength={150}
+                            value={field.placeholder}
+                            disabled={isReadOnly}
+                            onChange={(e) =>
+                              updateFieldAt(index, {
+                                placeholder: e.target.value,
+                              })
+                            }
+                            aria-label={`Placeholder for ${field.key || field.label}`}
+                          />
+                        </Col>
+                      </Row>
+
+                      <div className="d-flex gap-4">
+                        <Form.Check
+                          type="switch"
+                          id={`field-enabled-${field._uid}`}
+                          label="Enabled"
+                          checked={field.enabled}
+                          disabled={isReadOnly}
+                          onChange={(e) =>
+                            updateFieldAt(index, { enabled: e.target.checked })
+                          }
+                        />
+                        <Form.Check
+                          type="switch"
+                          id={`field-required-${field._uid}`}
+                          label="Required"
+                          checked={field.required}
+                          disabled={isReadOnly}
+                          onChange={(e) =>
+                            updateFieldAt(index, { required: e.target.checked })
+                          }
+                        />
+                      </div>
+
+                      {field.type === "dropdown" && (
+                        <div className="mt-3 pt-2 border-top">
+                          <div className="d-flex justify-content-between align-items-center mb-2">
+                            <span className="small fw-semibold">
+                              Dropdown Options ({field.options.length}/50)
+                            </span>
+                            <Button
+                              size="sm"
+                              variant="outline-primary"
+                              disabled={isReadOnly || field.options.length >= 50}
+                              onClick={() => {
+                                const nextIdx = field.options.length + 1;
+                                updateFieldAt(index, {
+                                  options: [
+                                    ...field.options,
+                                    {
+                                      label: `Option ${nextIdx}`,
+                                      value: `option_${nextIdx}`,
+                                    },
+                                  ],
+                                });
+                              }}
+                            >
+                              <FaPlus className="me-1" />
+                              Option
+                            </Button>
+                          </div>
+                          {field.options.map((opt, optIdx) => {
+                            const hasDup =
+                              field.options.filter(
+                                (o) =>
+                                  o.value.trim().toLowerCase() ===
+                                  opt.value.trim().toLowerCase()
+                              ).length > 1;
+                            return (
+                              <Row key={optIdx} className="g-2 mb-1 align-items-center">
+                                <Col>
+                                  <Form.Control
+                                    size="sm"
+                                    placeholder="Label"
+                                    value={opt.label}
+                                    disabled={isReadOnly}
+                                    onChange={(e) => {
+                                      const nextOpts = field.options.map((o, i) =>
+                                        i === optIdx
+                                          ? { ...o, label: e.target.value }
+                                          : o
+                                      );
+                                      updateFieldAt(index, { options: nextOpts });
+                                    }}
+                                  />
+                                </Col>
+                                <Col>
+                                  <Form.Control
+                                    size="sm"
+                                    placeholder="Value"
+                                    value={opt.value}
+                                    isInvalid={hasDup || !opt.value.trim()}
+                                    disabled={isReadOnly}
+                                    onChange={(e) => {
+                                      const nextOpts = field.options.map((o, i) =>
+                                        i === optIdx
+                                          ? { ...o, value: e.target.value }
+                                          : o
+                                      );
+                                      updateFieldAt(index, { options: nextOpts });
+                                    }}
+                                  />
+                                </Col>
+                                <Col xs="auto">
+                                  <Button
+                                    size="sm"
+                                    variant="outline-danger"
+                                    disabled={isReadOnly}
+                                    onClick={() => {
+                                      const nextOpts = field.options.filter(
+                                        (_, i) => i !== optIdx
+                                      );
+                                      updateFieldAt(index, { options: nextOpts });
+                                    }}
+                                    aria-label="Remove option"
+                                  >
+                                    <FaTrash />
+                                  </Button>
+                                </Col>
+                              </Row>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </Card.Body>
+                  </Card>
+                );
+              })}
+            </Card.Body>
+          </Card>
+
+          {/* Collapsible Advanced */}
+          <Card className="shadow-sm border-0 mb-4">
+            <Card.Header
+              className="bg-white d-flex justify-content-between align-items-center"
+              style={{ cursor: "pointer" }}
+              onClick={() => setShowAdvanced((prev) => !prev)}
+            >
+              <span className="fw-bold">Advanced Settings</span>
+              {showAdvanced ? <FaChevronUp /> : <FaChevronDown />}
+            </Card.Header>
+            <Collapse in={showAdvanced}>
+              <div>
+                <Card.Body>
+                  <h6 className="fw-bold mb-2">
+                    Allowed Embed Domains ({config.allowedEmbedDomains.length}/10)
+                  </h6>
+                  <InputGroup size="sm" className="mb-1">
+                    <Form.Control
+                      type="url"
+                      placeholder="https://www.college.edu"
+                      value={domainInput}
+                      disabled={isReadOnly}
+                      isInvalid={Boolean(domainError)}
+                      onChange={(e) => {
+                        setDomainInput(e.target.value);
+                        setDomainError("");
+                      }}
+                      aria-label="Allowed embed domain"
+                    />
+                    <Button
+                      variant="outline-primary"
+                      disabled={
+                        isReadOnly || config.allowedEmbedDomains.length >= 10
+                      }
+                      onClick={handleAddDomain}
+                    >
+                      Add
+                    </Button>
+                  </InputGroup>
+                  {domainError && (
+                    <div className="text-danger small mb-2">{domainError}</div>
+                  )}
+                  <div className="d-flex flex-wrap gap-2 mb-4 mt-2">
+                    {config.allowedEmbedDomains.map((dom) => (
+                      <Badge
+                        key={dom}
+                        bg="light"
+                        text="dark"
+                        className="border d-inline-flex align-items-center gap-2 py-1 px-2"
+                      >
+                        <span>{dom}</span>
+                        {!isReadOnly && (
+                          <button
+                            type="button"
+                            className="btn-close"
+                            style={{ fontSize: "0.6rem" }}
+                            aria-label={`Remove ${dom}`}
+                            onClick={() =>
+                              updateDraft((prev) => ({
+                                ...prev,
+                                allowedEmbedDomains:
+                                  prev.allowedEmbedDomains.filter((d) => d !== dom),
+                              }))
+                            }
+                          />
+                        )}
+                      </Badge>
+                    ))}
+                  </div>
+
+                  <hr />
+                  <h6 className="fw-bold mb-2">Notifications</h6>
+                  <Form.Check
+                    type="switch"
+                    id="notify-staff-switch"
+                    label="Notify staff on new enquiry"
+                    checked={config.notifications.notifyStaffOnNew}
+                    disabled={isReadOnly}
+                    onChange={(e) =>
+                      updateDraft((prev) => ({
+                        ...prev,
+                        notifications: {
+                          ...prev.notifications,
+                          notifyStaffOnNew: e.target.checked,
+                        },
+                      }))
+                    }
+                    className="mb-2"
+                  />
+
+                  <Form.Label className="small fw-semibold">
+                    Staff Notification Emails (
+                    {config.notifications.staffEmails.length}/10)
+                  </Form.Label>
+                  <InputGroup size="sm" className="mb-1">
+                    <Form.Control
+                      type="email"
+                      placeholder="admissions@college.edu"
+                      value={staffEmailInput}
+                      disabled={isReadOnly}
+                      isInvalid={Boolean(staffEmailError)}
+                      onChange={(e) => {
+                        setStaffEmailInput(e.target.value);
+                        setStaffEmailError("");
+                      }}
+                      aria-label="Staff notification email"
+                    />
+                    <Button
+                      variant="outline-primary"
+                      disabled={
+                        isReadOnly ||
+                        config.notifications.staffEmails.length >= 10
+                      }
+                      onClick={handleAddStaffEmail}
+                    >
+                      Add
+                    </Button>
+                  </InputGroup>
+                  {staffEmailError && (
+                    <div className="text-danger small mb-2">
+                      {staffEmailError}
+                    </div>
+                  )}
+                  <div className="d-flex flex-wrap gap-2 mb-3 mt-2">
+                    {config.notifications.staffEmails.map((em) => (
+                      <Badge
+                        key={em}
+                        bg="light"
+                        text="dark"
+                        className="border d-inline-flex align-items-center gap-2 py-1 px-2"
+                      >
+                        <span>{em}</span>
+                        {!isReadOnly && (
+                          <button
+                            type="button"
+                            className="btn-close"
+                            style={{ fontSize: "0.6rem" }}
+                            aria-label={`Remove ${em}`}
+                            onClick={() =>
+                              updateDraft((prev) => ({
+                                ...prev,
+                                notifications: {
+                                  ...prev.notifications,
+                                  staffEmails:
+                                    prev.notifications.staffEmails.filter(
+                                      (x) => x !== em
+                                    ),
+                                },
+                              }))
+                            }
+                          />
+                        )}
+                      </Badge>
+                    ))}
+                  </div>
+
+                  <Form.Check
+                    type="switch"
+                    id="send-ack-switch"
+                    label="Send acknowledgement email to prospect"
+                    checked={config.notifications.sendProspectAck}
+                    disabled={isReadOnly}
+                    onChange={(e) =>
+                      updateDraft((prev) => ({
+                        ...prev,
+                        notifications: {
+                          ...prev.notifications,
+                          sendProspectAck: e.target.checked,
+                        },
+                      }))
+                    }
+                    className="mb-2"
+                  />
+                  {config.notifications.sendProspectAck && (
+                    <>
+                      <Form.Group className="mb-2">
+                        <Form.Label className="small text-muted">
+                          Acknowledgement Subject
+                        </Form.Label>
+                        <Form.Control
+                          size="sm"
+                          type="text"
+                          maxLength={200}
+                          value={config.notifications.ackSubject}
+                          disabled={isReadOnly}
+                          onChange={(e) =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              notifications: {
+                                ...prev.notifications,
+                                ackSubject: e.target.value,
+                              },
+                            }))
+                          }
+                        />
+                      </Form.Group>
+                      <Form.Group>
+                        <Form.Label className="small text-muted">
+                          Acknowledgement Message
+                        </Form.Label>
+                        <Form.Control
+                          size="sm"
+                          as="textarea"
+                          rows={2}
+                          maxLength={1000}
+                          value={config.notifications.ackMessage}
+                          disabled={isReadOnly}
+                          onChange={(e) =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              notifications: {
+                                ...prev.notifications,
+                                ackMessage: e.target.value,
+                              },
+                            }))
+                          }
+                        />
+                      </Form.Group>
+                    </>
+                  )}
+                </Card.Body>
+              </div>
+            </Collapse>
+          </Card>
+
+          {/* Share Card (shown only when published) */}
+          {config.isPublished && (
+            <Card className="shadow-sm border-0" data-testid="share-card">
+              <Card.Header className="bg-white fw-bold">
+                <FaShareAlt className="me-2 text-primary" />
+                Share &amp; Embed
+              </Card.Header>
+              <Card.Body>
+                <Form.Group className="mb-3">
+                  <Form.Label className="small fw-semibold">
+                    NOVAA Public Enquiry Link
+                  </Form.Label>
+                  <InputGroup size="sm">
+                    <Form.Control type="text" readOnly value={novaaLink} />
+                    <Button
+                      variant="outline-primary"
+                      onClick={() => copyText(novaaLink, "NOVAA Link")}
+                    >
+                      <FaCopy className="me-1" />
+                      Copy
+                    </Button>
+                  </InputGroup>
+                </Form.Group>
+                <Form.Group className="mb-3">
+                  <Form.Label className="small fw-semibold">
+                    External Website Embed Snippet
+                  </Form.Label>
+                  <InputGroup size="sm">
+                    <Form.Control
+                      as="textarea"
+                      rows={2}
+                      readOnly
+                      value={iframeSnippet}
+                    />
+                    <Button
+                      variant="outline-primary"
+                      onClick={() => copyText(iframeSnippet, "Embed snippet")}
+                    >
+                      <FaCopy className="me-1" />
+                      Copy
+                    </Button>
+                  </InputGroup>
+                </Form.Group>
+                <Form.Group>
+                  <Form.Label className="small fw-semibold">
+                    Optional: Auto-resize Script (paste on your page)
+                  </Form.Label>
+                  <InputGroup size="sm">
+                    <Form.Control
+                      as="textarea"
+                      rows={6}
+                      readOnly
+                      value={resizeScript}
+                    />
+                    <Button
+                      variant="outline-secondary"
+                      onClick={() => copyText(resizeScript, "Resize script")}
+                    >
+                      <FaCopy className="me-1" />
+                      Copy
+                    </Button>
+                  </InputGroup>
+                  <Form.Text className="text-muted small mt-1">
+                    <strong>Note:</strong> The college must list its website origin (e.g.{" "}
+                    <code>https://admissions.college.edu</code>{" "}
+                    ) under <strong>Allowed Embed Domains</strong> in Advanced Settings.
+                    Changes take effect immediately — no rebuild or deploy required.
+                  </Form.Text>
+                </Form.Group>
+              </Card.Body>
+            </Card>
+          )}
+        </Col>
+
+        {/* Right: Live Preview */}
+        <Col lg={5}>
+          <Card className="shadow-sm border-0 sticky-top" style={{ top: "1rem" }}>
+            <Card.Header className="bg-white d-flex justify-content-between align-items-center">
+              <span className="fw-bold">Live Preview</span>
+              <div className="btn-group btn-group-sm">
+                <Button
+                  variant={
+                    previewWidth === "desktop" ? "primary" : "outline-secondary"
+                  }
+                  onClick={() => setPreviewWidth("desktop")}
+                  aria-label="Desktop preview"
+                >
+                  <FaDesktop className="me-1" />
+                  Desktop
+                </Button>
+                <Button
+                  variant={
+                    previewWidth === "mobile" ? "primary" : "outline-secondary"
+                  }
+                  onClick={() => setPreviewWidth("mobile")}
+                  aria-label="Mobile preview"
+                >
+                  <FaMobileAlt className="me-1" />
+                  Mobile
+                </Button>
+              </div>
+            </Card.Header>
+            <Card.Body
+              className="bg-light d-flex justify-content-center"
+              data-testid="live-preview-panel"
+            >
+              <div
+                className="bg-white p-3 rounded border w-100"
+                style={{
+                  maxWidth: previewWidth === "mobile" ? "375px" : "100%",
+                  transition: "max-width 0.2s ease",
+                }}
+              >
+                <DynamicEnquiryForm
+                  title={config.title}
+                  description={config.description}
+                  fields={config.fields}
+                  values={previewValues}
+                  onChange={(k, v) =>
+                    setPreviewValues((prev) => ({ ...prev, [k]: v }))
+                  }
+                  previewMode
+                />
+              </div>
+            </Card.Body>
+          </Card>
+        </Col>
+      </Row>
+
+      <ConfirmModal
+        isOpen={showPublishModal}
+        onClose={() => setShowPublishModal(false)}
+        onConfirm={handleConfirmPublish}
+        title="Publish Enquiry Form?"
+        message="This will make your configured enquiry form live on the NOVAA Link and authorized embeds."
+        type="info"
+        confirmText="Publish"
+        isLoading={publishing}
+      />
+
+      <ConfirmModal
+        isOpen={showUnpublishModal}
+        onClose={() => setShowUnpublishModal(false)}
+        onConfirm={handleConfirmUnpublish}
+        title="Unpublish Enquiry Form?"
+        message="New public submissions will stop immediately. Existing enquiries will remain accessible."
+        type="warning"
+        confirmText="Unpublish"
+        isLoading={publishing}
+      />
+    </Container>
+  );
+}

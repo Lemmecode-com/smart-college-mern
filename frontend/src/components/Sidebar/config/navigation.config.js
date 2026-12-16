@@ -284,6 +284,26 @@ export const navigationConfig = {
         ],
       },
       {
+        id: "enquiries",
+        title: "Enquiries",
+        icon: FaEnvelopeOpenText,
+        defaultOpen: true,
+        items: [
+          {
+            path: "/enquiries",
+            icon: FaEnvelopeOpenText,
+            label: "Enquiries",
+            exact: false,
+          },
+          {
+            path: "/enquiries/form-builder",
+            icon: FaClipboardList,
+            label: "Form builder",
+            exact: true,
+          },
+        ],
+      },
+      {
         id: "fee-structure",
         title: "Fee Management",
         icon: FaMoneyBillWave,
@@ -966,6 +986,26 @@ export const navigationConfig = {
           },
         ],
       },
+      {
+        id: "principal-enquiries",
+        title: "Enquiries",
+        icon: FaEnvelopeOpenText,
+        defaultOpen: false,
+        items: [
+          {
+            path: "/enquiries",
+            icon: FaEnvelopeOpenText,
+            label: "Enquiries",
+            exact: false,
+          },
+          {
+            path: "/enquiries/form-builder",
+            icon: FaClipboardList,
+            label: "Form builder",
+            exact: true,
+          },
+        ],
+      },
     ],
   },
 
@@ -1020,6 +1060,26 @@ export const navigationConfig = {
             path: "/admission/deactivated",
             icon: FaUserTimes,
             label: "Deactivated Students",
+            exact: true,
+          },
+        ],
+      },
+      {
+        id: "admission-enquiries",
+        title: "Enquiries",
+        icon: FaEnvelopeOpenText,
+        defaultOpen: true,
+        items: [
+          {
+            path: "/enquiries",
+            icon: FaEnvelopeOpenText,
+            label: "Enquiries",
+            exact: false,
+          },
+          {
+            path: "/enquiries/form-builder",
+            icon: FaClipboardList,
+            label: "Form builder",
             exact: true,
           },
         ],

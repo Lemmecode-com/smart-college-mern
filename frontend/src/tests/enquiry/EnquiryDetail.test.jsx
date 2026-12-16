@@ -1,0 +1,155 @@
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const { mockGetEnquiry, mockStaffOptions, mockUpdateStatus } = vi.hoisted(() => ({
+  mockGetEnquiry: vi.fn(),
+  mockStaffOptions: vi.fn(),
+  mockUpdateStatus: vi.fn(),
+}));
+
+vi.mock("../../api/enquiry", () => ({
+  EDITABLE_ENQUIRY_STATUSES: [
+    "NEW",
+    "CONTACTED",
+    "FOLLOW_UP",
+    "NOT_INTERESTED",
+    "INVALID",
+  ],
+  getEnquiry: (...args) => mockGetEnquiry(...args),
+  staffOptions: (...args) => mockStaffOptions(...args),
+  updateStatus: (...args) => mockUpdateStatus(...args),
+  assign: vi.fn(),
+  setFollowUp: vi.fn(),
+  addNote: vi.fn(),
+}));
+
+vi.mock("react-toastify", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+import { AuthContext } from "../../auth/AuthContext";
+import EnquiryDetail from "../../pages/dashboard/College-Admin/EnquiryDetail";
+
+const SAMPLE_ENQUIRY = {
+  _id: "enq-1",
+  enquiryNumber: "ENQ-202612-0001",
+  formVersion: 2,
+  status: "NEW",
+  fullName: "Priya Verma",
+  email: "priya@test.com",
+  phone: "9876543210",
+  isDuplicate: true,
+  duplicateOfId: "enq-0",
+  assignedTo: "staff-1",
+  assignedToName: "Anita Sharma",
+  source: {
+    channel: "EXTERNAL_EMBED",
+    utmSource: "homepage",
+    referrer: "https://college.edu/apply",
+  },
+  fieldSnapshots: [
+    {
+      fieldId: "f1",
+      key: "fullName",
+      label: "Original Snapshot Full Name Label",
+      type: "text",
+      value: "Priya Verma",
+    },
+  ],
+  notes: [],
+  history: [],
+  createdAt: "2026-12-16T05:00:00.000Z",
+};
+
+function renderWithAuth(user) {
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        hasPermission: () => false,
+      }}
+    >
+      <MemoryRouter initialEntries={["/enquiries/enq-1"]}>
+        <Routes>
+          <Route path="/enquiries/:id" element={<EnquiryDetail />} />
+        </Routes>
+      </MemoryRouter>
+    </AuthContext.Provider>
+  );
+}
+
+describe("EnquiryDetail (#615 Step 7)", () => {
+  let container;
+  let root;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    vi.clearAllMocks();
+
+    mockGetEnquiry.mockResolvedValue(SAMPLE_ENQUIRY);
+    mockStaffOptions.mockResolvedValue([
+      { id: "staff-1", name: "Anita Sharma", role: "ADMISSION_OFFICER" },
+    ]);
+    mockUpdateStatus.mockResolvedValue({ ...SAMPLE_ENQUIRY, status: "CONTACTED" });
+  });
+
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it("renders snapshot labels, excludes CONVERTED from status options, and updates status via API", async () => {
+    await act(async () => {
+      root.render(renderWithAuth({ role: "ADMISSION_OFFICER" }));
+    });
+
+    expect(container.textContent).toContain("Original Snapshot Full Name Label");
+    expect(container.textContent).toContain("https://college.edu/apply");
+    expect(container.textContent).toContain("View original enquiry");
+
+    const convertBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Convert to admission application")
+    );
+    expect(convertBtn.disabled).toBe(true);
+    expect(convertBtn.getAttribute("title")).toBe("Coming soon");
+
+    const statusSelect = container.querySelector('select[aria-label="Enquiry status"]');
+    const optionValues = Array.from(statusSelect.options).map((o) => o.value);
+    expect(optionValues).not.toContain("CONVERTED");
+
+    await act(async () => {
+      statusSelect.value = "CONTACTED";
+      statusSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    expect(mockUpdateStatus).toHaveBeenCalledWith("enq-1", "CONTACTED");
+  });
+
+  it("disables all edit controls when user role is PRINCIPAL", async () => {
+    await act(async () => {
+      root.render(renderWithAuth({ role: "PRINCIPAL" }));
+    });
+
+    const statusSelect = container.querySelector('select[aria-label="Enquiry status"]');
+    const assigneeSelect = container.querySelector('select[aria-label="Assigned staff"]');
+    const followUpInput = container.querySelector('input[aria-label="Next follow-up date"]');
+    const noteInput = container.querySelector('textarea[aria-label="Enquiry note"]');
+    const addNoteBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Add Note")
+    );
+
+    expect(statusSelect.disabled).toBe(true);
+    expect(assigneeSelect.disabled).toBe(true);
+    expect(followUpInput.disabled).toBe(true);
+    expect(noteInput.disabled).toBe(true);
+    expect(addNoteBtn.disabled).toBe(true);
+  });
+});

@@ -1,0 +1,99 @@
+import React, { act, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+import DynamicEnquiryForm from "../../components/enquiry/DynamicEnquiryForm";
+
+const ALL_FIELD_TYPES = [
+  { fieldId: "f1", key: "fullName", type: "text", label: "Full Name", required: true, enabled: true, order: 0 },
+  { fieldId: "f2", key: "age", type: "number", label: "Age", required: false, enabled: true, order: 1 },
+  { fieldId: "f3", key: "email", type: "email", label: "Email Address", required: true, enabled: true, order: 2 },
+  { fieldId: "f4", key: "phone", type: "phone", label: "Phone Number", required: false, enabled: true, order: 3 },
+  { fieldId: "f5", key: "message", type: "textarea", label: "Message", required: false, enabled: true, order: 4 },
+  {
+    fieldId: "f6",
+    key: "mode",
+    type: "dropdown",
+    label: "Study Mode",
+    required: false,
+    enabled: true,
+    order: 5,
+    options: [{ label: "Full Time", value: "full_time" }],
+  },
+  { fieldId: "f7", key: "dob", type: "date", label: "Date of Birth", required: false, enabled: true, order: 6 },
+  { fieldId: "f8", key: "department", type: "department", label: "Department", required: false, enabled: true, order: 7 },
+  { fieldId: "f9", key: "course", type: "course", label: "Course", required: false, enabled: true, order: 8 },
+];
+
+function Harness({ onSubmit, initialValues = {} }) {
+  const [values, setValues] = useState(initialValues);
+  return (
+    <DynamicEnquiryForm
+      title="Test Enquiry"
+      fields={ALL_FIELD_TYPES}
+      values={values}
+      onChange={(k, v) => setValues((prev) => ({ ...prev, [k]: v }))}
+      onSubmit={onSubmit}
+      honeypotName="_hp_website"
+      departments={[{ _id: "dept-1", name: "Computer Science" }]}
+      loadCourses={vi.fn().mockResolvedValue([{ _id: "course-1", name: "BTech CS" }])}
+    />
+  );
+}
+
+describe("DynamicEnquiryForm (#615 Step 3)", () => {
+  let container;
+  let root;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it("renders all 9 field types and hidden honeypot input", async () => {
+    await act(async () => {
+      root.render(<Harness onSubmit={vi.fn()} />);
+    });
+
+    expect(container.querySelector('input[name="fullName"][type="text"]')).toBeTruthy();
+    expect(container.querySelector('input[name="age"][type="number"]')).toBeTruthy();
+    expect(container.querySelector('input[name="email"][type="email"]')).toBeTruthy();
+    expect(container.querySelector('input[name="phone"][type="tel"]')).toBeTruthy();
+    expect(container.querySelector('textarea[name="message"]')).toBeTruthy();
+    expect(container.querySelector('select[name="mode"]')).toBeTruthy();
+    expect(container.querySelector('input[name="dob"][type="date"]')).toBeTruthy();
+    expect(container.querySelector('select[name="department"]')).toBeTruthy();
+    expect(container.querySelector('select[name="course"]')).toBeTruthy();
+
+    const hp = container.querySelector('input[name="_hp_website"]');
+    expect(hp).toBeTruthy();
+    expect(hp.getAttribute("tabindex")).toBe("-1");
+    expect(hp.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("shows required field errors on submit when required fields are empty", async () => {
+    const onSubmit = vi.fn();
+    await act(async () => {
+      root.render(<Harness onSubmit={onSubmit} />);
+    });
+
+    const form = container.querySelector("form");
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Full Name is required");
+    expect(container.textContent).toContain("Email Address is required");
+  });
+});

@@ -324,6 +324,13 @@ const getNotificationVisibilityQuery = async ({
           target: "INDIVIDUAL",
           target_users: userObjectId,
         },
+        // Step 8A: SYSTEM enquiry alerts explicitly addressed to this admin.
+        {
+          createdByRole: "SYSTEM",
+          type: "ENQUIRY",
+          target: "INDIVIDUAL",
+          target_users: userObjectId,
+        },
         { createdByRole: "TEACHER" },
       ],
     };
@@ -335,6 +342,25 @@ const getNotificationVisibilityQuery = async ({
       ...(includeOwnBroadcasts
         ? { $or: adminVisibility.$or }
         : { $and: [getExpiryCondition(), adminVisibility] }),
+    };
+  }
+
+  if (normalizedRole === "ADMISSION_OFFICER") {
+    // Step 8A (minimal, additive): admission officers may only see the
+    // SYSTEM enquiry alerts explicitly addressed to them. Every other
+    // role/behaviour is unchanged; the caller still scopes by college_id
+    // (baseQuery) and by this user's id (target_users).
+    return {
+      ...baseQuery,
+      $and: [
+        getExpiryCondition(),
+        {
+          createdByRole: "SYSTEM",
+          type: "ENQUIRY",
+          target: "INDIVIDUAL",
+          target_users: userObjectId,
+        },
+      ],
     };
   }
 

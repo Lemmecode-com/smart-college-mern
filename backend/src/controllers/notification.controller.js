@@ -589,10 +589,20 @@ exports.getAdminNotifications = async (req, res, next) => {
 
     const myNotifications = [];
     const staffNotifications = [];
+    const enquiryNotifications = [];
 
     notifications.forEach((n) => {
       const creatorIdStr = n.createdBy ? String(n.createdBy._id || n.createdBy) : null;
-      if (
+      const isTargetedSystemEnquiry =
+        n.createdByRole === "SYSTEM" &&
+        n.type === "ENQUIRY" &&
+        Array.isArray(n.target_users) &&
+        n.target_users.some((u) => u.toString() === req.user.id);
+      if (isTargetedSystemEnquiry) {
+        // Step 8A: SYSTEM enquiry alerts addressed to this user.
+        myNotifications.push(n);
+        enquiryNotifications.push(n);
+      } else if (
         n.createdByRole === "COLLEGE_ADMIN" &&
         (creatorIdStr === req.user.id ||
           (Array.isArray(n.target_users) &&
@@ -607,6 +617,7 @@ exports.getAdminNotifications = async (req, res, next) => {
     ApiResponse.success(res, {
       myNotifications: await attachReadStatus(myNotifications, req.user.id),
       staffNotifications: await attachReadStatus(staffNotifications, req.user.id),
+      enquiryNotifications: await attachReadStatus(enquiryNotifications, req.user.id),
     }, "Admin notifications fetched successfully");
   } catch (error) {
     next(error);

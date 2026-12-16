@@ -141,6 +141,13 @@ const notificationSchema = new mongoose.Schema(
       ref: "Inquiry",
       default: null,
     },
+    // College enquiry (Step 8A) — separate from the Super Admin B2B
+    // relatedInquiryId above; never reuse that field/index for enquiries.
+    relatedCollegeEnquiryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "CollegeEnquiry",
+      default: null,
+    },
     expiresAt: {
       type: Date,
       validate: {
@@ -222,6 +229,24 @@ notificationSchema.index(
     name: "idx_enquiry_notification_dedupe",
     unique: true,
     partialFilterExpression: { relatedInquiryId: { $type: "objectId" } },
+  },
+);
+
+// Dedupe for college-enquiry notifications (Step 8A), modeled on
+// idx_promotion_notification_dedupe. Enquiry notifications are created
+// per-recipient with a single-element target_users array, so a unique
+// compound index on { relatedCollegeEnquiryId, target_users } is safe
+// here (unlike a multi-recipient array, where multikey uniqueness could
+// reject unrelated documents sharing one recipient). The partial filter
+// scopes it to college-enquiry notifications only; existing documents
+// without the field are unaffected. The service also checks existence
+// first and treats duplicate-key errors as a no-op.
+notificationSchema.index(
+  { relatedCollegeEnquiryId: 1, target_users: 1 },
+  {
+    name: "idx_college_enquiry_notification_dedupe",
+    unique: true,
+    partialFilterExpression: { relatedCollegeEnquiryId: { $type: "objectId" } },
   },
 );
 

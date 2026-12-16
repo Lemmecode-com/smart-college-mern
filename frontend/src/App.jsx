@@ -60,6 +60,8 @@ import RegistrationPaymentLink from "./pages/auth/RegistrationPaymentLink";
 import RegistrationPaymentSuccess from "./pages/auth/RegistrationPaymentSuccess";
 import RegistrationPaymentCancel from "./pages/auth/RegistrationPaymentCancel";
 import ReuploadDocument from "./pages/auth/ReuploadDocument";
+import PublicEnquiryPage from "./pages/public/PublicEnquiryPage";
+import EmbedEnquiryPage from "./pages/public/EmbedEnquiryPage";
 import ForgotPassword from "./pages/auth/ForgotPassword";
 import VerifyOTP from "./pages/auth/VerifyOTP";
 import ChangePassword from "./pages/auth/ChangePassword";
@@ -272,6 +274,15 @@ const StudentPromotion = lazy(
 );
 const AlumniList = lazy(
   () => import("./pages/dashboard/College-Admin/AlumniList"),
+);
+const EnquiryList = lazy(
+  () => import("./pages/dashboard/College-Admin/EnquiryList"),
+);
+const EnquiryDetail = lazy(
+  () => import("./pages/dashboard/College-Admin/EnquiryDetail"),
+);
+const EnquiryFormBuilder = lazy(
+  () => import("./pages/dashboard/College-Admin/EnquiryFormBuilder"),
 );
 
 /* ================= ACCOUNTANT (LAZY) ================= */
@@ -565,7 +576,9 @@ function AppContent({
     location.pathname === "/verify-otp" ||
     location.pathname.startsWith("/register/") ||
     location.pathname.startsWith("/registration-payment/") ||
-    location.pathname.startsWith("/reupload-document/");
+    location.pathname.startsWith("/reupload-document/") ||
+    location.pathname.startsWith("/enquiry/") ||
+    location.pathname.startsWith("/embed/enquiry/");
 
   // Check if user is authenticated
   const isAuthenticated = !!user;
@@ -689,6 +702,14 @@ function AppContent({
             <Route
               path="/reupload-document/:token"
               element={<ReuploadDocument />}
+            />
+            <Route
+              path="/enquiry/:collegeCode"
+              element={<PublicEnquiryPage />}
+            />
+            <Route
+              path="/embed/enquiry/:collegeCode"
+              element={<EmbedEnquiryPage />}
             />
 
             {/* ================= PROTECTED ROUTES (WITH LAYOUT) ================= */}
@@ -1872,6 +1893,51 @@ function AppContent({
                 element={
                   <ProtectedRoute allowedRoles={["COLLEGE_ADMIN", "PRINCIPAL"]}>
                     <AlumniList />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/enquiries"
+                element={
+                  <ProtectedRoute
+                    allowedRoles={[
+                      "COLLEGE_ADMIN",
+                      "ADMISSION_OFFICER",
+                      "PRINCIPAL",
+                    ]}
+                  >
+                    <EnquiryList />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/enquiries/form-builder"
+                element={
+                  <ProtectedRoute
+                    allowedRoles={[
+                      "COLLEGE_ADMIN",
+                      "ADMISSION_OFFICER",
+                      "PRINCIPAL",
+                    ]}
+                  >
+                    <EnquiryFormBuilder />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/enquiries/:id"
+                element={
+                  <ProtectedRoute
+                    allowedRoles={[
+                      "COLLEGE_ADMIN",
+                      "ADMISSION_OFFICER",
+                      "PRINCIPAL",
+                    ]}
+                  >
+                    <EnquiryDetail />
                   </ProtectedRoute>
                 }
               />

@@ -16,7 +16,7 @@ const PUBLIC_EXACT_ROUTES = new Set([
   "/registration-payment/success",
   "/registration-payment/cancel",
 ]);
-const PUBLIC_PREFIX_ROUTES = ["/register/", "/reupload-document/"];
+const PUBLIC_PREFIX_ROUTES = ["/register/", "/reupload-document/", "/enquiry/", "/embed/enquiry/"];
 
 /**
  * Determine whether a pathname belongs to a standalone public route that should
