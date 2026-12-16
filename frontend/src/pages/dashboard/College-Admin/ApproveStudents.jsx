@@ -26,7 +26,7 @@ const STUDENT_STATUS = {
   DEACTIVATED: "DEACTIVATED",
 };
 
-const PAGE_SIZE = 5;
+const PAGE_SIZE = 10;
 
 export default function ApproveStudents({ admissionOfficerMode = false, principalMode = false }) {
   const { user } = useContext(AuthContext);
@@ -522,7 +522,7 @@ const executeToggleActive = async () => {
 
   const tableActions = {
   label: "Actions",
-  width: "14%",
+  width: "17%",
   text: "Actions",
 
   items: [
@@ -644,7 +644,7 @@ const executeToggleActive = async () => {
     key: "course",
     label: "Course",
     sortable: false,
-    width: "24%",
+    width: "18%",
 
     render: (student) => {
       const courseName = student.course_id?.name || "N/A";
@@ -660,7 +660,7 @@ const executeToggleActive = async () => {
     key: "department",
     label: "Department",
     sortable: false,
-    width: "18%",
+    width: "20%",
     render: (student) => {
       const deptName = student.department_id?.name || "N/A";
       return (

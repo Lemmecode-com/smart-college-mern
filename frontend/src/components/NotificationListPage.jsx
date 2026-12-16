@@ -165,7 +165,7 @@ const BRAND_COLORS = {
 
 /* ================= CONFIGURATION ================= */
 const CONFIG = {
-  ITEMS_PER_PAGE: 9,
+  ITEMS_PER_PAGE: 10,
   AUTO_REFRESH_INTERVAL: 30000,
   TOAST: {
     position: "top-right",

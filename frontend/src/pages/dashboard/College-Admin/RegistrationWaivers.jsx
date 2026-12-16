@@ -3,6 +3,7 @@ import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
+import Pagination from "../../../components/Pagination";
 import { getRoleDashboardPath } from "../../../utils/roleDashboard";
 import { toast } from "react-toastify";
 import {
@@ -32,6 +33,8 @@ const WAIVER_STATUS_BADGE = {
   REJECTED: { label: "Rejected", bg: "#fee2e2", color: "#991b1b" },
 };
 
+const ITEMS_PER_PAGE = 10;
+
 export default function RegistrationWaivers() {
   const { user } = useContext(AuthContext);
   const isCheckerRole = ["PRINCIPAL", "COLLEGE_ADMIN"].includes(user?.role);
@@ -44,6 +47,7 @@ export default function RegistrationWaivers() {
   const [waivers, setWaivers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [page, setPage] = useState(1);
 
   // Checker review modal state
   const [reviewTarget, setReviewTarget] = useState(null);
@@ -86,6 +90,20 @@ export default function RegistrationWaivers() {
   useEffect(() => {
     fetchWaivers();
   }, [fetchWaivers]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [statusFilter, search]);
+
+  const totalPages = Math.ceil(waivers.length / ITEMS_PER_PAGE);
+  const paginatedWaivers = waivers.slice(
+    (page - 1) * ITEMS_PER_PAGE,
+    page * ITEMS_PER_PAGE,
+  );
+
+  useEffect(() => {
+    if (page > 1 && page > totalPages) setPage(Math.max(1, totalPages));
+  }, [page, totalPages]);
 
   const handleOpenReview = (row, chosenDecision) => {
     setReviewTarget(row);
@@ -288,7 +306,7 @@ export default function RegistrationWaivers() {
             padding: "0.45rem 0.9rem",
             borderRadius: "8px",
             border: "none",
-            background: isActive ? "#1a4b6d" : "transparent",
+            background: isActive ? "#0E3742" : "transparent",
             color: isActive ? "#ffffff" : "#475569",
             fontWeight: 600,
             fontSize: "0.84rem",
@@ -374,19 +392,106 @@ export default function RegistrationWaivers() {
         <div style={{ padding: "2rem", textAlign: "center", color: "#64748b" }}>
           Loading waiver requests...
         </div>
-      ) : waivers.length === 0 ? (
-        <div
-          style={{
-            padding: "2.5rem",
-            textAlign: "center",
-            background: "#ffffff",
-            borderRadius: "12px",
-            border: "1px solid #e2e8f0",
-            color: "#64748b",
-          }}
-        >
-          No fee waiver requests found in this view.
-        </div>
+   ) : waivers.length === 0 ? (
+        (() => {
+          const hasSearch = search.trim().length > 0;
+          const emptyCopy = {
+            PENDING_APPROVAL: {
+              title: "You're all caught up",
+              text: "No waiver requests are waiting for review. New requests submitted by staff will appear here.",
+            },
+            APPROVED: {
+              title: "No approved waivers yet",
+              text: "Waivers that a checker approves will be listed here with their audit details.",
+            },
+            REJECTED: {
+              title: "No rejected waivers",
+              text: "Rejected requests and the reason given will appear here.",
+            },
+            ALL: {
+              title: "No waiver requests yet",
+              text: "Once a waiver is submitted for a registration fee, it will show up here.",
+            },
+          }[statusFilter] || {
+            title: "No fee waiver requests",
+            text: "There is nothing to show in this view.",
+          };
+          const btnBase = {
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.4rem",
+            height: "38px",
+            padding: "0 1rem",
+            borderRadius: "8px",
+            fontSize: "0.85rem",
+            fontWeight: 600,
+            cursor: "pointer",
+          };
+          return (
+            <div
+              style={{
+                padding: "2.75rem 1.5rem",
+                textAlign: "center",
+                background: "#ffffff",
+                borderRadius: "12px",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <div
+                aria-hidden="true"
+                style={{
+                  width: "56px",
+                  height: "56px",
+                  margin: "0 auto 0.9rem",
+                  borderRadius: "50%",
+                  background: "#e8f0f6",
+                  color: "#1a4b6d",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: "1.5rem",
+                }}
+              >
+                {hasSearch ? <FaSearch /> : <FaCheckCircle />}
+              </div>
+              <h4 style={{ margin: "0 0 0.35rem", fontSize: "1rem", fontWeight: 700, color: "#0f172a" }}>
+                {hasSearch ? "No matching requests" : emptyCopy.title}
+              </h4>
+              <p style={{ maxWidth: "380px", margin: "0 auto 1.1rem", fontSize: "0.85rem", lineHeight: 1.5, color: "#64748b" }}>
+                {hasSearch
+                  ? `Nothing matches "${search.trim()}" in this view. Try a different name or email.`
+                  : emptyCopy.text}
+              </p>
+              <div style={{ display: "flex", justifyContent: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                {hasSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    style={{ ...btnBase, border: "none", background: "#1a4b6d", color: "#ffffff" }}
+                  >
+                    Clear search
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={fetchWaivers}
+                  style={{ ...btnBase, border: "1px solid #cbd5e1", background: "#ffffff", color: "#1a4b6d" }}
+                >
+                  <FaSyncAlt /> Refresh
+                </button>
+                {!hasSearch && statusFilter === "PENDING_APPROVAL" && (
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter("ALL")}
+                    style={{ ...btnBase, border: "none", background: "#1a4b6d", color: "#ffffff" }}
+                  >
+                    View all requests
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()
       ) : (
         <div
           style={{
@@ -399,16 +504,16 @@ export default function RegistrationWaivers() {
         >
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
             <thead>
-              <tr style={{ background: "#F1F5F9", textAlign: "left", borderBottom: "1px solid #E2E8F0" }}>
-                <th style={{ padding: "0.75rem 1rem", color: "#334155", fontWeight: 600, fontSize: "13px" }}>Applicant</th>
-                <th style={{ padding: "0.75rem 1rem", color: "#334155", fontWeight: 600, fontSize: "13px" }}>Course & Snapshot Fee</th>
-                <th style={{ padding: "0.75rem 1rem", color: "#334155", fontWeight: 600, fontSize: "13px" }}>Maker Request</th>
-                <th style={{ padding: "0.75rem 1rem", color: "#334155", fontWeight: 600, fontSize: "13px" }}>Status & Reviewer</th>
-                <th style={{ padding: "0.75rem 1rem", color: "#334155", fontWeight: 600, fontSize: "13px" }}>Checker Actions</th>
+              <tr style={{ background: "#0E3746", textAlign: "left", borderBottom: "1px solid #E2E8F0" }}>
+                <th style={{ padding: "0.75rem 1rem", color: "#fcfdfe", fontWeight: 600, fontSize: "13px" }}>Applicant</th>
+                <th style={{ padding: "0.75rem 1rem", color: "#fcfdfe", fontWeight: 600, fontSize: "13px" }}>Course & Snapshot Fee</th>
+                <th style={{ padding: "0.75rem 1rem", color: "#fcfdfe", fontWeight: 600, fontSize: "13px" }}>Maker Request</th>
+                <th style={{ padding: "0.75rem 1rem", color: "#fcfdfe", fontWeight: 600, fontSize: "13px" }}>Status & Reviewer</th>
+                <th style={{ padding: "0.75rem 1rem", color: "#fcfdfe", fontWeight: 600, fontSize: "13px" }}>Checker Actions</th>
               </tr>
             </thead>
             <tbody>
-              {waivers.map((w) => {
+              {paginatedWaivers.map((w) => {
                 const badge =
                   WAIVER_STATUS_BADGE[w.waiver?.status] ||
                   WAIVER_STATUS_BADGE.PENDING_APPROVAL;
@@ -539,6 +644,11 @@ export default function RegistrationWaivers() {
               })}
             </tbody>
           </table>
+        </div>
+      )}
+      {!loading && waivers.length > 0 && totalPages > 1 && (
+        <div style={{ marginTop: "12px", marginBottom: "8px" }}>
+          <Pagination page={page} totalPages={totalPages} setPage={setPage} />
         </div>
       )}
 

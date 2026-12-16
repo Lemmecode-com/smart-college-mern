@@ -24,7 +24,7 @@ import {
   FaEye,
 } from "react-icons/fa";
 
-const PAGE_SIZE = 5;
+const PAGE_SIZE = 10;
 
 const AUTH_ERROR_CODES = new Set([
   "TOKEN_MISSING",

@@ -52,7 +52,7 @@ import { logger } from "../../../../utils/logger";
 
 /* ================= CONSTANTS & CONFIGURATION ================= */
 const CONFIG = {
-  ITEMS_PER_PAGE: 5,
+  ITEMS_PER_PAGE: 10,
   CHART: {
     PIE: { innerRadius: 70, outerRadius: 110, height: 300 },
     BAR: { height: 300 },
@@ -2179,15 +2179,15 @@ export default function ReportDashboard() {
           margin-bottom: 1rem;
         }
 
-        .card-footer-pagination {
-          padding: 1.25rem 1.5rem;
-          background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
-          border-top: 1px solid #e9ecef;
-          display: flex;
-          justify-content: center;
-          align-items: center;
-          margin: 0 -1.5rem -1.5rem;
-        }
+        // .card-footer-pagination {
+        //   padding: 1.25rem 1.5rem;
+        //   background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+        //   border-top: 1px solid #e9ecef;
+        //   display: flex;
+        //   justify-content: center;
+        //   align-items: center;
+        //   margin: 0 -1.5rem -1.5rem;
+        // }
 
         .btn-filter {
           padding: 0.75rem 1.25rem;

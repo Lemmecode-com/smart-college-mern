@@ -897,7 +897,7 @@ export default function ExamResultReview() {
   const [resultFilter, setResultFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(10);
 
   // Modals
   const [showLockConfirm, setShowLockConfirm] = useState(false);

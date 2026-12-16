@@ -5,6 +5,7 @@ import { publishExam } from "../../../api/exam";
 import Loading from "../../../components/Loading";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
+import Pagination from "../../../components/Pagination";
 import ApiError from "../../../components/ApiError";
 import ActionIconButton from "../../../components/common/ActionIconButton";
 import ConfirmModal from "../../../components/ConfirmModal";
@@ -422,6 +423,8 @@ const listStyles = `
 
 `;
 
+const ITEMS_PER_PAGE = 10;
+
 export default function ExamList() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -441,7 +444,7 @@ export default function ExamList() {
   const [selectedCourse, setSelectedCourse] = useState(initialCourse);
   const [selectedSemester, setSelectedSemester] = useState(initialSem);
   const [statusFilter, setStatusFilter] = useState(initialStatus);
-  const [, setCurrentPage] = useState(1);
+  const [currentPage, setCurrentPage] = useState(1);
 
   const [departments, setDepartments] = useState([]);
   const [loadingDepartments, setLoadingDepartments] = useState(false);
@@ -798,6 +801,22 @@ export default function ExamList() {
       selectedSemester ||
       (statusFilter && statusFilter !== "ALL"),
   );
+
+  const totalPages = Math.ceil(filteredExams.length / ITEMS_PER_PAGE);
+  const paginatedExams = filteredExams.slice(
+    (currentPage - 1) * ITEMS_PER_PAGE,
+    currentPage * ITEMS_PER_PAGE,
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedDept, selectedCourse, selectedSemester, statusFilter, debouncedSearch]);
+
+  useEffect(() => {
+    if (currentPage > 1 && currentPage > totalPages) {
+      setCurrentPage(Math.max(1, totalPages));
+    }
+  }, [currentPage, totalPages]);
 
   /* ================= ACTIONS ================= */
   const handleViewExam = (examId) => {
@@ -1232,7 +1251,7 @@ export default function ExamList() {
                 </tr>
               </thead>
               <tbody>
-                {filteredExams.map((exam) => (
+                {paginatedExams.map((exam) => (
                   <tr key={exam._id}>
                     <td>
                       <div className="d-flex align-items-center gap-2">
@@ -1334,6 +1353,15 @@ export default function ExamList() {
           </div>
         )}
       </div>
+      {filteredExams.length > 0 && totalPages > 1 && (
+        <div style={{ marginTop: "16px", marginBottom: "8px" }}>
+          <Pagination
+            page={currentPage}
+            totalPages={totalPages}
+            setPage={setCurrentPage}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import api from "../../../api/axios";
 import { AuthContext } from "../../../auth/AuthContext";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
+import Pagination from "../../../components/Pagination";
 import "./RegistrationReconciliation.css";
 import { toast } from "react-toastify";
 import { extractBlobErrorMessage } from "../../../utils/blobError";
@@ -33,6 +34,8 @@ const STATE_BADGE_MAP = {
   CHARGED_BACK: { bg: "#fecaca", color: "#7f1d1d", label: "CHARGED_BACK (FINAL)" },
 };
 
+const ITEMS_PER_PAGE = 10;
+
 export default function RegistrationReconciliation() {
   const { user } = useContext(AuthContext) || {};
   const [filterMode, setFilterMode] = useState("EXCEPTIONS");
@@ -52,6 +55,7 @@ export default function RegistrationReconciliation() {
   const [notesInput, setNotesInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [eventsModalPayment, setEventsModalPayment] = useState(null);
+  const [page, setPage] = useState(1);
 
   const fetchQueue = useCallback(async () => {
     setLoading(true);
@@ -76,6 +80,20 @@ export default function RegistrationReconciliation() {
   useEffect(() => {
     fetchQueue();
   }, [fetchQueue]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filterMode]);
+
+  const totalPages = Math.ceil(payments.length / ITEMS_PER_PAGE);
+  const paginatedPayments = payments.slice(
+    (page - 1) * ITEMS_PER_PAGE,
+    page * ITEMS_PER_PAGE,
+  );
+
+  useEffect(() => {
+    if (page > 1 && page > totalPages) setPage(Math.max(1, totalPages));
+  }, [page, totalPages]);
 
   const handleProbeGateway = async (payment) => {
     try {
@@ -308,18 +326,18 @@ export default function RegistrationReconciliation() {
             overflowX: "auto",
           }}
         >
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.86rem" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.86rem", }}>
             <thead>
               <tr style={{ background: "#f8fafc", textAlign: "left", borderBottom: "1px solid #e2e8f0" }}>
-                <th style={{ padding: "0.85rem 1rem" }}>Applicant</th>
-                <th style={{ padding: "0.85rem 1rem" }}>Snapshot Fee & Gateway</th>
-                <th style={{ padding: "0.85rem 1rem" }}>Payment Status</th>
-                <th style={{ padding: "0.85rem 1rem" }}>Reconciliation Info</th>
-                <th style={{ padding: "0.85rem 1rem" }}>Finance Actions</th>
+                <th style={{ padding: "0.85rem 1rem", background: "#0e3746", color: "white" }}>Applicant</th>
+                <th style={{ padding: "0.85rem 1rem", background: "#0e3746", color: "white" }}>Snapshot Fee & Gateway</th>
+                <th style={{ padding: "0.85rem 1rem", background: "#0e3746", color: "white" }}>Payment Status</th>
+                <th style={{ padding: "0.85rem 1rem", background: "#0e3746", color: "white" }}>Reconciliation Info</th>
+                <th style={{ padding: "0.85rem 1rem", background: "#0e3746", color: "white" }}>Finance Actions</th>
               </tr>
             </thead>
             <tbody>
-              {payments.map((p) => {
+              {paginatedPayments.map((p) => {
                 const badge = STATE_BADGE_MAP[p.status] || {
                   bg: "#f1f5f9",
                   color: "#334155",
@@ -514,6 +532,11 @@ export default function RegistrationReconciliation() {
               })}
             </tbody>
           </table>
+        </div>
+      )}
+      {!loading && payments.length > 0 && totalPages > 1 && (
+        <div style={{ marginTop: "12px", marginBottom: "8px" }}>
+          <Pagination page={page} totalPages={totalPages} setPage={setPage} />
         </div>
       )}
 

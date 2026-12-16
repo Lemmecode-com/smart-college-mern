@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import Loading from "../../../components/Loading";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
+import Pagination from "../../../components/Pagination";
 import ActionIconButton from "../../../components/common/ActionIconButton";
 import {
   FaClipboardList,
@@ -19,6 +20,8 @@ import {
   FaInfoCircle,
   FaQrcode,
   FaClock,
+  FaSearch,
+  FaTimes,
 } from "react-icons/fa";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -42,18 +45,25 @@ const fadeInVariants = {
   })
 };
 
+const ITEMS_PER_PAGE = 10;
+
 export default function AttendanceSessionsList() {
   const [sessions, setSessions] = useState([]);
   const [slots, setSlots] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [showModal, setShowModal] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const navigate = useNavigate();
 
   const fetchSessions = async () => {
     try {
       setLoading(true);
-      const res = await api.get("/attendance/sessions");
+      const res = await api.get("/attendance/sessions", { params: { limit: 500 } });
       setSessions(res.data || []);
     } catch (err) {
       setError("Failed to load attendance sessions. Please try again.");
@@ -84,6 +94,45 @@ export default function AttendanceSessionsList() {
   const openSessions = sessions.filter(s => s.status === "OPEN").length;
   const closedSessions = sessions.filter(s => s.status === "CLOSED").length;
   const totalStudents = sessions.reduce((sum, s) => sum + (s.totalStudents || 0), 0);
+
+  const filteredSessions = sessions.filter((s) => {
+    const term = searchTerm.trim().toLowerCase();
+    if (term) {
+      const subjectName = (s.subject?.name || s.slotSnapshot?.subject_name || s.subject_id?.name || "").toLowerCase();
+      const teacherName = (s.slotSnapshot?.teacher_name || s.teacher_id?.name || "").toLowerCase();
+      if (!subjectName.includes(term) && !teacherName.includes(term)) return false;
+    }
+    if (statusFilter !== "ALL" && s.status !== statusFilter) return false;
+    const lectureTime = new Date(s.lectureDate).getTime();
+    if (fromDate && lectureTime < new Date(`${fromDate}T00:00:00`).getTime()) return false;
+    if (toDate && lectureTime > new Date(`${toDate}T23:59:59.999`).getTime()) return false;
+    return true;
+  });
+
+  const hasActiveFilters = Boolean(searchTerm.trim() || statusFilter !== "ALL" || fromDate || toDate);
+
+  const handleClearFilters = () => {
+    setSearchTerm("");
+    setStatusFilter("ALL");
+    setFromDate("");
+    setToDate("");
+  };
+
+  const totalPages = Math.ceil(filteredSessions.length / ITEMS_PER_PAGE);
+  const paginatedSessions = filteredSessions.slice(
+    (currentPage - 1) * ITEMS_PER_PAGE,
+    currentPage * ITEMS_PER_PAGE,
+  );
+
+  useEffect(() => {
+    if (currentPage > 1 && currentPage > totalPages) {
+      setCurrentPage(Math.max(1, totalPages));
+    }
+  }, [currentPage, totalPages]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, statusFilter, fromDate, toDate]);
 
   if (loading) {
     return (
@@ -169,15 +218,34 @@ export default function AttendanceSessionsList() {
             .teacher-attendance-sessions .sessions-header-actions button:first-child:hover {
               background: #f1f5f9;
             }
+            .teacher-attendance-sessions .sessions-filter-bar { padding: 0.9rem 1.25rem; border-bottom: 1px solid #e2e8f0; background: #fbfcfd; }
+            .teacher-attendance-sessions .sessions-filter-row { display: grid; grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(140px, 1fr)) auto; gap: 0.65rem; align-items: end; }
+            .teacher-attendance-sessions .sessions-filter-field label { display: block; font-size: 0.72rem; font-weight: 600; color: #526579; margin-bottom: 4px; }
+            .teacher-attendance-sessions .sessions-filter-field input,
+            .teacher-attendance-sessions .sessions-filter-field select { width: 100%; box-sizing: border-box; min-height: 38px; padding: 0.45rem 0.7rem; border: 1px solid #dce6eb; border-radius: 9px; font-size: 0.85rem; color: #1e293b; background: #fff; }
+            .teacher-attendance-sessions .sessions-filter-field input:focus,
+            .teacher-attendance-sessions .sessions-filter-field select:focus { outline: none; border-color: #4a91a6; box-shadow: 0 0 0 3px rgba(23, 99, 123, 0.11); }
+            .teacher-attendance-sessions .sessions-filter-input-wrap { position: relative; }
+            .teacher-attendance-sessions .sessions-filter-input-wrap svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: #718493; font-size: 0.8rem; pointer-events: none; }
+            .teacher-attendance-sessions .sessions-filter-input-wrap input { padding-left: 2rem; }
+            .teacher-attendance-sessions .sessions-filter-clear { min-height: 38px; padding: 0 14px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; color: #334155; font-size: 0.82rem; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+            .teacher-attendance-sessions .sessions-filter-clear:disabled { opacity: 0.5; cursor: not-allowed; }
+            .teacher-attendance-sessions .sessions-filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.7rem; font-size: 0.78rem; color: #526579; }
+            .teacher-attendance-sessions .sessions-chip { display: inline-flex; align-items: center; gap: 6px; background: #e7f4f8; color: #14566b; border-radius: 12px; padding: 2px 4px 2px 10px; font-weight: 600; }
+            .teacher-attendance-sessions .sessions-chip button { border: none; background: transparent; color: #14566b; cursor: pointer; display: inline-flex; padding: 2px; font-size: 0.7rem; }
+            .teacher-attendance-sessions .sessions-results-line { padding: 0.7rem 1.25rem; border-top: 1px solid #e2e8f0; font-size: 0.8rem; color: #526579; }
             @media (max-width: 900px) {
               .teacher-attendance-sessions .attendance-stats-grid {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
               }
+              .teacher-attendance-sessions .sessions-filter-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+              .teacher-attendance-sessions .sessions-filter-search { grid-column: 1 / -1; }
             }
             @media (max-width: 520px) {
               .teacher-attendance-sessions .attendance-stats-grid {
                 gap: .65rem;
               }
+              .teacher-attendance-sessions .sessions-filter-row { grid-template-columns: 1fr; }
             }
           `}</style>
           {/* ================= BREADCRUMB ================= */}
@@ -216,17 +284,6 @@ export default function AttendanceSessionsList() {
               <StatItem icon={<FaCheckCircle />} label="Open Sessions" value={openSessions} color={BRAND_COLORS.success.main} />
               <StatItem icon={<FaTimesCircle />} label="Closed Sessions" value={closedSessions} color={BRAND_COLORS.secondary.main} />
               <StatItem icon={<FaUsers />} label="Total Students" value={totalStudents} color={BRAND_COLORS.info.main} />
-            </div>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              marginTop: '0.75rem',
-              color: '#526579',
-              fontSize: '0.85rem',
-            }}>
-              <FaInfoCircle style={{ color: BRAND_COLORS.primary.main }} />
-              Click "View" to manage attendance
             </div>
           </section>
 
@@ -276,18 +333,24 @@ export default function AttendanceSessionsList() {
               flexWrap: 'wrap',
               gap: '0.75rem'
             }}>
-              <h2 style={{
-                margin: 0,
-                fontSize: '1.15rem',
-                fontWeight: 650,
-                color: '#173b50',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.6rem'
-              }}>
-                <FaClipboardList style={{ color: BRAND_COLORS.primary.main }} />
-                Session List
-              </h2>
+              <div>
+                <h2 style={{
+                  margin: 0,
+                  fontSize: '1.15rem',
+                  fontWeight: 650,
+                  color: '#173b50',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.6rem'
+                }}>
+                  <FaClipboardList style={{ color: BRAND_COLORS.primary.main }} />
+                  Session List
+                </h2>
+                <p style={{ margin: '0.3rem 0 0', fontSize: '0.8rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <FaInfoCircle aria-hidden="true" style={{ color: BRAND_COLORS.primary.main }} />
+                  Click the eye icon to view and manage attendance
+                </p>
+              </div>
               <div style={{ 
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -303,6 +366,68 @@ export default function AttendanceSessionsList() {
                 <FaInfoCircle aria-hidden="true" />
                 Open sessions require attendance marking
               </div>
+            </div>
+
+            <div className="sessions-filter-bar">
+              <div className="sessions-filter-row">
+                <div className="sessions-filter-field sessions-filter-search">
+                  <label htmlFor="sessions-search">Search</label>
+                  <div className="sessions-filter-input-wrap">
+                    <FaSearch aria-hidden="true" />
+                    <input
+                      id="sessions-search"
+                      type="text"
+                      placeholder="Subject or teacher..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="sessions-filter-field">
+                  <label htmlFor="sessions-status">Status</label>
+                  <select id="sessions-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                    <option value="ALL">All status</option>
+                    <option value="OPEN">Open</option>
+                    <option value="CLOSED">Closed</option>
+                  </select>
+                </div>
+                <div className="sessions-filter-field">
+                  <label htmlFor="sessions-from">From date</label>
+                  <input id="sessions-from" type="date" value={fromDate} max={toDate || undefined} onChange={(e) => setFromDate(e.target.value)} />
+                </div>
+                <div className="sessions-filter-field">
+                  <label htmlFor="sessions-to">To date</label>
+                  <input id="sessions-to" type="date" value={toDate} min={fromDate || undefined} onChange={(e) => setToDate(e.target.value)} />
+                </div>
+                <button type="button" className="sessions-filter-clear" onClick={handleClearFilters} disabled={!hasActiveFilters}>
+                  <FaTimes /> Clear
+                </button>
+              </div>
+              {hasActiveFilters && (
+                <div className="sessions-filter-chips">
+                  <span>Active filters:</span>
+                  {searchTerm.trim() && (
+                    <span className="sessions-chip">Search: "{searchTerm.trim()}"
+                      <button type="button" aria-label="Remove search filter" onClick={() => setSearchTerm("")}><FaTimes /></button>
+                    </span>
+                  )}
+                  {statusFilter !== "ALL" && (
+                    <span className="sessions-chip">Status: {statusFilter === "OPEN" ? "Open" : "Closed"}
+                      <button type="button" aria-label="Remove status filter" onClick={() => setStatusFilter("ALL")}><FaTimes /></button>
+                    </span>
+                  )}
+                  {fromDate && (
+                    <span className="sessions-chip">From: {fromDate}
+                      <button type="button" aria-label="Remove from date" onClick={() => setFromDate("")}><FaTimes /></button>
+                    </span>
+                  )}
+                  {toDate && (
+                    <span className="sessions-chip">To: {toDate}
+                      <button type="button" aria-label="Remove to date" onClick={() => setToDate("")}><FaTimes /></button>
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
             
             <div className="sessions-table-wrap">
@@ -322,8 +447,8 @@ export default function AttendanceSessionsList() {
                   </tr>
                 </thead>
                 <tbody>
-                  {sessions.length > 0 ? (
-                    sessions.map((session, idx) => (
+                  {filteredSessions.length > 0 ? (
+                    paginatedSessions.map((session, idx) => (
                       <SessionRow 
                         key={session._id} 
                         session={session} 
@@ -338,10 +463,10 @@ export default function AttendanceSessionsList() {
                           <FaClipboardList />
                         </div>
                         <h3 style={{ margin: '0 0 0.4rem', fontWeight: 600, color: '#1e293b', fontSize: '1rem' }}>
-                          No Attendance Sessions Found
+                          {sessions.length === 0 ? "No Attendance Sessions Found" : "No Sessions Match Your Filters"}
                         </h3>
                         <p style={{ margin: 0, color: '#64748b' }}>
-                          Create your first session to start tracking attendance
+                          {sessions.length === 0 ? "Create your first session to start tracking attendance" : "Try changing or clearing the filters."}
                         </p>
                       </td>
                     </tr>
@@ -349,7 +474,23 @@ export default function AttendanceSessionsList() {
                 </tbody>
               </table>
             </div>
+            {sessions.length > 0 && (
+              <div className="sessions-results-line">
+                Showing {paginatedSessions.length} of {filteredSessions.length} sessions
+                {hasActiveFilters && ` (filtered from ${sessions.length})`}
+              </div>
+            )}
           </motion.div>
+
+          {filteredSessions.length > 0 && totalPages > 1 && (
+            <div style={{ marginTop: "16px", marginBottom: "8px" }}>
+              <Pagination
+                page={currentPage}
+                totalPages={totalPages}
+                setPage={setCurrentPage}
+              />
+            </div>
+          )}
 
           {/* ================= MODAL ================= */}
           {showModal && (

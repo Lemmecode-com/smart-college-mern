@@ -47,7 +47,7 @@ import {
   FaMoneyBillWave,
 } from "react-icons/fa";
 
-const PAGE_SIZE = 5;
+const PAGE_SIZE = 10;
 
 export default function PendingApprovals({ admissionOfficerMode = false }) {
   const { user } = useContext(AuthContext);

@@ -277,7 +277,7 @@ export default function ParentList() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage] = useState(5);
+  const [itemsPerPage] = useState(10);
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, onConfirm: null, title: "", message: "", type: "warning", confirmText: "Confirm" });
 
   const fetchParents = useCallback(async () => {
