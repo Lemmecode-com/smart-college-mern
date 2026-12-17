@@ -9,7 +9,6 @@ import {
   Button,
   Badge,
   Alert,
-  ListGroup,
 } from "react-bootstrap";
 import {
   FaEnvelopeOpenText,
@@ -20,6 +19,8 @@ import {
   FaHistory,
   FaLink,
   FaUserGraduate,
+  FaSlidersH,
+  FaCheckCircle,
 } from "react-icons/fa";
 import { toast } from "react-toastify";
 import Breadcrumb from "../../../components/Breadcrumb";
@@ -37,15 +38,7 @@ import {
   EDITABLE_ENQUIRY_STATUSES,
 } from "../../../api/enquiry";
 import { logger } from "../../../utils/logger";
-
-const STATUS_BADGE_MAP = {
-  NEW: "primary",
-  CONTACTED: "info",
-  FOLLOW_UP: "warning",
-  CONVERTED: "success",
-  NOT_INTERESTED: "secondary",
-  INVALID: "danger",
-};
+import "../../../components/enquiry/enquiryTheme.css";
 
 const formatDateTime = (value) => {
   if (!value) return "—";
@@ -87,6 +80,15 @@ const formatHistoryValue = (val) => {
   if (val === null || val === undefined || val === "") return "—";
   if (typeof val === "object") return JSON.stringify(val);
   return String(val);
+};
+
+const HISTORY_EVENT_LABELS = {
+  CREATED: "Enquiry submitted",
+  STATUS_CHANGED: "Status updated",
+  ASSIGNED: "Assignee updated",
+  NOTE_ADDED: "Internal note added",
+  FOLLOW_UP_UPDATED: "Follow-up date updated",
+  CONVERTED: "Converted to admission",
 };
 
 export default function EnquiryDetail() {
@@ -227,7 +229,7 @@ export default function EnquiryDetail() {
 
   if (loading) {
     return (
-      <Container fluid className="py-3">
+      <Container fluid className="py-3 enq-page">
         <Loading text="Loading enquiry details..." />
       </Container>
     );
@@ -235,7 +237,7 @@ export default function EnquiryDetail() {
 
   if (error || !enquiry) {
     return (
-      <Container fluid className="py-3">
+      <Container fluid className="py-3 enq-page">
         <ApiError
           title="Unable to Load Enquiry"
           message={error?.message || "Enquiry not found"}
@@ -252,7 +254,7 @@ export default function EnquiryDetail() {
   const src = enquiry.source || {};
 
   return (
-    <Container fluid className="py-3">
+    <Container fluid className="py-3 enq-page">
       <Breadcrumb
         items={[
           { label: "Dashboard", path: "/dashboard" },
@@ -268,16 +270,13 @@ export default function EnquiryDetail() {
         onBack={() => navigate("/enquiries")}
         backLabel="Back to Enquiries"
         actions={
-          <span
-            title="Coming soon"
-            data-testid="convert-tooltip-wrapper"
-          >
+          <span title="Coming soon" data-testid="convert-tooltip-wrapper">
             <Button
-              variant="light"
               size="sm"
+              className="enq-header-btn"
               disabled
               title="Coming soon"
-              style={{ pointerEvents: "none" }}
+              style={{ pointerEvents: "none", opacity: 0.72 }}
             >
               <FaUserGraduate className="me-1" />
               Convert to admission application
@@ -285,11 +284,11 @@ export default function EnquiryDetail() {
           </span>
         }
       >
-        <Badge bg={STATUS_BADGE_MAP[enquiry.status] || "secondary"}>
+        <span className={`enq-status-pill enq-status-${enquiry.status}`}>
           {enquiry.status}
-        </Badge>
+        </span>
         {enquiry.isDuplicate && (
-          <Badge bg="warning" text="dark">
+          <Badge bg="warning" text="dark" pill>
             <FaExclamationTriangle className="me-1" />
             Possible Duplicate
           </Badge>
@@ -297,21 +296,24 @@ export default function EnquiryDetail() {
       </PageHeader>
 
       {isPrincipal && (
-        <Alert variant="info" className="mb-3">
+        <Alert variant="info" className="mb-3 border-0 shadow-sm">
           Read-only view: Principals can review enquiries, notes, and history,
           while status and follow-up changes are restricted to Admissions staff.
         </Alert>
       )}
 
       {enquiry.isDuplicate && (
-        <Alert variant="warning" className="mb-3">
+        <Alert variant="warning" className="mb-3 border-0 shadow-sm">
           <FaExclamationTriangle className="me-2" />
           This enquiry was flagged as a possible duplicate of an earlier
           submission.
           {enquiry.duplicateOfId && (
             <>
               {" "}
-              <Link to={`/enquiries/${enquiry.duplicateOfId}`} className="fw-bold">
+              <Link
+                to={`/enquiries/${enquiry.duplicateOfId}`}
+                className="fw-bold text-decoration-underline"
+              >
                 View original enquiry
               </Link>
             </>
@@ -324,7 +326,9 @@ export default function EnquiryDetail() {
           variant="success"
           dismissible
           onClose={() => setActionSuccess("")}
+          className="border-0 shadow-sm"
         >
+          <FaCheckCircle className="me-2" />
           {actionSuccess}
         </Alert>
       )}
@@ -333,6 +337,7 @@ export default function EnquiryDetail() {
           variant="danger"
           dismissible
           onClose={() => setActionError("")}
+          className="border-0 shadow-sm"
         >
           {actionError}
         </Alert>
@@ -341,48 +346,75 @@ export default function EnquiryDetail() {
       <Row className="g-4">
         {/* Left Column: Details, Snapshots, Source, Notes, History */}
         <Col lg={8}>
-          <Card className="shadow-sm border-0 mb-4">
-            <Card.Header className="bg-white fw-bold">
-              Submitted Information
+          <Card className="enq-card mb-4">
+            <Card.Header className="enq-card-header">
+              <h6 className="enq-section-title">
+                <span className="enq-section-icon">
+                  <FaEnvelopeOpenText />
+                </span>
+                Submitted Information
+              </h6>
+              <span className="enq-number-pill">{enquiry.enquiryNumber}</span>
             </Card.Header>
-            <Card.Body>
+            <Card.Body className="p-3 p-md-4">
               <Row className="g-3 mb-3">
                 <Col sm={6}>
-                  <div className="small text-muted">Full Name</div>
-                  <div className="fw-semibold">{enquiry.fullName || "—"}</div>
-                </Col>
-                <Col sm={6}>
-                  <div className="small text-muted">Email</div>
-                  <div className="fw-semibold">{enquiry.email || "—"}</div>
-                </Col>
-                <Col sm={6}>
-                  <div className="small text-muted">Phone</div>
-                  <div className="fw-semibold">{enquiry.phone || "—"}</div>
-                </Col>
-                <Col sm={6}>
-                  <div className="small text-muted">City / State</div>
-                  <div className="fw-semibold">
-                    {[enquiry.city, enquiry.state].filter(Boolean).join(", ") || "—"}
+                  <div className="enq-info-tile">
+                    <div className="enq-info-label">Full Name</div>
+                    <div className="enq-info-value">
+                      {enquiry.fullName || "—"}
+                    </div>
                   </div>
                 </Col>
                 <Col sm={6}>
-                  <div className="small text-muted">Qualification</div>
-                  <div className="fw-semibold">
-                    {enquiry.qualification || "—"}
+                  <div className="enq-info-tile">
+                    <div className="enq-info-label">Email</div>
+                    <div className="enq-info-value">{enquiry.email || "—"}</div>
                   </div>
                 </Col>
                 <Col sm={6}>
-                  <div className="small text-muted">Date of Birth</div>
-                  <div className="fw-semibold">
-                    {enquiry.dateOfBirth
-                      ? new Date(enquiry.dateOfBirth).toLocaleDateString("en-IN")
-                      : "—"}
+                  <div className="enq-info-tile">
+                    <div className="enq-info-label">Phone</div>
+                    <div className="enq-info-value">{enquiry.phone || "—"}</div>
+                  </div>
+                </Col>
+                <Col sm={6}>
+                  <div className="enq-info-tile">
+                    <div className="enq-info-label">City / State</div>
+                    <div className="enq-info-value">
+                      {[enquiry.city, enquiry.state].filter(Boolean).join(", ") ||
+                        "—"}
+                    </div>
+                  </div>
+                </Col>
+                <Col sm={6}>
+                  <div className="enq-info-tile">
+                    <div className="enq-info-label">Qualification</div>
+                    <div className="enq-info-value">
+                      {enquiry.qualification || "—"}
+                    </div>
+                  </div>
+                </Col>
+                <Col sm={6}>
+                  <div className="enq-info-tile">
+                    <div className="enq-info-label">Date of Birth</div>
+                    <div className="enq-info-value">
+                      {enquiry.dateOfBirth
+                        ? new Date(enquiry.dateOfBirth).toLocaleDateString(
+                            "en-IN"
+                          )
+                        : "—"}
+                    </div>
                   </div>
                 </Col>
                 {enquiry.message && (
                   <Col xs={12}>
-                    <div className="small text-muted">Message</div>
-                    <div className="p-2 bg-light rounded">{enquiry.message}</div>
+                    <div className="enq-info-tile">
+                      <div className="enq-info-label">Message</div>
+                      <div className="enq-info-value fw-normal">
+                        {enquiry.message}
+                      </div>
+                    </div>
                   </Col>
                 )}
               </Row>
@@ -390,16 +422,23 @@ export default function EnquiryDetail() {
               {Array.isArray(enquiry.fieldSnapshots) &&
                 enquiry.fieldSnapshots.length > 0 && (
                   <>
-                    <hr />
-                    <h6 className="fw-bold mb-3">
-                      Form Snapshot (v{enquiry.formVersion || 1})
-                    </h6>
+                    <hr className="my-4" />
+                    <div className="d-flex justify-content-between align-items-center mb-3">
+                      <h6 className="fw-bold mb-0" style={{ color: "#0f3a4a" }}>
+                        Form Snapshot (v{enquiry.formVersion || 1})
+                      </h6>
+                      <span className="small text-muted">
+                        Preserved as submitted
+                      </span>
+                    </div>
                     <Row className="g-3">
                       {enquiry.fieldSnapshots.map((snap) => (
                         <Col sm={6} key={snap.fieldId || snap.key}>
-                          <div className="small text-muted">{snap.label}</div>
-                          <div className="fw-semibold">
-                            {formatSnapshotValue(snap)}
+                          <div className="enq-info-tile">
+                            <div className="enq-info-label">{snap.label}</div>
+                            <div className="enq-info-value">
+                              {formatSnapshotValue(snap)}
+                            </div>
                           </div>
                         </Col>
                       ))}
@@ -409,47 +448,76 @@ export default function EnquiryDetail() {
             </Card.Body>
           </Card>
 
-          <Card className="shadow-sm border-0 mb-4">
-            <Card.Header className="bg-white fw-bold">
-              <FaLink className="me-2 text-muted" />
-              Source &amp; Attribution
+          <Card className="enq-card mb-4">
+            <Card.Header className="enq-card-header">
+              <h6 className="enq-section-title">
+                <span className="enq-section-icon">
+                  <FaLink />
+                </span>
+                Source &amp; Attribution
+              </h6>
+              <span className="enq-channel-pill">
+                {src.channel || "NOVAA_LINK"}
+              </span>
             </Card.Header>
-            <Card.Body>
+            <Card.Body className="p-3 p-md-4">
               <Row className="g-3 small">
                 <Col sm={4}>
-                  <div className="text-muted">Channel</div>
-                  <div className="fw-semibold">{src.channel || "NOVAA_LINK"}</div>
+                  <div className="enq-info-tile">
+                    <div className="enq-info-label">Channel</div>
+                    <div className="enq-info-value">
+                      {src.channel || "NOVAA_LINK"}
+                    </div>
+                  </div>
                 </Col>
                 <Col sm={4}>
-                  <div className="text-muted">UTM Source</div>
-                  <div className="fw-semibold">{src.utmSource || "—"}</div>
+                  <div className="enq-info-tile">
+                    <div className="enq-info-label">UTM Source</div>
+                    <div className="enq-info-value">{src.utmSource || "—"}</div>
+                  </div>
                 </Col>
                 <Col sm={4}>
-                  <div className="text-muted">UTM Medium</div>
-                  <div className="fw-semibold">{src.utmMedium || "—"}</div>
+                  <div className="enq-info-tile">
+                    <div className="enq-info-label">UTM Medium</div>
+                    <div className="enq-info-value">{src.utmMedium || "—"}</div>
+                  </div>
                 </Col>
                 <Col sm={4}>
-                  <div className="text-muted">UTM Campaign</div>
-                  <div className="fw-semibold">{src.utmCampaign || "—"}</div>
+                  <div className="enq-info-tile">
+                    <div className="enq-info-label">UTM Campaign</div>
+                    <div className="enq-info-value">
+                      {src.utmCampaign || "—"}
+                    </div>
+                  </div>
                 </Col>
                 <Col sm={4}>
-                  <div className="text-muted">UTM Term</div>
-                  <div className="fw-semibold">{src.utmTerm || "—"}</div>
+                  <div className="enq-info-tile">
+                    <div className="enq-info-label">UTM Term</div>
+                    <div className="enq-info-value">{src.utmTerm || "—"}</div>
+                  </div>
                 </Col>
                 <Col sm={4}>
-                  <div className="text-muted">UTM Content</div>
-                  <div className="fw-semibold">{src.utmContent || "—"}</div>
-                </Col>
-                <Col sm={6}>
-                  <div className="text-muted">Referrer</div>
-                  <div className="fw-semibold text-break">
-                    {src.referrer || "—"}
+                  <div className="enq-info-tile">
+                    <div className="enq-info-label">UTM Content</div>
+                    <div className="enq-info-value">
+                      {src.utmContent || "—"}
+                    </div>
                   </div>
                 </Col>
                 <Col sm={6}>
-                  <div className="text-muted">Landing / Embed URL</div>
-                  <div className="fw-semibold text-break">
-                    {src.landingUrl || src.embedDomain || "—"}
+                  <div className="enq-info-tile">
+                    <div className="enq-info-label">Referrer</div>
+                    <div className="enq-info-value text-break">
+                      {src.referrer || "—"}
+                    </div>
+                  </div>
+                </Col>
+                <Col sm={6}>
+                  <div className="enq-info-tile">
+                    <div className="enq-info-label">Landing / Embed URL</div>
+                    <div className="enq-info-value text-break">
+                      {src.landingUrl || src.embedDomain || "—"}
+                    </div>
                   </div>
                 </Col>
               </Row>
@@ -457,15 +525,25 @@ export default function EnquiryDetail() {
           </Card>
 
           {/* Notes */}
-          <Card className="shadow-sm border-0 mb-4">
-            <Card.Header className="bg-white fw-bold">
-              <FaStickyNote className="me-2 text-muted" />
-              Internal Follow-up Notes ({(enquiry.notes || []).length})
+          <Card className="enq-card mb-4">
+            <Card.Header className="enq-card-header">
+              <h6 className="enq-section-title">
+                <span className="enq-section-icon">
+                  <FaStickyNote />
+                </span>
+                Internal Follow-up Notes ({(enquiry.notes || []).length})
+              </h6>
             </Card.Header>
-            <Card.Body>
-              <Form onSubmit={handleAddNote} className="mb-4">
+            <Card.Body className="p-3 p-md-4">
+              <Form
+                onSubmit={handleAddNote}
+                className="p-3 rounded-3 mb-4"
+                style={{ background: "#f8fafc", border: "1px solid #eef2f6" }}
+              >
                 <Form.Group className="mb-2">
-                  <Form.Label className="small fw-semibold">Add Note</Form.Label>
+                  <Form.Label className="small fw-semibold text-muted">
+                    Add Internal Note
+                  </Form.Label>
                   <Form.Control
                     as="textarea"
                     rows={3}
@@ -493,7 +571,7 @@ export default function EnquiryDetail() {
                   <Col sm="auto">
                     <Button
                       type="submit"
-                      variant="primary"
+                      className="enq-btn-primary"
                       disabled={!canEdit || submitting || !noteText.trim()}
                     >
                       Add Note
@@ -505,48 +583,71 @@ export default function EnquiryDetail() {
               {(enquiry.notes || []).length === 0 ? (
                 <p className="text-muted small mb-0">No internal notes yet.</p>
               ) : (
-                <ListGroup variant="flush">
+                <div className="d-flex flex-column gap-3">
                   {enquiry.notes.map((n) => (
-                    <ListGroup.Item key={n._id} className="px-0">
-                      <div className="d-flex justify-content-between small text-muted mb-1">
-                        <strong>{n.authorName || "Staff"}</strong>
-                        <span>{formatDateTime(n.createdAt)}</span>
+                    <div
+                      key={n._id}
+                      className="p-3 rounded-3 border"
+                      style={{ background: "#ffffff", borderColor: "#e6e8ec" }}
+                    >
+                      <div className="d-flex justify-content-between align-items-center small mb-2">
+                        <span
+                          className="fw-bold"
+                          style={{ color: "#0f3a4a" }}
+                        >
+                          {n.authorName || "Staff"}
+                        </span>
+                        <span className="text-muted">
+                          {formatDateTime(n.createdAt)}
+                        </span>
                       </div>
-                      <div>{n.note}</div>
+                      <div className="text-dark">{n.note}</div>
                       {n.followUpDate && (
-                        <div className="small text-info mt-1">
+                        <div
+                          className="small mt-2 fw-semibold"
+                          style={{ color: "#0e7490" }}
+                        >
                           <FaCalendarAlt className="me-1" />
                           Follow-up set for{" "}
                           {new Date(n.followUpDate).toLocaleDateString("en-IN")}
                         </div>
                       )}
-                    </ListGroup.Item>
+                    </div>
                   ))}
-                </ListGroup>
+                </div>
               )}
             </Card.Body>
           </Card>
 
           {/* History Timeline */}
-          <Card className="shadow-sm border-0">
-            <Card.Header className="bg-white fw-bold">
-              <FaHistory className="me-2 text-muted" />
-              Activity History
+          <Card className="enq-card">
+            <Card.Header className="enq-card-header">
+              <h6 className="enq-section-title">
+                <span className="enq-section-icon">
+                  <FaHistory />
+                </span>
+                Activity History
+              </h6>
             </Card.Header>
-            <Card.Body>
+            <Card.Body className="p-3 p-md-4">
               {(enquiry.history || []).length === 0 ? (
-                <p className="text-muted small mb-0">No history events recorded.</p>
+                <p className="text-muted small mb-0">
+                  No history events recorded.
+                </p>
               ) : (
-                <ListGroup variant="flush">
+                <div className="enq-timeline">
                   {enquiry.history.map((h) => (
-                    <ListGroup.Item key={h._id} className="px-0 small">
-                      <div className="d-flex justify-content-between">
-                        <span className="fw-semibold">{h.eventType}</span>
+                    <div key={h._id} className="enq-timeline-item small">
+                      <span className="enq-timeline-dot" />
+                      <div className="d-flex justify-content-between flex-wrap gap-1">
+                        <span className="fw-bold text-dark">
+                          {HISTORY_EVENT_LABELS[h.eventType] || h.eventType}
+                        </span>
                         <span className="text-muted">
                           {formatDateTime(h.createdAt)}
                         </span>
                       </div>
-                      <div className="text-muted">
+                      <div className="text-muted mt-1">
                         By: {h.performedByName || "Public / System"}
                         {(h.oldValue !== null || h.newValue !== null) && (
                           <>
@@ -556,9 +657,9 @@ export default function EnquiryDetail() {
                           </>
                         )}
                       </div>
-                    </ListGroup.Item>
+                    </div>
                   ))}
-                </ListGroup>
+                </div>
               )}
             </Card.Body>
           </Card>
@@ -566,92 +667,103 @@ export default function EnquiryDetail() {
 
         {/* Right Column: Management Controls */}
         <Col lg={4}>
-          <Card className="shadow-sm border-0 mb-4">
-            <Card.Header className="bg-white fw-bold">
-              Workflow Controls
-            </Card.Header>
-            <Card.Body>
-              <Form.Group className="mb-3">
-                <Form.Label className="small fw-semibold">Status</Form.Label>
-                <Form.Select
-                  value={selectedStatus}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setSelectedStatus(next);
-                    handleStatusChange(next);
-                  }}
-                  disabled={!canEdit || submitting}
-                  aria-label="Enquiry status"
-                >
-                  {EDITABLE_ENQUIRY_STATUSES.map((s) => (
-                    <option key={s} value={s}>
-                      {s.replace(/_/g, " ")}
-                    </option>
-                  ))}
-                </Form.Select>
-              </Form.Group>
+          <div className="sticky-top" style={{ top: "1rem" }}>
+            <Card className="enq-card mb-4">
+              <Card.Header className="enq-card-header">
+                <h6 className="enq-section-title">
+                  <span className="enq-section-icon">
+                    <FaSlidersH />
+                  </span>
+                  Workflow Controls
+                </h6>
+              </Card.Header>
+              <Card.Body className="p-3 p-md-4">
+                <Form.Group className="mb-3">
+                  <Form.Label className="small fw-semibold text-muted">
+                    Status
+                  </Form.Label>
+                  <Form.Select
+                    value={selectedStatus}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setSelectedStatus(next);
+                      handleStatusChange(next);
+                    }}
+                    disabled={!canEdit || submitting}
+                    aria-label="Enquiry status"
+                  >
+                    {EDITABLE_ENQUIRY_STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {s.replace(/_/g, " ")}
+                      </option>
+                    ))}
+                  </Form.Select>
+                </Form.Group>
 
-              <Form.Group className="mb-3">
-                <Form.Label className="small fw-semibold">
-                  <FaUserTie className="me-1" />
-                  Assigned Staff
-                </Form.Label>
-                <Form.Select
-                  value={selectedAssignee}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setSelectedAssignee(next);
-                    handleAssignChange(next);
-                  }}
-                  disabled={!canEdit || submitting}
-                  aria-label="Assigned staff"
-                >
-                  <option value="">Unassigned</option>
-                  {staffList.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.name || st.id} ({st.role})
-                    </option>
-                  ))}
-                </Form.Select>
-              </Form.Group>
+                <Form.Group className="mb-3">
+                  <Form.Label className="small fw-semibold text-muted">
+                    <FaUserTie className="me-1" />
+                    Assigned Staff
+                  </Form.Label>
+                  <Form.Select
+                    value={selectedAssignee}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setSelectedAssignee(next);
+                      handleAssignChange(next);
+                    }}
+                    disabled={!canEdit || submitting}
+                    aria-label="Assigned staff"
+                  >
+                    <option value="">Unassigned</option>
+                    {staffList.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.name || st.id} ({st.role})
+                      </option>
+                    ))}
+                  </Form.Select>
+                </Form.Group>
 
-              <Form.Group className="mb-2">
-                <Form.Label className="small fw-semibold">
-                  <FaCalendarAlt className="me-1" />
-                  Next Follow-up Date
-                </Form.Label>
-                <Form.Control
-                  type="date"
-                  min={todayStr}
-                  value={followUpInput}
-                  onChange={(e) => setFollowUpInput(e.target.value)}
-                  disabled={!canEdit || submitting}
-                  aria-label="Next follow-up date"
-                />
-              </Form.Group>
-              <div className="d-flex gap-2">
-                <Button
-                  variant="outline-primary"
-                  size="sm"
-                  disabled={!canEdit || submitting || !followUpInput}
-                  onClick={() => handleSaveFollowUp(followUpInput)}
-                >
-                  Save Date
-                </Button>
-                <Button
-                  variant="outline-secondary"
-                  size="sm"
-                  disabled={!canEdit || submitting || !enquiry.nextFollowUpDate}
-                  onClick={() => {
-                    setFollowUpInput("");
-                    handleSaveFollowUp(null);
-                  }}
-                >
-                  Clear
-                </Button>
-              </div>
-            </Card.Body>
-          </Card>
+                <Form.Group className="mb-3">
+                  <Form.Label className="small fw-semibold text-muted">
+                    <FaCalendarAlt className="me-1" />
+                    Next Follow-up Date
+                  </Form.Label>
+                  <Form.Control
+                    type="date"
+                    min={todayStr}
+                    value={followUpInput}
+                    onChange={(e) => setFollowUpInput(e.target.value)}
+                    disabled={!canEdit || submitting}
+                    aria-label="Next follow-up date"
+                  />
+                </Form.Group>
+                <div className="d-flex gap-2">
+                  <Button
+                    size="sm"
+                    className="enq-btn-outline-teal flex-grow-1"
+                    disabled={!canEdit || submitting || !followUpInput}
+                    onClick={() => handleSaveFollowUp(followUpInput)}
+                  >
+                    Save Date
+                  </Button>
+                  <Button
+                    variant="outline-secondary"
+                    size="sm"
+                    disabled={
+                      !canEdit || submitting || !enquiry.nextFollowUpDate
+                    }
+                    onClick={() => {
+                      setFollowUpInput("");
+                      handleSaveFollowUp(null);
+                    }}
+                  >
+                    Clear
+                  </Button>
+                </div>
+              </Card.Body>
+            </Card>
+          </div>
         </Col>
       </Row>
     </Container>

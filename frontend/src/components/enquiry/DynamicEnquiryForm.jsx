@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Form, Button, Row, Col, Spinner } from "react-bootstrap";
+import "./enquiryTheme.css";
 
 const isEmptyVal = (val) =>
   val === undefined || val === null || String(val).trim() === "";
@@ -102,7 +103,6 @@ export default function DynamicEnquiryForm({
     const val = values[field.key] ?? "";
     const errMsg = mergedErrors[field.key];
     const commonProps = {
-      id: `enquiry-field-${field.key}`,
       name: field.key,
       value: val,
       placeholder: field.placeholder || "",
@@ -244,10 +244,17 @@ export default function DynamicEnquiryForm({
   };
 
   return (
-    <Form noValidate onSubmit={handleFormSubmit}>
+    <Form noValidate onSubmit={handleFormSubmit} className="enq-page">
       {(title || description) && (
-        <div className="mb-3">
-          {title && <h5 className="fw-bold mb-1">{title}</h5>}
+        <div
+          className="mb-4 pb-3 border-bottom"
+          style={{ borderColor: "#eef2f6" }}
+        >
+          {title && (
+            <h5 className="fw-bold mb-1" style={{ color: "#0f3a4a" }}>
+              {title}
+            </h5>
+          )}
           {description && (
             <p className="text-muted small mb-0">{description}</p>
           )}
@@ -317,7 +324,7 @@ export default function DynamicEnquiryForm({
       <div className="mt-4 d-flex justify-content-end">
         <Button
           type="submit"
-          variant="primary"
+          className="enq-btn-primary px-4 py-2"
           disabled={disabled || submitting || enabledFields.length === 0}
         >
           {submitting && <Spinner size="sm" className="me-2" />}

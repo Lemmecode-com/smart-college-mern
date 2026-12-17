@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Card, Alert, Button, Placeholder } from "react-bootstrap";
 import { FaCheckCircle, FaExclamationCircle } from "react-icons/fa";
 import DynamicEnquiryForm from "./DynamicEnquiryForm";
+import "./enquiryTheme.css";
 import {
   getPublicForm,
   getPublicCourses,
@@ -210,7 +211,7 @@ export default function PublicEnquiryFormContainer({
 
   if (loading) {
     return (
-      <Card className="shadow-sm border-0" data-testid="enquiry-loading-skeleton">
+      <Card className="enq-public-card" data-testid="enquiry-loading-skeleton">
         <Card.Body className="p-4">
           <Placeholder as="h4" animation="glow" className="mb-3">
             <Placeholder xs={6} />
@@ -230,10 +231,12 @@ export default function PublicEnquiryFormContainer({
 
   if (unavailable) {
     return (
-      <Card className="shadow-sm border-0 text-center" data-testid="enquiry-unavailable">
+      <Card className="enq-public-card text-center" data-testid="enquiry-unavailable">
         <Card.Body className="p-4 p-md-5">
           <FaExclamationCircle size={40} className="text-secondary mb-3" />
-          <h5 className="fw-bold mb-2">Enquiry Form Not Available</h5>
+          <h5 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
+            Enquiry Form Not Available
+          </h5>
           <p className="text-muted mb-0">
             This college is not currently accepting online enquiries. Please check
             back later or contact the college admissions office directly.
@@ -245,12 +248,12 @@ export default function PublicEnquiryFormContainer({
 
   if (loadError || !formData) {
     return (
-      <Card className="shadow-sm border-0 text-center">
+      <Card className="enq-public-card text-center">
         <Card.Body className="p-4">
           <Alert variant="warning" className="mb-3">
             {loadError || "Enquiry form could not be loaded."}
           </Alert>
-          <Button variant="primary" onClick={loadForm}>
+          <Button className="enq-btn-primary" onClick={loadForm}>
             Try Again
           </Button>
         </Card.Body>
@@ -260,18 +263,32 @@ export default function PublicEnquiryFormContainer({
 
   if (submittedResult) {
     return (
-      <Card className="shadow-sm border-0 text-center" data-testid="enquiry-success">
+      <Card className="enq-public-card text-center" data-testid="enquiry-success">
         <Card.Body className="p-4 p-md-5">
           <FaCheckCircle size={48} className="text-success mb-3" />
-          <h4 className="fw-bold mb-2">Enquiry Submitted</h4>
+          <h4 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
+            Enquiry Submitted
+          </h4>
           <p className="text-muted mb-3">
             {submittedResult.message ||
               "Thank you. Your enquiry has been submitted."}
           </p>
           {submittedResult.enquiryNumber && (
-            <div className="d-inline-block px-4 py-2 bg-light rounded border">
-              <span className="small text-muted d-block">Reference Number</span>
-              <strong className="fs-5 text-primary">
+            <div
+              className="d-inline-block px-4 py-3 rounded-3"
+              style={{
+                background: "#f0f9fc",
+                border: "1px solid #b6e3f4",
+                borderLeft: "4px solid #3db5e6",
+              }}
+            >
+              <span className="small text-muted d-block fw-semibold">
+                Reference Number
+              </span>
+              <strong
+                className="fs-5 font-monospace"
+                style={{ color: "#0f3a4a" }}
+              >
                 {submittedResult.enquiryNumber}
               </strong>
             </div>
@@ -282,7 +299,7 @@ export default function PublicEnquiryFormContainer({
   }
 
   return (
-    <Card className="shadow-sm border-0">
+    <Card className="enq-public-card">
       <Card.Body className="p-3 p-md-4">
         {submitError && (
           <Alert

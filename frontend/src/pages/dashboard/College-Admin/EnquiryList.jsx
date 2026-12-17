@@ -22,6 +22,8 @@ import {
   FaFileCsv,
   FaFileExcel,
   FaSpinner,
+  FaWpforms,
+  FaTimes,
 } from "react-icons/fa";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
@@ -39,15 +41,7 @@ import {
 import { logger } from "../../../utils/logger";
 import { toast } from "react-toastify";
 import { AuthContext } from "../../../auth/AuthContext";
-
-const STATUS_BADGE_MAP = {
-  NEW: "primary",
-  CONTACTED: "info",
-  FOLLOW_UP: "warning",
-  CONVERTED: "success",
-  NOT_INTERESTED: "secondary",
-  INVALID: "danger",
-};
+import "../../../components/enquiry/enquiryTheme.css";
 
 const CHANNEL_LABELS = {
   NOVAA_LINK: "NOVAA Link",
@@ -68,6 +62,13 @@ const formatDate = (value) => {
 };
 
 const formatStatusLabel = (s) => (s ? s.replace(/_/g, " ") : "—");
+
+const getInitials = (name) => {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+};
 
 export default function EnquiryList() {
   const navigate = useNavigate();
@@ -102,25 +103,28 @@ export default function EnquiryList() {
   const EXPORT_ROLES = ["COLLEGE_ADMIN", "ADMISSION_OFFICER", "PRINCIPAL"];
   const canExport = EXPORT_ROLES.includes(userRole);
 
-  const exportParams = useCallback(() => ({
-    q: debouncedQuery || undefined,
-    status: statusFilter || undefined,
-    sourceChannel: sourceFilter || undefined,
-    assignedTo: assigneeFilter || undefined,
-    dateFrom: dateFrom || undefined,
-    dateTo: dateTo || undefined,
-    followUpDue: followUpDue ? "true" : undefined,
-    isDuplicate: duplicatesOnly ? "true" : undefined,
-  }), [
-    debouncedQuery,
-    statusFilter,
-    sourceFilter,
-    assigneeFilter,
-    dateFrom,
-    dateTo,
-    followUpDue,
-    duplicatesOnly,
-  ]);
+  const exportParams = useCallback(
+    () => ({
+      q: debouncedQuery || undefined,
+      status: statusFilter || undefined,
+      sourceChannel: sourceFilter || undefined,
+      assignedTo: assigneeFilter || undefined,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
+      followUpDue: followUpDue ? "true" : undefined,
+      isDuplicate: duplicatesOnly ? "true" : undefined,
+    }),
+    [
+      debouncedQuery,
+      statusFilter,
+      sourceFilter,
+      assigneeFilter,
+      dateFrom,
+      dateTo,
+      followUpDue,
+      duplicatesOnly,
+    ]
+  );
 
   const handleExport = async (format) => {
     if (!canExport) return;
@@ -128,12 +132,16 @@ export default function EnquiryList() {
     try {
       const res = await exportEnquiries(exportParams(), format);
       const blob = res.data;
-      const disposition = res.headers?.["content-disposition"] || res.headers?.["Content-Disposition"];
+      const disposition =
+        res.headers?.["content-disposition"] ||
+        res.headers?.["Content-Disposition"];
       const defaultExt = format === "xlsx" ? "xlsx" : "csv";
       let filename = `enquiries-export-${new Date().toISOString().slice(0, 10)}.${defaultExt}`;
       const match =
         disposition &&
-        String(disposition).match(/filename\*?=(?:UTF-8''|utf-8'')?["']?([^;"]+)["']?/);
+        String(disposition).match(
+          /filename\*?=(?:UTF-8''|utf-8'')?["']?([^;"]+)["']?/
+        );
       if (match) filename = match[1];
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -144,7 +152,9 @@ export default function EnquiryList() {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (err) {
-      toast.error(err.response?.data?.message || "Export failed. Please try again.");
+      toast.error(
+        err.response?.data?.message || "Export failed. Please try again."
+      );
     } finally {
       setExporting(null);
     }
@@ -238,20 +248,22 @@ export default function EnquiryList() {
     loadEnquiries();
   };
 
-  const hasActiveFilters = Boolean(
-    searchInput ||
-      statusFilter ||
-      sourceFilter ||
-      assigneeFilter ||
-      dateFrom ||
-      dateTo ||
-      followUpDue ||
-      duplicatesOnly
-  );
+  const activeFilterCount = [
+    Boolean(searchInput),
+    Boolean(statusFilter),
+    Boolean(sourceFilter),
+    Boolean(assigneeFilter),
+    Boolean(dateFrom),
+    Boolean(dateTo),
+    followUpDue,
+    duplicatesOnly,
+  ].filter(Boolean).length;
+
+  const hasActiveFilters = activeFilterCount > 0;
 
   if (error && enquiries.length === 0 && !loading) {
     return (
-      <Container fluid className="py-3">
+      <Container fluid className="py-3 enq-page">
         <ApiError
           title="Unable to Load Enquiries"
           message={error.message}
@@ -264,7 +276,7 @@ export default function EnquiryList() {
   }
 
   return (
-    <Container fluid className="py-3">
+    <Container fluid className="py-3 enq-page">
       <Breadcrumb
         items={[
           { label: "Dashboard", path: "/dashboard" },
@@ -277,10 +289,18 @@ export default function EnquiryList() {
         title="Enquiry Management"
         subtitle="Track, assign, and follow up on prospective student enquiries"
         actions={
-          <>
+          <div className="d-flex flex-wrap gap-2">
             <Button
-              variant="light"
               size="sm"
+              className="enq-header-btn"
+              onClick={() => navigate("/enquiries/form-builder")}
+            >
+              <FaWpforms className="me-1" />
+              Form Builder
+            </Button>
+            <Button
+              size="sm"
+              className="enq-header-btn"
               onClick={handleRefresh}
               disabled={loading}
             >
@@ -290,8 +310,8 @@ export default function EnquiryList() {
             {canExport && (
               <>
                 <Button
-                  variant="outline-secondary"
                   size="sm"
+                  className="enq-header-btn-solid"
                   disabled={loading || exporting === "csv"}
                   onClick={() => handleExport("csv")}
                 >
@@ -308,8 +328,8 @@ export default function EnquiryList() {
                   )}
                 </Button>
                 <Button
-                  variant="outline-secondary"
                   size="sm"
+                  className="enq-header-btn-accent"
                   disabled={loading || exporting === "xlsx"}
                   onClick={() => handleExport("xlsx")}
                 >
@@ -327,84 +347,102 @@ export default function EnquiryList() {
                 </Button>
               </>
             )}
-          </>
+          </div>
         }
       />
 
       {/* KPI Cards */}
-      <Row className="g-3 mb-4">
-        <Col xs={6} md={4} lg={2}>
+      <div className="enq-kpi-grid mb-4">
+        <div>
           <Card
-            className={`h-100 shadow-sm border-0 ${!statusFilter ? "border-start border-4 border-dark" : ""}`}
-            style={{ cursor: "pointer" }}
+            className={`h-100 enq-kpi-card enq-kpi-total ${!statusFilter ? "is-active" : ""}`}
             onClick={() => {
               setStatusFilter("");
               setPage(1);
             }}
             data-testid="kpi-total"
           >
-            <Card.Body className="py-3">
-              <div className="text-muted small fw-semibold">TOTAL</div>
-              <div className="fs-4 fw-bold text-dark">{kpiStats.total ?? 0}</div>
+            <Card.Body className="py-3 px-3">
+              <div className="d-flex justify-content-between align-items-center mb-2">
+                <span
+                  className="text-uppercase fw-bold"
+                  style={{ fontSize: "0.7rem", letterSpacing: "0.05em", color: "#0f3a4a" }}
+                >
+                  TOTAL
+                </span>
+              </div>
+              <div className="fs-3 fw-bold" style={{ color: "#0f3a4a", lineHeight: 1.1 }}>
+                {kpiStats.total ?? 0}
+              </div>
             </Card.Body>
           </Card>
-        </Col>
+        </div>
         {ENQUIRY_STATUSES.map((status) => (
-          <Col xs={6} md={4} lg={2} key={status}>
+          <div key={status}>
             <Card
-              className={`h-100 shadow-sm border-0 ${
-                statusFilter === status ? "border border-2 border-primary" : ""
+              className={`h-100 enq-kpi-card enq-kpi-${status} ${
+                statusFilter === status ? "is-active" : ""
               }`}
-              style={{ cursor: "pointer" }}
               onClick={() => {
                 setStatusFilter((prev) => (prev === status ? "" : status));
                 setPage(1);
               }}
               data-testid={`kpi-${status}`}
             >
-              <Card.Body className="py-3">
-                <div className="d-flex justify-content-between align-items-center mb-1">
-                  <Badge bg={STATUS_BADGE_MAP[status] || "secondary"}>
+              <Card.Body className="py-3 px-3">
+                <div className="mb-2">
+                  <span className={`enq-status-pill enq-status-${status}`}>
                     {formatStatusLabel(status)}
-                  </Badge>
+                  </span>
                 </div>
-                <div className="fs-4 fw-bold text-dark">
+                <div className="fs-3 fw-bold text-dark" style={{ lineHeight: 1.1 }}>
                   {kpiStats.byStatus?.[status] ?? 0}
                 </div>
               </Card.Body>
             </Card>
-          </Col>
+          </div>
         ))}
-      </Row>
+      </div>
 
       {/* Filters */}
-      <Card className="shadow-sm border-0 mb-4">
-        <Card.Body>
-          <div className="d-flex align-items-center justify-content-between mb-3">
-            <h6 className="mb-0 fw-bold text-secondary">
-              <FaFilter className="me-2" />
-              Search &amp; Filters
-            </h6>
+      <Card className="enq-card mb-4">
+        <Card.Header className="enq-card-header">
+          <h6 className="enq-section-title">
+            <span className="enq-section-icon">
+              <FaFilter />
+            </span>
+            Search &amp; Filters
             {hasActiveFilters && (
-              <Button
-                variant="outline-secondary"
-                size="sm"
-                onClick={handleClearFilters}
-              >
-                Clear Filters
-              </Button>
+              <Badge bg="info" text="dark" pill className="ms-1">
+                {activeFilterCount} active
+              </Badge>
             )}
-          </div>
-
+          </h6>
+          {hasActiveFilters && (
+            <Button
+              variant="outline-secondary"
+              size="sm"
+              className="rounded-pill px-3"
+              onClick={handleClearFilters}
+            >
+              <FaTimes className="me-1" />
+              Clear Filters
+            </Button>
+          )}
+        </Card.Header>
+        <Card.Body className="p-3 p-md-4">
           <Row className="g-3">
             <Col md={4}>
-              <Form.Label className="small fw-semibold">Search</Form.Label>
+              <Form.Label className="small fw-semibold text-muted mb-1">
+                Search
+              </Form.Label>
               <InputGroup>
-                <InputGroup.Text>
+                <InputGroup.Text className="bg-light border-end-0 text-muted">
                   <FaSearch />
                 </InputGroup.Text>
                 <Form.Control
                   type="text"
+                  className="border-start-0"
                   placeholder="Name, email, phone, or enquiry no..."
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
@@ -414,7 +452,9 @@ export default function EnquiryList() {
             </Col>
 
             <Col md={2}>
-              <Form.Label className="small fw-semibold">Status</Form.Label>
+              <Form.Label className="small fw-semibold text-muted mb-1">
+                Status
+              </Form.Label>
               <Form.Select
                 value={statusFilter}
                 onChange={(e) => {
@@ -433,7 +473,9 @@ export default function EnquiryList() {
             </Col>
 
             <Col md={3}>
-              <Form.Label className="small fw-semibold">Source</Form.Label>
+              <Form.Label className="small fw-semibold text-muted mb-1">
+                Source Channel
+              </Form.Label>
               <Form.Select
                 value={sourceFilter}
                 onChange={(e) => {
@@ -452,7 +494,9 @@ export default function EnquiryList() {
             </Col>
 
             <Col md={3}>
-              <Form.Label className="small fw-semibold">Assignee</Form.Label>
+              <Form.Label className="small fw-semibold text-muted mb-1">
+                Assigned Staff
+              </Form.Label>
               <Form.Select
                 value={assigneeFilter}
                 onChange={(e) => {
@@ -472,7 +516,9 @@ export default function EnquiryList() {
             </Col>
 
             <Col md={3}>
-              <Form.Label className="small fw-semibold">From Date</Form.Label>
+              <Form.Label className="small fw-semibold text-muted mb-1">
+                From Date
+              </Form.Label>
               <Form.Control
                 type="date"
                 value={dateFrom}
@@ -485,7 +531,9 @@ export default function EnquiryList() {
             </Col>
 
             <Col md={3}>
-              <Form.Label className="small fw-semibold">To Date</Form.Label>
+              <Form.Label className="small fw-semibold text-muted mb-1">
+                To Date
+              </Form.Label>
               <Form.Control
                 type="date"
                 value={dateTo}
@@ -497,11 +545,12 @@ export default function EnquiryList() {
               />
             </Col>
 
-            <Col md={6} className="d-flex align-items-end gap-4 pb-1">
+            <Col md={6} className="d-flex align-items-end gap-4 pb-1 flex-wrap">
               <Form.Check
-                type="checkbox"
+                type="switch"
                 id="filter-followup-due"
                 label="Follow-up Due"
+                className="fw-semibold small"
                 checked={followUpDue}
                 onChange={(e) => {
                   setFollowUpDue(e.target.checked);
@@ -509,9 +558,10 @@ export default function EnquiryList() {
                 }}
               />
               <Form.Check
-                type="checkbox"
+                type="switch"
                 id="filter-duplicates-only"
                 label="Duplicates Only"
+                className="fw-semibold small"
                 checked={duplicatesOnly}
                 onChange={(e) => {
                   setDuplicatesOnly(e.target.checked);
@@ -524,26 +574,52 @@ export default function EnquiryList() {
       </Card>
 
       {/* Table */}
-      <Card className="shadow-sm border-0">
+      <Card className="enq-card">
+        <Card.Header className="enq-card-header">
+          <h6 className="enq-section-title">
+            <span className="enq-section-icon">
+              <FaEnvelopeOpenText />
+            </span>
+            Enquiries Directory
+          </h6>
+          <span className="small text-muted fw-semibold">
+            {pagination.total ?? enquiries.length}{" "}
+            {(pagination.total ?? enquiries.length) === 1 ? "enquiry" : "enquiries"}
+          </span>
+        </Card.Header>
         <Card.Body className="p-0">
           {loading ? (
             <div className="py-5">
               <Loading text="Loading enquiries..." />
             </div>
           ) : enquiries.length === 0 ? (
-            <div className="text-center py-5 text-muted">
-              <FaEnvelopeOpenText size={40} className="mb-3 opacity-50" />
-              <h5>No enquiries found</h5>
-              <p className="mb-0 small">
+            <div className="text-center py-5 px-3 text-muted">
+              <div
+                className="d-inline-flex align-items-center justify-content-center rounded-circle mb-3"
+                style={{ width: 64, height: 64, background: "#e5f1f3", color: "#0f3a4a" }}
+              >
+                <FaEnvelopeOpenText size={26} />
+              </div>
+              <h5 className="fw-bold text-dark mb-1">No enquiries found</h5>
+              <p className="mb-3 small">
                 {hasActiveFilters
                   ? "Try clearing or adjusting your active filters."
                   : "Enquiries submitted via NOVAA Link or embedded forms will appear here."}
               </p>
+              {hasActiveFilters && (
+                <Button
+                  size="sm"
+                  className="enq-btn-outline-teal"
+                  onClick={handleClearFilters}
+                >
+                  Reset Filters
+                </Button>
+              )}
             </div>
           ) : (
             <div className="table-responsive">
-              <Table hover className="mb-0 align-middle">
-                <thead className="table-light">
+              <Table hover className="mb-0 align-middle enq-table">
+                <thead>
                   <tr>
                     <th>Enquiry No.</th>
                     <th>Prospect</th>
@@ -559,7 +635,10 @@ export default function EnquiryList() {
                 <tbody>
                   {enquiries.map((item) => {
                     const courseLabel =
-                      item.courseName || item.course_id?.name || item.courseId?.name || "";
+                      item.courseName ||
+                      item.course_id?.name ||
+                      item.courseId?.name ||
+                      "";
                     const deptLabel =
                       item.departmentName ||
                       item.department_id?.name ||
@@ -576,47 +655,58 @@ export default function EnquiryList() {
                         onClick={() => navigate(`/enquiries/${item._id}`)}
                         data-testid={`enquiry-row-${item._id}`}
                       >
-                        <td className="fw-semibold text-primary">
-                          {item.enquiryNumber}
+                        <td>
+                          <span className="enq-number-pill">
+                            {item.enquiryNumber}
+                          </span>
                         </td>
                         <td>
-                          <div className="fw-semibold">
-                            {item.fullName || "Unnamed Prospect"}
-                          </div>
-                          {(item.email || item.phone) && (
-                            <div className="small text-muted">
-                              {[item.email, item.phone].filter(Boolean).join(" • ")}
+                          <div className="d-flex align-items-center gap-2">
+                            <span className="enq-avatar">
+                              {getInitials(item.fullName)}
+                            </span>
+                            <div>
+                              <div className="fw-semibold text-dark">
+                                {item.fullName || "Unnamed Prospect"}
+                              </div>
+                              {(item.email || item.phone) && (
+                                <div className="small text-muted">
+                                  {[item.email, item.phone]
+                                    .filter(Boolean)
+                                    .join(" • ")}
+                                </div>
+                              )}
                             </div>
-                          )}
+                          </div>
                         </td>
                         <td className="small text-muted">
                           {courseDeptText || "—"}
                         </td>
                         <td>
-                          <Badge bg="light" text="dark" className="border">
+                          <span className="enq-channel-pill">
                             {CHANNEL_LABELS[item.source?.channel] ||
                               item.source?.channel ||
                               "NOVAA Link"}
-                          </Badge>
+                          </span>
                         </td>
                         <td className="small">
                           {item.assignedToName ? (
-                            <span>
+                            <span className="fw-medium text-dark">
                               <FaUserTie className="me-1 text-muted" />
                               {item.assignedToName}
                             </span>
                           ) : (
-                            <span className="text-muted">Unassigned</span>
+                            <span className="text-muted fst-italic">Unassigned</span>
                           )}
                         </td>
                         <td>
-                          <Badge bg={STATUS_BADGE_MAP[item.status] || "secondary"}>
+                          <span className={`enq-status-pill enq-status-${item.status}`}>
                             {formatStatusLabel(item.status)}
-                          </Badge>
+                          </span>
                         </td>
                         <td className="small">
                           {item.nextFollowUpDate ? (
-                            <span>
+                            <span className="fw-medium text-dark">
                               <FaCalendarAlt className="me-1 text-muted" />
                               {formatDate(item.nextFollowUpDate)}
                             </span>
@@ -629,12 +719,12 @@ export default function EnquiryList() {
                         </td>
                         <td>
                           {item.isDuplicate ? (
-                            <Badge bg="warning" text="dark">
+                            <Badge bg="warning" text="dark" pill>
                               <FaExclamationTriangle className="me-1" />
                               Duplicate
                             </Badge>
                           ) : (
-                            "—"
+                            <span className="text-muted">—</span>
                           )}
                         </td>
                       </tr>
@@ -647,7 +737,7 @@ export default function EnquiryList() {
         </Card.Body>
 
         {!loading && pagination.pages > 1 && (
-          <Card.Footer className="bg-white border-top">
+          <Card.Footer className="bg-white border-top py-3 px-4">
             <Pagination
               page={pagination.page || page}
               totalPages={pagination.pages || 1}

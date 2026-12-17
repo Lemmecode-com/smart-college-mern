@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useContext } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Container,
   Row,
@@ -26,6 +27,12 @@ import {
   FaChevronDown,
   FaChevronUp,
   FaShareAlt,
+  FaSlidersH,
+  FaListUl,
+  FaCog,
+  FaEye,
+  FaExternalLinkAlt,
+  FaEnvelopeOpenText,
 } from "react-icons/fa";
 import { toast } from "react-toastify";
 import Breadcrumb from "../../../components/Breadcrumb";
@@ -44,6 +51,7 @@ import {
   CUSTOM_FIELD_TYPES,
 } from "../../../api/enquiry";
 import { logger } from "../../../utils/logger";
+import "../../../components/enquiry/enquiryTheme.css";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
 
@@ -65,7 +73,11 @@ const validateEmbedOrigin = (raw) => {
   if (parsed.protocol !== "https:") {
     return { valid: false, error: "Only https:// origins are allowed" };
   }
-  if ((parsed.pathname && parsed.pathname !== "/") || parsed.search || parsed.hash) {
+  if (
+    (parsed.pathname && parsed.pathname !== "/") ||
+    parsed.search ||
+    parsed.hash
+  ) {
     return {
       valid: false,
       error: "Do not include a path, query string, or hash",
@@ -133,25 +145,45 @@ const cleanValidationForPayload = (type, validation) => {
   if (!validation || typeof validation !== "object") return undefined;
   const out = {};
   if (LENGTH_VALIDATION_TYPES.has(type)) {
-    if (validation.minLength !== "" && validation.minLength !== undefined && validation.minLength !== null) {
+    if (
+      validation.minLength !== "" &&
+      validation.minLength !== undefined &&
+      validation.minLength !== null
+    ) {
       const n = Number(validation.minLength);
       if (Number.isInteger(n)) out.minLength = n;
     }
-    if (validation.maxLength !== "" && validation.maxLength !== undefined && validation.maxLength !== null) {
+    if (
+      validation.maxLength !== "" &&
+      validation.maxLength !== undefined &&
+      validation.maxLength !== null
+    ) {
       const n = Number(validation.maxLength);
       if (Number.isInteger(n)) out.maxLength = n;
     }
   } else if (MAX_LENGTH_ONLY_TYPES.has(type)) {
-    if (validation.maxLength !== "" && validation.maxLength !== undefined && validation.maxLength !== null) {
+    if (
+      validation.maxLength !== "" &&
+      validation.maxLength !== undefined &&
+      validation.maxLength !== null
+    ) {
       const n = Number(validation.maxLength);
       if (Number.isInteger(n)) out.maxLength = n;
     }
   } else if (RANGE_VALIDATION_TYPES.has(type)) {
-    if (validation.min !== "" && validation.min !== undefined && validation.min !== null) {
+    if (
+      validation.min !== "" &&
+      validation.min !== undefined &&
+      validation.min !== null
+    ) {
       const n = Number(validation.min);
       if (Number.isFinite(n)) out.min = n;
     }
-    if (validation.max !== "" && validation.max !== undefined && validation.max !== null) {
+    if (
+      validation.max !== "" &&
+      validation.max !== undefined &&
+      validation.max !== null
+    ) {
       const n = Number(validation.max);
       if (Number.isFinite(n)) out.max = n;
     }
@@ -196,9 +228,13 @@ const buildSavePayload = (draft) => ({
   },
   duplicatePolicy: {
     enabled: draft.duplicatePolicy?.enabled !== false,
-    windowDays: Math.min(365, Math.max(1, Number(draft.duplicatePolicy?.windowDays) || 7)),
+    windowDays: Math.min(
+      365,
+      Math.max(1, Number(draft.duplicatePolicy?.windowDays) || 7)
+    ),
     matchOn:
-      Array.isArray(draft.duplicatePolicy?.matchOn) && draft.duplicatePolicy.matchOn.length > 0
+      Array.isArray(draft.duplicatePolicy?.matchOn) &&
+      draft.duplicatePolicy.matchOn.length > 0
         ? draft.duplicatePolicy.matchOn
         : ["email", "phone"],
   },
@@ -209,6 +245,7 @@ const buildSavePayload = (draft) => ({
 });
 
 export default function EnquiryFormBuilder() {
+  const navigate = useNavigate();
   const { user, hasPermission } = useContext(AuthContext) || {};
   const canEdit =
     user?.role === "COLLEGE_ADMIN" ||
@@ -555,7 +592,7 @@ export default function EnquiryFormBuilder() {
 
   if (loading) {
     return (
-      <Container fluid className="py-3">
+      <Container fluid className="py-3 enq-page">
         <Loading text="Loading enquiry form builder..." />
       </Container>
     );
@@ -563,7 +600,7 @@ export default function EnquiryFormBuilder() {
 
   if (loadError || !config) {
     return (
-      <Container fluid className="py-3">
+      <Container fluid className="py-3 enq-page">
         <ApiError
           title="Unable to Load Form Builder"
           message={loadError?.message || "Configuration unavailable"}
@@ -600,21 +637,21 @@ export default function EnquiryFormBuilder() {
 </script>`;
 
   const statusBadge = !config.isEnabled ? (
-    <Badge bg="secondary" data-testid="config-status-badge">
+    <Badge bg="secondary" pill data-testid="config-status-badge">
       Collection off
     </Badge>
   ) : config.isPublished ? (
-    <Badge bg="success" data-testid="config-status-badge">
+    <Badge bg="success" pill data-testid="config-status-badge">
       Published (v{config.version || 1})
     </Badge>
   ) : (
-    <Badge bg="warning" text="dark" data-testid="config-status-badge">
+    <Badge bg="warning" text="dark" pill data-testid="config-status-badge">
       Draft
     </Badge>
   );
 
   return (
-    <Container fluid className="py-3">
+    <Container fluid className="py-3 enq-page">
       <Breadcrumb
         items={[
           { label: "Dashboard", path: "/dashboard" },
@@ -630,8 +667,16 @@ export default function EnquiryFormBuilder() {
         actions={
           <div className="d-flex gap-2 flex-wrap">
             <Button
-              variant="light"
               size="sm"
+              className="enq-header-btn"
+              onClick={() => navigate("/enquiries")}
+            >
+              <FaEnvelopeOpenText className="me-1" />
+              Enquiries
+            </Button>
+            <Button
+              size="sm"
+              className="enq-header-btn-solid"
               disabled={isReadOnly || saving || publishing}
               onClick={handleSaveDraft}
             >
@@ -640,8 +685,8 @@ export default function EnquiryFormBuilder() {
             </Button>
             {config.isPublished && (
               <Button
-                variant="outline-warning"
                 size="sm"
+                className="enq-header-btn"
                 disabled={isReadOnly || saving || publishing}
                 onClick={() => setShowUnpublishModal(true)}
               >
@@ -650,8 +695,8 @@ export default function EnquiryFormBuilder() {
               </Button>
             )}
             <Button
-              variant="success"
               size="sm"
+              className="enq-header-btn-accent"
               disabled={isReadOnly || saving || publishing}
               onClick={() => setShowPublishModal(true)}
             >
@@ -662,11 +707,15 @@ export default function EnquiryFormBuilder() {
         }
       >
         {statusBadge}
-        {isDirty && <Badge bg="info">Unsaved changes</Badge>}
+        {isDirty && (
+          <Badge bg="info" text="dark" pill>
+            Unsaved changes
+          </Badge>
+        )}
       </PageHeader>
 
       {isReadOnly && (
-        <Alert variant="info" className="mb-3">
+        <Alert variant="info" className="mb-3 border-0 shadow-sm">
           Read-only view: Only College Admins can edit or publish enquiry form
           configurations.
         </Alert>
@@ -677,7 +726,7 @@ export default function EnquiryFormBuilder() {
           variant="danger"
           dismissible
           onClose={() => setBannerError("")}
-          className="mb-3"
+          className="mb-3 border-0 shadow-sm"
         >
           {bannerError}
         </Alert>
@@ -686,11 +735,14 @@ export default function EnquiryFormBuilder() {
       <Row className="g-4">
         {/* Left: Builder Controls */}
         <Col lg={7}>
-          <Card className="shadow-sm border-0 mb-4">
-            <Card.Header className="bg-white fw-bold">
-              General Settings
-            </Card.Header>
-            <Card.Body>
+          <Card className="enq-card mb-4">
+            <Card.Header className="enq-card-header">
+              <h6 className="enq-section-title">
+                <span className="enq-section-icon">
+                  <FaSlidersH />
+                </span>
+                General Settings
+              </h6>
               <Form.Check
                 type="switch"
                 id="collect-enquiries-switch"
@@ -703,10 +755,14 @@ export default function EnquiryFormBuilder() {
                     isEnabled: e.target.checked,
                   }))
                 }
-                className="mb-3 fw-semibold"
+                className="fw-semibold mb-0"
               />
+            </Card.Header>
+            <Card.Body className="p-3 p-md-4">
               <Form.Group className="mb-3">
-                <Form.Label className="small fw-semibold">Form Title</Form.Label>
+                <Form.Label className="small fw-semibold text-muted">
+                  Form Title
+                </Form.Label>
                 <Form.Control
                   type="text"
                   maxLength={120}
@@ -719,7 +775,7 @@ export default function EnquiryFormBuilder() {
                 />
               </Form.Group>
               <Form.Group>
-                <Form.Label className="small fw-semibold">
+                <Form.Label className="small fw-semibold text-muted">
                   Description
                 </Form.Label>
                 <Form.Control
@@ -740,11 +796,14 @@ export default function EnquiryFormBuilder() {
             </Card.Body>
           </Card>
 
-          <Card className="shadow-sm border-0 mb-4">
-            <Card.Header className="bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
-              <span className="fw-bold">
+          <Card className="enq-card mb-4">
+            <Card.Header className="enq-card-header flex-wrap">
+              <h6 className="enq-section-title">
+                <span className="enq-section-icon">
+                  <FaListUl />
+                </span>
                 Form Fields ({config.fields.length}/30)
-              </span>
+              </h6>
               <div className="d-flex gap-2 flex-wrap">
                 {availableLibraryFields.length > 0 && (
                   <InputGroup size="sm" style={{ width: "auto" }}>
@@ -762,7 +821,7 @@ export default function EnquiryFormBuilder() {
                       ))}
                     </Form.Select>
                     <Button
-                      variant="outline-primary"
+                      className="enq-btn-outline-teal"
                       disabled={
                         isReadOnly ||
                         !selectedLibraryKey ||
@@ -775,8 +834,8 @@ export default function EnquiryFormBuilder() {
                   </InputGroup>
                 )}
                 <Button
-                  variant="outline-secondary"
                   size="sm"
+                  className="enq-btn-primary"
                   disabled={isReadOnly || config.fields.length >= 30}
                   onClick={() => setShowCustomForm((prev) => !prev)}
                 >
@@ -785,11 +844,23 @@ export default function EnquiryFormBuilder() {
                 </Button>
               </div>
             </Card.Header>
-            <Card.Body>
+            <Card.Body className="p-3 p-md-4">
               {showCustomForm && (
-                <Card className="border bg-light mb-3">
-                  <Card.Body>
-                    <h6 className="fw-bold mb-2">New Custom Field</h6>
+                <Card
+                  className="mb-3 border"
+                  style={{
+                    background: "#f0f9fc",
+                    borderColor: "#b6e3f4",
+                    borderRadius: "12px",
+                  }}
+                >
+                  <Card.Body className="p-3">
+                    <h6
+                      className="fw-bold mb-3"
+                      style={{ color: "#0f3a4a" }}
+                    >
+                      New Custom Field
+                    </h6>
                     <Row className="g-2">
                       <Col sm={4}>
                         <Form.Select
@@ -861,7 +932,10 @@ export default function EnquiryFormBuilder() {
                           />
                         </Col>
                       )}
-                      <Col xs={12} className="d-flex justify-content-between align-items-center">
+                      <Col
+                        xs={12}
+                        className="d-flex justify-content-between align-items-center pt-1"
+                      >
                         <Form.Check
                           type="switch"
                           id="custom-field-required"
@@ -878,14 +952,14 @@ export default function EnquiryFormBuilder() {
                         <div className="d-flex gap-2">
                           <Button
                             size="sm"
-                            variant="secondary"
+                            variant="outline-secondary"
                             onClick={() => setShowCustomForm(false)}
                           >
                             Cancel
                           </Button>
                           <Button
                             size="sm"
-                            variant="primary"
+                            className="enq-btn-primary"
                             disabled={isReadOnly}
                             onClick={handleAddCustomField}
                           >
@@ -903,21 +977,30 @@ export default function EnquiryFormBuilder() {
                 return (
                   <Card
                     key={field._uid}
-                    className={`mb-3 ${!field.enabled ? "opacity-75 bg-light" : ""}`}
+                    className={`mb-3 enq-field-card ${!field.enabled ? "is-disabled" : ""}`}
                     data-testid={`builder-field-${field.key || index}`}
                   >
-                    <Card.Body>
-                      <div className="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                    <Card.Body className="p-3">
+                      <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
                         <div className="d-flex align-items-center gap-2">
-                          <span className="fw-bold">{field.label || "Untitled"}</span>
-                          <Badge bg="light" text="dark" className="border">
+                          <span className="enq-order-badge">{index + 1}</span>
+                          <span className="fw-bold text-dark">
+                            {field.label || "Untitled"}
+                          </span>
+                          <span className="enq-channel-pill">
                             {field.type}
-                          </Badge>
-                          <Badge bg={field.source === "LIBRARY" ? "info" : "secondary"}>
+                          </span>
+                          <Badge
+                            bg={
+                              field.source === "LIBRARY" ? "info" : "secondary"
+                            }
+                            text={field.source === "LIBRARY" ? "dark" : undefined}
+                            pill
+                          >
                             {field.source}
                           </Badge>
                         </div>
-                        <div className="d-flex align-items-center gap-2">
+                        <div className="d-flex align-items-center gap-1">
                           <Button
                             size="sm"
                             variant="outline-secondary"
@@ -995,7 +1078,7 @@ export default function EnquiryFormBuilder() {
                         </Col>
                       </Row>
 
-                      <div className="d-flex gap-4">
+                      <div className="d-flex gap-4 pt-1">
                         <Form.Check
                           type="switch"
                           id={`field-enabled-${field._uid}`}
@@ -1142,7 +1225,7 @@ export default function EnquiryFormBuilder() {
                             </span>
                             <Button
                               size="sm"
-                              variant="outline-primary"
+                              className="enq-btn-outline-teal"
                               disabled={isReadOnly || field.options.length >= 50}
                               onClick={() => {
                                 const nextIdx = field.options.length + 1;
@@ -1169,7 +1252,10 @@ export default function EnquiryFormBuilder() {
                                   opt.value.trim().toLowerCase()
                               ).length > 1;
                             return (
-                              <Row key={optIdx} className="g-2 mb-1 align-items-center">
+                              <Row
+                                key={optIdx}
+                                className="g-2 mb-1 align-items-center"
+                              >
                                 <Col>
                                   <Form.Control
                                     size="sm"
@@ -1177,12 +1263,15 @@ export default function EnquiryFormBuilder() {
                                     value={opt.label}
                                     disabled={isReadOnly}
                                     onChange={(e) => {
-                                      const nextOpts = field.options.map((o, i) =>
-                                        i === optIdx
-                                          ? { ...o, label: e.target.value }
-                                          : o
+                                      const nextOpts = field.options.map(
+                                        (o, i) =>
+                                          i === optIdx
+                                            ? { ...o, label: e.target.value }
+                                            : o
                                       );
-                                      updateFieldAt(index, { options: nextOpts });
+                                      updateFieldAt(index, {
+                                        options: nextOpts,
+                                      });
                                     }}
                                   />
                                 </Col>
@@ -1194,12 +1283,15 @@ export default function EnquiryFormBuilder() {
                                     isInvalid={hasDup || !opt.value.trim()}
                                     disabled={isReadOnly}
                                     onChange={(e) => {
-                                      const nextOpts = field.options.map((o, i) =>
-                                        i === optIdx
-                                          ? { ...o, value: e.target.value }
-                                          : o
+                                      const nextOpts = field.options.map(
+                                        (o, i) =>
+                                          i === optIdx
+                                            ? { ...o, value: e.target.value }
+                                            : o
                                       );
-                                      updateFieldAt(index, { options: nextOpts });
+                                      updateFieldAt(index, {
+                                        options: nextOpts,
+                                      });
                                     }}
                                   />
                                 </Col>
@@ -1212,7 +1304,9 @@ export default function EnquiryFormBuilder() {
                                       const nextOpts = field.options.filter(
                                         (_, i) => i !== optIdx
                                       );
-                                      updateFieldAt(index, { options: nextOpts });
+                                      updateFieldAt(index, {
+                                        options: nextOpts,
+                                      });
                                     }}
                                     aria-label="Remove option"
                                   >
@@ -1232,19 +1326,24 @@ export default function EnquiryFormBuilder() {
           </Card>
 
           {/* Collapsible Advanced */}
-          <Card className="shadow-sm border-0 mb-4">
+          <Card className="enq-card mb-4">
             <Card.Header
-              className="bg-white d-flex justify-content-between align-items-center"
+              className="enq-card-header"
               style={{ cursor: "pointer" }}
               onClick={() => setShowAdvanced((prev) => !prev)}
             >
-              <span className="fw-bold">Advanced Settings</span>
+              <span className="enq-section-title">
+                <span className="enq-section-icon">
+                  <FaCog />
+                </span>
+                Advanced Settings
+              </span>
               {showAdvanced ? <FaChevronUp /> : <FaChevronDown />}
             </Card.Header>
             <Collapse in={showAdvanced}>
               <div>
-                <Card.Body>
-                  <h6 className="fw-bold mb-2">
+                <Card.Body className="p-3 p-md-4">
+                  <h6 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
                     Allowed Embed Domains ({config.allowedEmbedDomains.length}/10)
                   </h6>
                   <InputGroup size="sm" className="mb-1">
@@ -1261,7 +1360,7 @@ export default function EnquiryFormBuilder() {
                       aria-label="Allowed embed domain"
                     />
                     <Button
-                      variant="outline-primary"
+                      className="enq-btn-outline-teal"
                       disabled={
                         isReadOnly || config.allowedEmbedDomains.length >= 10
                       }
@@ -1292,7 +1391,9 @@ export default function EnquiryFormBuilder() {
                               updateDraft((prev) => ({
                                 ...prev,
                                 allowedEmbedDomains:
-                                  prev.allowedEmbedDomains.filter((d) => d !== dom),
+                                  prev.allowedEmbedDomains.filter(
+                                    (d) => d !== dom
+                                  ),
                               }))
                             }
                           />
@@ -1302,7 +1403,9 @@ export default function EnquiryFormBuilder() {
                   </div>
 
                   <hr />
-                  <h6 className="fw-bold mb-2">Notifications</h6>
+                  <h6 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
+                    Notifications
+                  </h6>
                   <Form.Check
                     type="switch"
                     id="notify-staff-switch"
@@ -1339,7 +1442,7 @@ export default function EnquiryFormBuilder() {
                       aria-label="Staff notification email"
                     />
                     <Button
-                      variant="outline-primary"
+                      className="enq-btn-outline-teal"
                       disabled={
                         isReadOnly ||
                         config.notifications.staffEmails.length >= 10
@@ -1453,7 +1556,9 @@ export default function EnquiryFormBuilder() {
                   )}
 
                   <hr />
-                  <h6 className="fw-bold mb-2">Duplicate Detection Policy</h6>
+                  <h6 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
+                    Duplicate Detection Policy
+                  </h6>
                   <Form.Check
                     type="switch"
                     id="duplicate-policy-switch"
@@ -1539,7 +1644,9 @@ export default function EnquiryFormBuilder() {
                   )}
 
                   <hr />
-                  <h6 className="fw-bold mb-2">Spam Protection</h6>
+                  <h6 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
+                    Spam Protection
+                  </h6>
                   <Form.Check
                     type="switch"
                     id="honeypot-enabled-switch"
@@ -1580,12 +1687,25 @@ export default function EnquiryFormBuilder() {
 
           {/* Share Card (shown only when published) */}
           {config.isPublished && (
-            <Card className="shadow-sm border-0" data-testid="share-card">
-              <Card.Header className="bg-white fw-bold">
-                <FaShareAlt className="me-2 text-primary" />
-                Share &amp; Embed
+            <Card className="enq-share-card shadow-sm" data-testid="share-card">
+              <Card.Header className="enq-card-header bg-transparent">
+                <h6 className="enq-section-title">
+                  <span className="enq-section-icon">
+                    <FaShareAlt />
+                  </span>
+                  Share &amp; Embed
+                </h6>
+                <a
+                  href={novaaLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-sm enq-btn-outline-teal"
+                >
+                  <FaExternalLinkAlt className="me-1" />
+                  Open Link
+                </a>
               </Card.Header>
-              <Card.Body>
+              <Card.Body className="p-3 p-md-4">
                 <Form.Group className="mb-3">
                   <Form.Label className="small fw-semibold">
                     NOVAA Public Enquiry Link
@@ -1593,7 +1713,7 @@ export default function EnquiryFormBuilder() {
                   <InputGroup size="sm">
                     <Form.Control type="text" readOnly value={novaaLink} />
                     <Button
-                      variant="outline-primary"
+                      className="enq-btn-outline-teal"
                       onClick={() => copyText(novaaLink, "NOVAA Link")}
                     >
                       <FaCopy className="me-1" />
@@ -1613,7 +1733,7 @@ export default function EnquiryFormBuilder() {
                       value={iframeSnippet}
                     />
                     <Button
-                      variant="outline-primary"
+                      className="enq-btn-outline-teal"
                       onClick={() => copyText(iframeSnippet, "Embed snippet")}
                     >
                       <FaCopy className="me-1" />
@@ -1640,11 +1760,12 @@ export default function EnquiryFormBuilder() {
                       Copy
                     </Button>
                   </InputGroup>
-                  <Form.Text className="text-muted small mt-1">
-                    <strong>Note:</strong> The college must list its website origin (e.g.{" "}
-                    <code>https://admissions.college.edu</code>{" "}
-                    ) under <strong>Allowed Embed Domains</strong> in Advanced Settings.
-                    Changes take effect immediately — no rebuild or deploy required.
+                  <Form.Text className="text-muted small mt-1 d-block">
+                    <strong>Note:</strong> The college must list its website
+                    origin (e.g. <code>https://admissions.college.edu</code>)
+                    under <strong>Allowed Embed Domains</strong> in Advanced
+                    Settings. Changes take effect immediately — no rebuild or
+                    deploy required.
                   </Form.Text>
                 </Form.Group>
               </Card.Body>
@@ -1654,13 +1775,20 @@ export default function EnquiryFormBuilder() {
 
         {/* Right: Live Preview */}
         <Col lg={5}>
-          <Card className="shadow-sm border-0 sticky-top" style={{ top: "1rem" }}>
-            <Card.Header className="bg-white d-flex justify-content-between align-items-center">
-              <span className="fw-bold">Live Preview</span>
+          <Card className="enq-card sticky-top" style={{ top: "1rem" }}>
+            <Card.Header className="enq-card-header">
+              <h6 className="enq-section-title">
+                <span className="enq-section-icon">
+                  <FaEye />
+                </span>
+                Live Preview
+              </h6>
               <div className="btn-group btn-group-sm">
                 <Button
-                  variant={
-                    previewWidth === "desktop" ? "primary" : "outline-secondary"
+                  className={
+                    previewWidth === "desktop"
+                      ? "enq-btn-primary"
+                      : "btn-outline-secondary"
                   }
                   onClick={() => setPreviewWidth("desktop")}
                   aria-label="Desktop preview"
@@ -1669,8 +1797,10 @@ export default function EnquiryFormBuilder() {
                   Desktop
                 </Button>
                 <Button
-                  variant={
-                    previewWidth === "mobile" ? "primary" : "outline-secondary"
+                  className={
+                    previewWidth === "mobile"
+                      ? "enq-btn-primary"
+                      : "btn-outline-secondary"
                   }
                   onClick={() => setPreviewWidth("mobile")}
                   aria-label="Mobile preview"
@@ -1681,11 +1811,13 @@ export default function EnquiryFormBuilder() {
               </div>
             </Card.Header>
             <Card.Body
-              className="bg-light d-flex justify-content-center"
+              className="bg-light d-flex justify-content-center p-3 p-md-4"
               data-testid="live-preview-panel"
             >
               <div
-                className="bg-white p-3 rounded border w-100"
+                className={`bg-white p-3 p-md-4 rounded border w-100 ${
+                  previewWidth === "mobile" ? "enq-preview-mobile-frame" : ""
+                }`}
                 style={{
                   maxWidth: previewWidth === "mobile" ? "375px" : "100%",
                   transition: "max-width 0.2s ease",
