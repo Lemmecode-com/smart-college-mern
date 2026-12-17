@@ -165,22 +165,38 @@ export default function AddSubject() {
       return;
     }
 
+    // Clear the previous department's course selection while the new list loads
+    setFormData((prev) => ({ ...prev, course_id: "" }));
+
+    let cancelled = false;
     const fetchCourses = async () => {
       try {
         const res = await api.get(
           `/courses/department/${formData.department_id}`,
         );
+        if (cancelled) return;
         // Ensure courses is always an array
         const coursesData = (Array.isArray(res.data)
           ? res.data
           : res.data?.courses || [])
           .filter((c) => c.status === "ACTIVE");
         setCourses(coursesData);
+        // Auto-select only when exactly one course is available
+        if (coursesData.length === 1) {
+          setFormData((prev) =>
+            prev.department_id === formData.department_id
+              ? { ...prev, course_id: coursesData[0]._id }
+              : prev
+          );
+        }
       } catch (err) {
-        setCourses([]);
+        if (!cancelled) setCourses([]);
       }
     };
     fetchCourses();
+    return () => {
+      cancelled = true;
+    };
   }, [formData.department_id]);
 
   /* ================= AUTO-GENERATE CODE PREVIEW ================= */
@@ -655,7 +671,9 @@ if (loadingDepartments) {
                           error={validationErrors.course_id}
                           helperText={
                             formData.department_id
-                              ? `${courses.length} courses available`
+                              ? courses.length > 0
+                                ? `${courses.length} courses available`
+                                : "No courses available for this department"
                               : "Select department first"
                           }
                         >

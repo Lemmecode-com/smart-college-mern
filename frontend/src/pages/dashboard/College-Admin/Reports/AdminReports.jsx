@@ -11,17 +11,19 @@ import ExportButtons from "../../../../components/ExportButtons";
 import Breadcrumb from "../../../../components/Breadcrumb";
 import PageHeader from "../../../../components/PageHeader";
 import {
-  FaUsers,
-  FaCheckCircle,
-  FaHourglassHalf,
   FaChartPie,
   FaSyncAlt,
   FaInfoCircle,
   FaGraduationCap,
   FaUniversity,
-  FaTimesCircle,
   FaChartBar,
 } from "react-icons/fa";
+import {
+  LuClipboardList,
+  LuUserRoundCheck,
+  LuClock,
+  LuFileX,
+} from "react-icons/lu";
 import {
   ResponsiveContainer,
   BarChart,
@@ -286,8 +288,8 @@ export default function AdminReports() {
     );
   }
 
-  return (
-    <div className="erp-container" style={{ paddingTop: "0.5rem" }}>
+return (
+    <div className="admission-reports-page" style={{ paddingTop: "0.5rem" }}>
       {/* BREADCRUMBS */}
       <Breadcrumb
         items={[
@@ -315,7 +317,7 @@ export default function AdminReports() {
       showExcel={true}
     />
   }
-/>
+ />
 
       {/* INFO BANNER */}
       <div className="info-banner animate-fade-in">
@@ -333,18 +335,15 @@ export default function AdminReports() {
       <div className="stats-grid animate-fade-in">
         {/* TOTAL APPLICATIONS */}
         <div className="stat-card">
-          <div className="stat-card-header">
-            <div className="stat-icon-wrapper total">
-              <FaUsers className="stat-icon" />
+          <div className="stat-card-heading">
+            <div className="stat-card-icon stat-card-icon--purple">
+              <LuClipboardList />
             </div>
-            <div className="stat-title">Total Applications</div>
+            <div className="stat-card-label">Total Applications</div>
           </div>
-          <div className="stat-card-body">
-            <div className="stat-value">
-              {totalApplications.toLocaleString()}
-            </div>
-            <div className="stat-trend neutral">
-              <FaGraduationCap className="trend-icon" />
+          <div className="stat-card-content">
+            <div className="stat-card-value">{totalApplications.toLocaleString()}</div>
+            <div className="stat-card-description">
               {data.total > totalApplications
                 ? `Approved + Pending + Rejected (${data.total.toLocaleString()} total records)`
                 : "Approved + Pending + Rejected"}
@@ -354,212 +353,106 @@ export default function AdminReports() {
 
         {/* APPROVED STUDENTS */}
         <div className="stat-card">
-          <div className="stat-card-header">
-            <div className="stat-icon-wrapper approved">
-              <FaCheckCircle className="stat-icon" />
+          <div className="stat-card-heading">
+            <div className="stat-card-icon stat-card-icon--green">
+              <LuUserRoundCheck />
             </div>
-            <div className="stat-title">Approved Students</div>
+            <div className="stat-card-label">Approved Students</div>
           </div>
-          <div className="stat-card-body">
-            <div className="stat-value approved">
-              {data.approved?.toLocaleString() || 0}
-            </div>
-            <div className="stat-trend positive">
-              <FaCheckCircle className="trend-icon" />
-              Approval Rate: {approvalRate}%
-            </div>
+          <div className="stat-card-content">
+            <div className="stat-card-value approved">{data.approved?.toLocaleString() || 0}</div>
+            <div className="stat-card-description">Approval Rate: {approvalRate}%</div>
           </div>
         </div>
 
         {/* PENDING APPROVALS */}
         <div className="stat-card">
-          <div className="stat-card-header">
-            <div className="stat-icon-wrapper pending">
-              <FaHourglassHalf className="stat-icon" />
+          <div className="stat-card-heading">
+            <div className="stat-card-icon stat-card-icon--amber">
+              <LuClock />
             </div>
-            <div className="stat-title">Pending Approvals</div>
+            <div className="stat-card-label">Pending Approvals</div>
           </div>
-          <div className="stat-card-body">
-            <div className="stat-value pending">
-              {data.pending?.toLocaleString() || 0}
-            </div>
-            <div className="stat-trend warning">
-              <FaHourglassHalf className="trend-icon" />
-              Pending Rate: {pendingRate}%
-            </div>
+          <div className="stat-card-content">
+            <div className="stat-card-value pending">{data.pending?.toLocaleString() || 0}</div>
+            <div className="stat-card-description">Pending Rate: {pendingRate}%</div>
           </div>
         </div>
 
-        {/* REJECTED STUDENTS */}
+        {/* REJECTED APPLICATIONS */}
         <div className="stat-card">
-          <div className="stat-card-header">
-            <div className="stat-icon-wrapper rejected">
-              <FaTimesCircle className="stat-icon" />
+          <div className="stat-card-heading">
+            <div className="stat-card-icon stat-card-icon--red">
+              <LuFileX />
             </div>
-            <div className="stat-title">Rejected Applications</div>
+            <div className="stat-card-label">Rejected Applications</div>
           </div>
-          <div className="stat-card-body">
-            <div className="stat-value rejected">
-              {data.rejected?.toLocaleString() || 0}
-            </div>
-            <div className="stat-trend negative">
-              <FaTimesCircle className="trend-icon" />
-              Rejected Rate: {rejectedRate}%
-            </div>
+          <div className="stat-card-content">
+            <div className="stat-card-value rejected">{data.rejected?.toLocaleString() || 0}</div>
+            <div className="stat-card-description">Rejected Rate: {rejectedRate}%</div>
           </div>
         </div>
       </div>
 
-      {/* DETAILED METRICS SECTION */}
-      <div className="erp-card animate-fade-in">
-        <div className="erp-card-header">
-          <h3>
-            <FaChartPie className="erp-card-icon" />
-            Admission Metrics Breakdown
-          </h3>
-        </div>
-        <div className="erp-card-body">
-          <div className="metrics-grid">
-            <div className="metric-item">
-              <div className="metric-icon approved">
-                <FaCheckCircle />
-              </div>
-              <div className="metric-content">
-                <div className="metric-label">Approval Rate</div>
-                <div className="metric-value">{approvalRate}%</div>
-                <div className="metric-description">
-                  {data.approved || 0} out of {totalApplications}{" "}
-                  applications approved
-                </div>
-              </div>
-            </div>
-
-            <div className="metric-item">
-              <div className="metric-icon pending">
-                <FaHourglassHalf />
-              </div>
-              <div className="metric-content">
-                <div className="metric-label">Pending Rate</div>
-                <div className="metric-value">{pendingRate}%</div>
-                <div className="metric-description">
-                  {data.pending || 0} applications awaiting review
-                </div>
-              </div>
-            </div>
-
-            <div className="metric-item">
-              <div className="metric-icon rejected">
-                <FaTimesCircle />
-              </div>
-              <div className="metric-content">
-                <div className="metric-label">Rejected Rate</div>
-                <div className="metric-value">{rejectedRate}%</div>
-                <div className="metric-description">
-                  {data.rejected || 0} applications not approved
-                </div>
-              </div>
-            </div>
-
-            <div className="metric-item">
-              <div className="metric-icon total">
-                <FaUsers />
-              </div>
-              <div className="metric-content">
-                <div className="metric-label">Total Applications</div>
-                <div className="metric-value">
-                  {totalApplications.toLocaleString()}
-                </div>
-                <div className="metric-description">
-                  Approved + Pending + Rejected
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* VISUAL SUMMARY SECTION */}
+      {/* ADMISSION STATUS DISTRIBUTION */}
       <div className="erp-card animate-fade-in">
         <div className="erp-card-header">
           <h3>
             <FaGraduationCap className="erp-card-icon" />
-            Admission Status Overview
+            Admission Status Distribution
           </h3>
         </div>
         <div className="erp-card-body">
-          <div className="status-overview">
-            <div className="status-item approved">
-              <div className="status-icon">
-                <FaCheckCircle />
+          <div className="distribution-section">
+            <div className="distribution-bar-container">
+              <div className="distribution-bar" role="img" aria-label={`Admission distribution: ${approvalRate}% approved, ${pendingRate}% pending, ${rejectedRate}% rejected`}>
+                {totalApplications > 0 ? (
+                  <>
+                    <div
+                      className="distribution-segment approved"
+                      style={{ width: `${approvalRate}%` }}
+                      title={`Approved: ${data.approved || 0} (${approvalRate}%)`}
+                    ></div>
+                    <div
+                      className="distribution-segment pending"
+                      style={{ width: `${pendingRate}%` }}
+                      title={`Pending: ${data.pending || 0} (${pendingRate}%)`}
+                    ></div>
+                    <div
+                      className="distribution-segment rejected"
+                      style={{ width: `${rejectedRate}%` }}
+                      title={`Rejected: ${data.rejected || 0} (${rejectedRate}%)`}
+                    ></div>
+                  </>
+                ) : (
+                  <div className="distribution-empty" title="No applications">
+                    No applications
+                  </div>
+                )}
               </div>
-              <div className="status-content">
-                <div className="status-count">{data.approved || 0}</div>
-                <div className="status-label">Approved</div>
-              </div>
-              <div
-                className="status-bar"
-                style={{ width: `${approvalRate}%` }}
-              ></div>
             </div>
 
-            <div className="status-item pending">
-              <div className="status-icon">
-                <FaHourglassHalf />
+            <div className="distribution-legend">
+              <div className="legend-row">
+                <div className="legend-item approved">
+                  <span className="legend-color approved"></span>
+                  <span className="legend-label">Approved</span>
+                  <span className="legend-count">{data.approved || 0}</span>
+                  <span className="legend-percent">({approvalRate}%)</span>
+                </div>
+                <div className="legend-item pending">
+                  <span className="legend-color pending"></span>
+                  <span className="legend-label">Pending</span>
+                  <span className="legend-count">{data.pending || 0}</span>
+                  <span className="legend-percent">({pendingRate}%)</span>
+                </div>
+                <div className="legend-item rejected">
+                  <span className="legend-color rejected"></span>
+                  <span className="legend-label">Rejected</span>
+                  <span className="legend-count">{data.rejected || 0}</span>
+                  <span className="legend-percent">({rejectedRate}%)</span>
+                </div>
               </div>
-              <div className="status-content">
-                <div className="status-count">{data.pending || 0}</div>
-                <div className="status-label">Pending</div>
-              </div>
-              <div
-                className="status-bar"
-                style={{ width: `${pendingRate}%` }}
-              ></div>
-            </div>
-
-            <div className="status-item rejected">
-              <div className="status-icon">
-                <FaTimesCircle />
-              </div>
-              <div className="status-content">
-                <div className="status-count">{data.rejected || 0}</div>
-                <div className="status-label">Rejected</div>
-              </div>
-              <div
-                className="status-bar"
-                style={{ width: `${rejectedRate}%` }}
-              ></div>
-            </div>
-
-            <div className="status-item total">
-              <div className="status-icon">
-                <FaUsers />
-              </div>
-              <div className="status-content">
-                <div className="status-count">{totalApplications}</div>
-                <div className="status-label">Total Applications</div>
-              </div>
-              <div className="status-bar total-bar"></div>
-            </div>
-          </div>
-
-          <div className="overview-footer">
-            <div className="overview-note">
-              <FaInfoCircle className="note-icon" />
-              <span>Visual representation of current admission status</span>
-            </div>
-            <div className="overview-legend">
-              <span className="legend-item approved">
-                <span className="legend-color approved"></span>
-                Approved
-              </span>
-              <span className="legend-item pending">
-                <span className="legend-color pending"></span>
-                Pending
-              </span>
-              <span className="legend-item rejected">
-                <span className="legend-color rejected"></span>
-                Rejected
-              </span>
             </div>
           </div>
         </div>
@@ -581,20 +474,20 @@ export default function AdminReports() {
             <div className="course-chart-wrap" aria-label="Course-wise admissions chart">
               <ResponsiveContainer
                 width="100%"
-                height={Math.max(240, Math.min(440, courseWise.length * 46))}
+                height={Math.max(200, Math.min(360, courseWise.length * 40))}
               >
                 <BarChart
                   data={courseWise}
                   layout="vertical"
-                  margin={{ top: 8, right: 32, left: 8, bottom: 8 }}
+                  margin={{ top: 4, right: 28, left: 4, bottom: 4 }}
                 >
                   <CartesianGrid stroke="#e2e8f0" horizontal={false} />
                   <XAxis type="number" allowDecimals={false} />
                   <YAxis
                     type="category"
                     dataKey="courseName"
-                    width={170}
-                    tick={{ fill: "#1e293b", fontSize: 12 }}
+                    width={160}
+                    tick={{ fill: "#1e293b", fontSize: 11 }}
                     tickFormatter={(value) =>
                       value && value.length > 24 ? `${value.slice(0, 23)}…` : value
                     }
@@ -609,7 +502,7 @@ export default function AdminReports() {
                     dataKey="totalStudents"
                     name="Students"
                     radius={[0, 6, 6, 0]}
-                    maxBarSize={26}
+                    maxBarSize={24}
                   >
                     {courseWise.map((entry, idx) => (
                       <Cell
@@ -692,13 +585,13 @@ export default function AdminReports() {
         }
 
         /* ================= CONTAINER ================= */
-.erp-container {
-  padding: 1.5rem;
+.admission-reports-page {
+  padding: 0.75rem 1rem 1rem;
   background:
     radial-gradient(
       circle at 90% 0%,
-      rgba(61, 181, 230, 0.06),
-      transparent 28%
+      rgba(61, 181, 230, 0.05),
+      transparent 25%
     ),
     #f5f7fa;
   min-height: 100vh;
@@ -708,1111 +601,932 @@ export default function AdminReports() {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
-        /* ================= HEADER - ENTERPRISE LAYOUT ================= */
-        .erp-page-header {
+
+/* ================= HEADER - ENTERPRISE LAYOUT ================= */
+.admission-reports-page .erp-page-header {
   background: #0E3746;
-  border-radius: 15px;
-  padding: 1.5rem 1.75rem;
-  margin-bottom: 1.25rem;
+  border-radius: 12px;
+  padding: 1.1rem 1.25rem;
+  margin-bottom: 0.85rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 1rem;
-  box-shadow: 0 8px 24px rgba(15, 69, 83, 0.18);
+  gap: 0.75rem;
+  box-shadow: 0 6px 18px rgba(15, 69, 83, 0.15);
   color: white;
-        }
+}
 
-        .erp-header-content {
+.admission-reports-page .erp-header-content {
   display: flex;
   align-items: center;
-  gap: 1.25rem;
+  gap: 0.9rem;
   min-width: 0;
-        }
+}
 
-        .header-icon-wrapper {
-  width: 52px;
-  height: 52px;
-  min-width: 52px;
+.admission-reports-page .header-icon-wrapper {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.7rem;
-        }
-
-        .dashboard-title {
-            margin: 0;
-            font-size: 1.625rem;
-            font-weight: 700;
-            letter-spacing: -0.02em;
-            line-height: 1.25;
-        }
-
-        .dashboard-subtitle {
-          margin: 0;
-          opacity: 0.8;
-          font-size: 0.9rem;
-          font-weight: 400;
-          line-height: 1.5;
-        }
-
-        .header-actions {
-          display: flex;
-          align-items: center;
-          gap: 1rem;
-        }
-
-        .export-actions-group {
-          display: flex;
-          align-items: center;
-          gap: 0.5rem;
-        }
-
-        /* ================= EXPORT BUTTONS - ENHANCED UI ================= */
-        .export-buttons {
-          display: flex;
-          gap: 0.5rem;
-          flex-wrap: wrap;
-        }
-
-        .btn-export {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          gap: 0.5rem;
-          padding: 0.625rem 1.125rem;
-          border: 2px solid rgba(255, 255, 255, 0.4);
-          border-radius: var(--radius-md);
-          cursor: pointer;
-          font-weight: var(--font-weight-semibold);
-          font-size: var(--font-size-sm);
-          transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-          background: rgba(255, 255, 255, 0.15);
-          color: white;
-          backdrop-filter: blur(10px);
-          min-width: 100px;
-          position: relative;
-          overflow: hidden;
-          font-family: var(--font-family-base);
-        }
-
-        .btn-export::before {
-          content: "";
-          position: absolute;
-          top: 0;
-          left: -100%;
-          width: 100%;
-          height: 100%;
-          background: linear-gradient(
-            90deg,
-            transparent,
-            rgba(255, 255, 255, 0.2),
-            transparent
-          );
-          transition: left 0.5s;
-        }
-
-        .btn-export:hover::before {
-          left: 100%;
-        }
-
-        .btn-export:hover:not(:disabled) {
-          transform: translateY(-2px);
-          box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
-        }
-
-        .btn-export-pdf:hover:not(:disabled) {
-          background: rgba(220, 53, 69, 0.9);
-          border-color: rgba(255, 255, 255, 0.8);
-          box-shadow: 0 6px 20px rgba(220, 53, 69, 0.4);
-        }
-
-        .btn-export-excel:hover:not(:disabled) {
-          background: rgba(40, 167, 69, 0.9);
-          border-color: rgba(255, 255, 255, 0.8);
-          box-shadow: 0 6px 20px rgba(40, 167, 69, 0.4);
-        }
-
-        .btn-export:disabled {
-          opacity: 0.5;
-          cursor: not-allowed;
-          transform: none;
-        }
-
-        .btn-export.exporting {
-          background: rgba(255, 255, 255, 0.3);
-        }
-
-        .btn-export svg {
-          font-size: 1rem;
-          flex-shrink: 0;
-        }
-
-        .btn-export span {
-          white-space: nowrap;
-        }
-
-        .spin-icon {
-          animation: spin 1s linear infinite;
-        }
-
-        .btn-refresh {
-          padding: 0.75rem 1.5rem;
-          border-radius: var(--radius-lg);
-          font-weight: var(--font-weight-semibold);
-          display: flex;
-          align-items: center;
-          gap: 0.5rem;
-          cursor: pointer;
-          border: 1px solid rgba(255, 255, 255, 0.3);
-          background: rgba(255, 255, 255, 0.15);
-          color: white;
-          transition: all var(--transition-base);
-          font-size: var(--font-size-sm);
-          font-family: var(--font-family-base);
-        }
-
-        .btn-refresh:hover {
-          background: rgba(61, 181, 230, 0.25);
-          border-color: var(--accent);
-          transform: translateY(-2px);
-          box-shadow: 0 6px 16px rgba(61, 181, 230, 0.3);
-        }
-
-        .spin-icon {
-          animation: spin 1s linear infinite;
-        }
-
-        @keyframes spin {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-
-        /* INFO BANNER */
-.info-banner {
-  background: #f0f9f2;
-  border: 1px solid #d7ecd9;
-  border-left: 4px solid #4caf50;
-  border-radius: 12px;
-  padding: 0.9rem 1.25rem;
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
-  margin-bottom: 1.5rem;
-  box-shadow: 0 4px 14px rgba(76, 175, 80, 0.08);
-}
-
-        .info-icon {
-          width: 40px;
-          height: 40px;
-          border-radius: 50%;
-          background: rgba(76, 175, 80, 0.15);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          color: #4caf50;
-          flex-shrink: 0;
-        }
-
-        .info-content {
-          flex: 1;
-          font-size: 0.95rem;
-          color: #1b5e20;
-          line-height: 1.5;
-        }
-
-        .info-content strong {
-          font-weight: 600;
-        }
-
-        /* STATS GRID */
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1.25rem;
-  margin-bottom: 1.5rem;
-  width: 100%;
-}
-
- .stat-card {
-  background: white;
-  border-radius: 16px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-  overflow: hidden;
-  transition: all 0.25s ease;
-  display: flex;
-  flex-direction: column;
-  animation: fadeIn 0.5s ease forwards;
-
-  /* remove these */
-  /* height: 88%; */
-  /* width: 90%; */
-
-  width: 100%;
-  min-height: 245px;
-  box-sizing: border-box;
-}
-
-.stat-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 12px 30px rgba(15, 58, 74, 0.12);
-}
-
-        .stat-card:nth-child(1) {
-          animation-delay: 0.1s;
-        }
-        .stat-card:nth-child(2) {
-          animation-delay: 0.2s;
-        }
-        .stat-card:nth-child(3) {
-          animation-delay: 0.3s;
-        }
-        .stat-card:nth-child(4) {
-          animation-delay: 0.4s;
-        }
-
-.stat-card-header {
-  padding: 1.25rem 1.35rem;
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
-  border-bottom: 1px solid #eef1f4;
-}
-
-.stat-icon-wrapper {
-  width: 50px;
-  height: 50px;
-  border-radius: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
   font-size: 1.4rem;
 }
 
-        .stat-icon-wrapper.total {
-          background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        }
-        .stat-icon-wrapper.approved {
-          background: linear-gradient(135deg, #4caf50 0%, #43a047 100%);
-        }
-        .stat-icon-wrapper.pending {
-          background: linear-gradient(135deg, #ff9800 0%, #f57c00 100%);
-        }
-        .stat-icon-wrapper.rejected {
-          background: linear-gradient(135deg, #dc3545 0%, #c82333 100%);
-        }
-
-        .stat-icon {
-          color: white;
-          font-size: 1.4rem;
-        }
-
-.stat-title {
-  font-weight: 650;
-  color: #183b4a;
-  font-size: 1rem;
-  line-height: 1.3;
+.admission-reports-page .dashboard-title {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
 }
 
-.stat-card-body {
-  padding: 1.35rem;
-  flex: 1;
+.admission-reports-page .dashboard-subtitle {
+  margin: 0;
+  opacity: 0.85;
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.admission-reports-page .header-actions {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.admission-reports-page .export-actions-group {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* ================= EXPORT BUTTONS - ENHANCED UI ================= */
+.admission-reports-page .export-buttons {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.admission-reports-page .btn-export {
+  display: flex;
+  align-items: center;
   justify-content: center;
-}
-
-.stat-value {
-  font-size: 2.5rem;
-  font-weight: 800;
-  color: #1a4b6d;
-  line-height: 1;
-  margin-bottom: 0.6rem;
-}
-  .stat-card {
+  gap: 0.4rem;
+  padding: 0.5rem 0.85rem;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-sm);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+  backdrop-filter: blur(10px);
+  min-width: 90px;
   position: relative;
+  overflow: hidden;
+  font-family: var(--font-family-base);
 }
 
-.stat-card::before {
+.admission-reports-page .btn-export::before {
   content: "";
   position: absolute;
   top: 0;
-  left: 0;
+  left: -100%;
   width: 100%;
-  height: 4px;
-  background: #1a4b6d;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.2),
+    transparent
+  );
+  transition: left 0.5s;
 }
 
-.stat-card:nth-child(2)::before {
+.admission-reports-page .btn-export:hover::before {
+  left: 100%;
+}
+
+.admission-reports-page .btn-export:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+}
+
+.admission-reports-page .btn-export-pdf:hover:not(:disabled) {
+  background: rgba(220, 53, 69, 0.9);
+  border-color: rgba(255, 255, 255, 0.8);
+  box-shadow: 0 6px 20px rgba(220, 53, 69, 0.4);
+}
+
+.admission-reports-page .btn-export-excel:hover:not(:disabled) {
+  background: rgba(40, 167, 69, 0.9);
+  border-color: rgba(255, 255, 255, 0.8);
+  box-shadow: 0 6px 20px rgba(40, 167, 69, 0.4);
+}
+
+.admission-reports-page .btn-export:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.admission-reports-page .btn-export.exporting {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.admission-reports-page .btn-export svg {
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+
+.admission-reports-page .btn-export span {
+  white-space: nowrap;
+}
+
+.admission-reports-page .spin-icon {
+  animation: spin 1s linear infinite;
+}
+
+.admission-reports-page .btn-refresh {
+  padding: 0.6rem 1.2rem;
+  border-radius: var(--radius-lg);
+  font-weight: var(--font-weight-semibold);
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+  transition: all var(--transition-base);
+  font-size: var(--font-size-sm);
+  font-family: var(--font-family-base);
+}
+
+.admission-reports-page .btn-refresh:hover {
+  background: rgba(61, 181, 230, 0.25);
+  border-color: var(--accent);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(61, 181, 230, 0.3);
+}
+
+.admission-reports-page .spin-icon {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+/* INFO BANNER */
+.admission-reports-page .info-banner {
+  background: #f0f9f2;
+  border: 1px solid #d7ecd9;
+  border-left: 4px solid #4caf50;
+  border-radius: 10px;
+  padding: 0.65rem 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-bottom: 1rem;
+  box-shadow: 0 3px 10px rgba(76, 175, 80, 0.06);
+}
+
+.admission-reports-page .info-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(76, 175, 80, 0.15);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4caf50;
+  flex-shrink: 0;
+}
+
+.admission-reports-page .info-content {
+  flex: 1;
+  font-size: 0.82rem;
+  color: #1b5e20;
+  line-height: 1.4;
+}
+
+.admission-reports-page .info-content strong {
+  font-weight: 600;
+}
+
+/* STATS GRID */
+.admission-reports-page .stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.1rem;
+  margin-bottom: 1.35rem;
+  width: 100%;
+}
+
+.admission-reports-page .stat-card {
+  background: white;
+  border: 1px solid #E5EAF0;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(16, 42, 60, 0.05), 0 8px 22px rgba(16, 42, 60, 0.05);
+  padding: 1.25rem 1.4rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  transition: all 0.2s ease;
+  animation: fadeIn 0.4s ease forwards;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 130px;
+}
+
+.admission-reports-page .stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.07);
+}
+
+.admission-reports-page .stat-card:nth-child(1) {
+  animation-delay: 0.05s;
+}
+.admission-reports-page .stat-card:nth-child(2) {
+  animation-delay: 0.1s;
+}
+.admission-reports-page .stat-card:nth-child(3) {
+  animation-delay: 0.15s;
+}
+.admission-reports-page .stat-card:nth-child(4) {
+  animation-delay: 0.2s;
+}
+
+.admission-reports-page .stat-card-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.admission-reports-page .stat-card-icon {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+}
+
+.admission-reports-page .stat-card-icon--purple {
+  background: #f3e8ff;
+  color: #7c3aed;
+}
+
+.admission-reports-page .stat-card-icon--green {
+  background: #e8f5e9;
+  color: #2e7d32;
+}
+
+.admission-reports-page .stat-card-icon--amber {
+  background: #fff4d6;
+  color: #b7791f;
+}
+
+.admission-reports-page .stat-card-icon--red {
+  background: #fdeaea;
+  color: #c62828;
+}
+
+.admission-reports-page .stat-card-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+}
+
+.admission-reports-page .stat-card-label {
+  color: #334155;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admission-reports-page .stat-card-value {
+  font-family: 'Poppins', 'Inter', sans-serif;
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.5;
+  color: #0E3746;
+}
+
+.admission-reports-page .stat-card-value.approved {
+  color: #2e7d32;
+}
+
+.admission-reports-page .stat-card-value.pending {
+  color: #b7791f;
+}
+
+.admission-reports-page .stat-card-value.rejected {
+  color: #c62828;
+}
+
+.admission-reports-page .stat-card-description {
+  color: #64748b;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+/* ERP CARD BASE */
+.admission-reports-page .erp-card {
+  background: white;
+  border-radius: 13px;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.06);
+  margin-bottom: 1rem;
+  overflow: hidden;
+  animation: fadeIn 0.5s ease;
+}
+
+.admission-reports-page .erp-card-header {
+  padding: 1rem 1.2rem;
+  background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+  border-bottom: 1px solid #e9ecef;
+}
+
+.admission-reports-page .erp-card-header h3 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: #1a4b6d;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.admission-reports-page .erp-card-icon {
+  color: #1a4b6d;
+  font-size: 1.1rem;
+}
+
+.admission-reports-page .erp-card-body {
+  padding: 1.1rem 1.2rem;
+}
+
+/* DISTRIBUTION BAR SECTION */
+.admission-reports-page .distribution-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.admission-reports-page .distribution-bar-container {
+  width: 100%;
+}
+
+.admission-reports-page .distribution-bar {
+  display: flex;
+  width: 100%;
+  height: 30px;
+  border-radius: 8px;
+  background: #f0f2f5;
+  overflow: hidden;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.admission-reports-page .distribution-segment {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+  min-width: 0;
+  transition: width 0.4s ease;
+}
+
+.admission-reports-page .distribution-segment.approved {
+  background: linear-gradient(135deg, #4caf50 0%, #43a047 100%);
+}
+
+.admission-reports-page .distribution-segment.pending {
+  background: linear-gradient(135deg, #ff9800 0%, #f57c00 100%);
+}
+
+.admission-reports-page .distribution-segment.rejected {
+  background: linear-gradient(135deg, #dc3545 0%, #c82333 100%);
+}
+
+.admission-reports-page .distribution-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9ca3af;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.admission-reports-page .distribution-legend {
+  padding-top: 0.35rem;
+}
+
+.admission-reports-page .legend-row {
+  display: flex;
+  justify-content: center;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.admission-reports-page .legend-item {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: #374151;
+  white-space: nowrap;
+}
+
+.admission-reports-page .legend-color {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.admission-reports-page .legend-color.approved {
   background: #4caf50;
 }
 
-.stat-card:nth-child(3)::before {
+.admission-reports-page .legend-color.pending {
   background: #ff9800;
 }
 
-.stat-card:nth-child(4)::before {
+.admission-reports-page .legend-color.rejected {
   background: #dc3545;
 }
-        .stat-value.approved {
-          color: #4caf50;
-        }
-        .stat-value.pending {
-          color: #ff9800;
-        }
-        .stat-value.rejected {
-          color: #dc3545;
-        }
 
-        .stat-trend {
-          display: flex;
-          align-items: center;
-          gap: 0.5rem;
-          font-size: 0.9rem;
-          font-weight: 500;
-        }
-
-        .stat-trend.positive {
-          color: #4caf50;
-        }
-        .stat-trend.warning {
-          color: #ff9800;
-        }
-        .stat-trend.negative {
-          color: #dc3545;
-        }
-        .stat-trend.neutral {
-          color: #6c757d;
-        }
-
-        .trend-icon {
-          font-size: 0.95rem;
-        }
-
-        /* DETAILED METRICS */
-        .erp-card {
-          background: white;
-          border-radius: 16px;
-          box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-          margin-bottom: 1.5rem;
-          overflow: hidden;
-          animation: fadeIn 0.6s ease;
-        }
-
-        .erp-card-header {
-          padding: 1.5rem 1.75rem;
-          background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
-          border-bottom: 1px solid #e9ecef;
-        }
-
-        .erp-card-header h3 {
-          margin: 0;
-          font-size: 1.35rem;
-          font-weight: 700;
-          color: #1a4b6d;
-          display: flex;
-          align-items: center;
-          gap: 0.75rem;
-        }
-
-        .erp-card-icon {
-          color: #1a4b6d;
-          font-size: 1.25rem;
-        }
-
-        .erp-card-body {
-          padding: 1.5rem;
-        }
-
-.metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
+.admission-reports-page .legend-label {
+  font-weight: 500;
 }
-        
-.metric-item {
+
+.admission-reports-page .legend-count {
+  font-weight: 700;
+  color: #1a4b6d;
+}
+
+.admission-reports-page .legend-percent {
+  color: #6c757d;
+  font-weight: 500;
+}
+
+/* COURSE CHART HEADER */
+.admission-reports-page .course-chart-header {
   display: flex;
   align-items: center;
-  gap: 1rem;
-  padding: 1.15rem;
-  background: #f8fafb;
-  border: 1px solid #edf1f3;
-  border-radius: 12px;
-  transition: all 0.25s ease;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
 }
 
-        .metric-item:hover {
-          background: #f0f5ff;
-          transform: translateX(5px);
-        }
-
-        .metric-icon {
-          width: 44px;
-          height: 44px;
-          border-radius: 12px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 1.3rem;
-          flex-shrink: 0;
-        }
-
-        .metric-icon.approved {
-          background: rgba(76, 175, 80, 0.15);
-          color: #4caf50;
-        }
-        .metric-icon.pending {
-          background: rgba(255, 152, 0, 0.15);
-          color: #ff9800;
-        }
-        .metric-icon.rejected {
-          background: rgba(220, 53, 69, 0.15);
-          color: #dc3545;
-        }
-        .metric-icon.total {
-          background: rgba(102, 126, 234, 0.15);
-          color: #667eea;
-        }
-
-        .metric-content {
-          flex: 1;
-        }
-
-        .metric-label {
-          font-size: 0.9rem;
-          color: #6c757d;
-          margin-bottom: 0.25rem;
-          font-weight: 500;
-        }
-
-        .metric-value {
-          font-size: 1.5rem;
-          font-weight: 700;
-          color: #1a4b6d;
-          margin-bottom: 0.25rem;
-        }
-
-        .metric-description {
-          font-size: 0.85rem;
-          color: #6c757d;
-          line-height: 1.4;
-        }
-
-        /* STATUS OVERVIEW */
-        .status-overview {
-          display: flex;
-          flex-direction: column;
-          gap: 1.25rem;
-          margin-bottom: 1.5rem;
-        }
-
-        .status-item {
-          display: flex;
-          align-items: center;
-          gap: 1rem;
-          padding: 1rem;
-          border-radius: 12px;
-          background: #f8f9fa;
-          position: relative;
-          overflow: hidden;
-        }
-
-        .status-item::before {
-          content: "";
-          position: absolute;
-          top: 0;
-          left: 0;
-          width: 4px;
-          height: 100%;
-          background: var(--status-color);
-        }
-
-        .status-item.approved::before {
-          --status-color: #4caf50;
-        }
-        .status-item.pending::before {
-          --status-color: #ff9800;
-        }
-        .status-item.rejected::before {
-          --status-color: #dc3545;
-        }
-        .status-item.total::before {
-          --status-color: #667eea;
-        }
-
-        .status-icon {
-          width: 40px;
-          height: 40px;
-          border-radius: 10px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 1.25rem;
-          flex-shrink: 0;
-        }
-
-        .status-item.approved .status-icon {
-          background: rgba(76, 175, 80, 0.15);
-          color: #4caf50;
-        }
-        .status-item.pending .status-icon {
-          background: rgba(255, 152, 0, 0.15);
-          color: #ff9800;
-        }
-        .status-item.rejected .status-icon {
-          background: rgba(220, 53, 69, 0.15);
-          color: #dc3545;
-        }
-        .status-item.total .status-icon {
-          background: rgba(102, 126, 234, 0.15);
-          color: #667eea;
-        }
-
-        .status-content {
-          flex: 1;
-        }
-
-        .status-count {
-          font-size: 1.75rem;
-          font-weight: 700;
-          color: #1a4b6d;
-        }
-
-        .status-label {
-          font-size: 0.9rem;
-          color: #6c757d;
-          font-weight: 500;
-        }
-
-        .status-bar {
-          position: absolute;
-          bottom: 0;
-          left: 0;
-          height: 4px;
-          background: var(--bar-color);
-          border-radius: 0 4px 4px 0;
-          transition: width 0.5s ease;
-        }
-
-        .status-item.approved .status-bar {
-          --bar-color: #4caf50;
-        }
-        .status-item.pending .status-bar {
-          --bar-color: #ff9800;
-        }
-        .status-item.rejected .status-bar {
-          --bar-color: #dc3545;
-        }
-        .status-item.total .status-bar {
-          --bar-color: #667eea;
-          width: 100% !important;
-        }
-
-        .total-bar {
-          width: 100% !important;
-        }
-
-        .overview-footer {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding-top: 1rem;
-          border-top: 1px solid #f0f2f5;
-          margin-top: 1rem;
-        }
-
-        .overview-note {
-          display: flex;
-          align-items: center;
-          gap: 0.5rem;
-          font-size: 0.875rem;
-          color: #6c757d;
-        }
-
-        .note-icon {
-          font-size: 1rem;
-          color: #1a4b6d;
-        }
-
-        .overview-legend {
-          display: flex;
-          gap: 1.5rem;
-        }
-
-        .legend-item {
-          display: flex;
-          align-items: center;
-          gap: 0.5rem;
-          font-size: 0.85rem;
-          color: #6c757d;
-        }
-
-        .legend-color {
-          width: 12px;
-          height: 12px;
-          border-radius: 4px;
-        }
-
-        .legend-color.approved {
-          background: #4caf50;
-        }
-        .legend-color.pending {
-          background: #ff9800;
-        }
-        .legend-color.rejected {
-          background: #dc3545;
-        }
-
-        /* FOOTER NOTE */
-        .footer-note {
-          background: #e3f2fd;
-          border-radius: 12px;
-          padding: 1rem 1.5rem;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 1rem;
-          margin-top: 1rem;
-          border-left: 4px solid #2196f3;
-          font-size: 0.9rem;
-          color: #0d47a1;
-        }
-
-        .note-icon {
-          font-size: 1.25rem;
-          flex-shrink: 0;
-        }
-
-        .refresh-btn {
-          background: rgba(33, 150, 243, 0.15);
-          border: none;
-          width: 36px;
-          height: 36px;
-          border-radius: 8px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          color: #2196f3;
-          cursor: pointer;
-          transition: all 0.3s ease;
-          flex-shrink: 0;
-        }
-
-        .refresh-btn:hover {
-          background: rgba(33, 150, 243, 0.25);
-          transform: rotate(90deg);
-        }
-
-        .refresh-icon {
-          font-size: 1.1rem;
-        }
-
-        /* SKELETON LOADING */
-        .skeleton-container {
-          padding: 1.5rem;
-        }
-
-        .skeleton-stats-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-          gap: 1.5rem;
-          margin-bottom: 1.5rem;
-        }
-
-        .skeleton-stat-card {
-          background: #f8f9fa;
-          border-radius: 16px;
-          padding: 1.5rem;
-          display: flex;
-          align-items: center;
-          gap: 1.25rem;
-        }
-
-        .skeleton-stat-icon {
-          width: 48px;
-          height: 48px;
-          border-radius: 14px;
-          background: #e9ecef;
-        }
-
-        .skeleton-stat-content {
-          flex: 1;
-        }
-
-        .skeleton-stat-label {
-          height: 16px;
-          background: #e9ecef;
-          border-radius: 4px;
-          width: 60%;
-          margin-bottom: 0.5rem;
-        }
-
-        .skeleton-stat-value {
-          height: 32px;
-          background: #e9ecef;
-          border-radius: 4px;
-          width: 40%;
-        }
-
-        /* ERROR CONTAINER */
-        .erp-error-container {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          min-height: 60vh;
-          text-align: center;
-          padding: 2rem;
-          background: white;
-          border-radius: 16px;
-          box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-          margin: 2rem;
-        }
-
-        .erp-error-icon {
-          width: 80px;
-          height: 80px;
-          border-radius: 50%;
-          background: rgba(244, 67, 54, 0.1);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          margin-bottom: 1.5rem;
-          color: #f44336;
-          font-size: 3rem;
-        }
-
-        .erp-error-container h3 {
-          font-size: 1.8rem;
-          color: #1a4b6d;
-          margin-bottom: 1rem;
-        }
-
-        .erp-error-container p {
-          color: #666;
-          font-size: 1.1rem;
-          max-width: 600px;
-          margin-bottom: 1.5rem;
-          line-height: 1.6;
-        }
-
-        .error-actions {
-          display: flex;
-          gap: 1rem;
-          margin-top: 1rem;
-        }
-
-        /* LOADING CONTAINER */
-        .erp-loading-container {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          min-height: 60vh;
-          gap: 2rem;
-          position: relative;
-        }
-
-        .erp-loading-spinner {
-          position: relative;
-          width: 80px;
-          height: 80px;
-        }
-
-        .spinner-ring {
-          position: absolute;
-          width: 100%;
-          height: 100%;
-          border-radius: 50%;
-          border: 4px solid transparent;
-          border-top-color: #1a4b6d;
-          animation: spin 1s linear infinite;
-        }
-
-        .spinner-ring:nth-child(2) {
-          border-top-color: #0f3a4a;
-          animation-delay: 0.1s;
-        }
-
-        .spinner-ring:nth-child(3) {
-          border-top-color: rgba(26, 75, 109, 0.5);
-          animation-delay: 0.2s;
-        }
-
-        .erp-loading-text {
-          font-size: 1.35rem;
-          font-weight: 600;
-          color: #1a4b6d;
-        }
-
-        .loading-progress {
-          width: 250px;
-          height: 8px;
-          background: #e9ecef;
-          border-radius: 4px;
-          overflow: hidden;
-          margin-top: -1rem;
-        }
-
-        .progress-bar {
-          height: 100%;
-          background: linear-gradient(90deg, #1a4b6d 0%, #0f3a4a 100%);
-          width: 35%;
-          animation: progressPulse 1.8s ease-in-out infinite;
-        }
-
-        /* ANIMATIONS */
-        @keyframes fadeIn {
-          from {
-            opacity: 0;
-            transform: translateY(20px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-
-        @keyframes slideDown {
-          from {
-            opacity: 0;
-            transform: translateY(-30px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-
-        @keyframes spin {
-          from {
-            transform: rotate(0deg);
-          }
-          to {
-            transform: rotate(360deg);
-          }
-        }
-
-        @keyframes pulse {
-          0%,
-          100% {
-            transform: scale(1);
-          }
-          50% {
-            transform: scale(1.05);
-          }
-        }
-
-        @keyframes shake {
-          0%,
-          100% {
-            transform: translateX(0);
-          }
-          25% {
-            transform: translateX(-5px);
-          }
-          75% {
-            transform: translateX(5px);
-          }
-        }
-
-        @keyframes blink {
-          0%,
-          100% {
-            opacity: 1;
-          }
-          50% {
-            opacity: 0.3;
-          }
-        }
-
-        @keyframes blink-pulse {
-          0%,
-          100% {
-            opacity: 1;
-            box-shadow: 0 0 0 0 rgba(26, 75, 109, 0.5);
-          }
-          50% {
-            opacity: 0.7;
-            box-shadow: 0 0 15px 5px rgba(26, 75, 109, 0.7);
-          }
-        }
-
-        @keyframes progressPulse {
-          0%,
-          100% {
-            width: 35%;
-          }
-          50% {
-            width: 65%;
-          }
-        }
-
-        .blink {
-          animation: blink 1.5s infinite;
-        }
-
-        .blink-pulse {
-          animation: blink-pulse 2s ease-in-out infinite;
-        }
-
-        .pulse {
-          animation: pulse 1.5s ease-in-out infinite;
-        }
-
-        .shake {
-          animation: shake 0.5s ease-in-out;
-        }
-
-        .spin {
-          animation: spin 1s linear infinite;
-        }
-
-        .animate-fade-in {
-          animation: fadeIn 0.6s ease;
-        }
+.admission-reports-page .course-total-pill {
+  padding: 0.25rem 0.65rem;
+  border-radius: 9999px;
+  background: #e6f1f5;
+  color: #0f3a4a;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.admission-reports-page .course-chart-wrap {
+  width: 100%;
+  min-height: 200px;
+}
+
+.admission-reports-page .course-empty-state {
+  padding: 1.5rem 1rem;
+  text-align: center;
+  color: #64748b;
+  font-size: 0.85rem;
+}
+
+/* OVERVIEW FOOTER (for course chart) */
+.admission-reports-page .overview-footer {
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid #f0f2f5;
+}
+
+.admission-reports-page .overview-note {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  color: #6c757d;
+}
+
+.admission-reports-page .note-icon {
+  font-size: 0.9rem;
+  color: #1a4b6d;
+}
+
+/* FOOTER NOTE */
+.admission-reports-page .footer-note {
+  background: #e3f2fd;
+  border-radius: 10px;
+  padding: 0.7rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  border-left: 3px solid #2196f3;
+  font-size: 0.8rem;
+  color: #0d47a1;
+}
+
+.admission-reports-page .note-icon {
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.admission-reports-page .refresh-btn {
+  background: rgba(33, 150, 243, 0.15);
+  border: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #2196f3;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  flex-shrink: 0;
+}
+
+.admission-reports-page .refresh-btn:hover {
+  background: rgba(33, 150, 243, 0.22);
+  transform: rotate(90deg);
+}
+
+.admission-reports-page .refresh-icon {
+  font-size: 1rem;
+}
+
+/* SKELETON LOADING */
+.admission-reports-page .skeleton-container {
+  padding: 1rem;
+}
+
+.admission-reports-page .skeleton-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.admission-reports-page .skeleton-stat-card {
+  background: #f8f9fa;
+  border-radius: 12px;
+  padding: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.admission-reports-page .skeleton-stat-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: #e9ecef;
+}
+
+.admission-reports-page .skeleton-stat-content {
+  flex: 1;
+}
+
+.admission-reports-page .skeleton-stat-label {
+  height: 14px;
+  background: #e9ecef;
+  border-radius: 4px;
+  width: 60%;
+  margin-bottom: 0.4rem;
+}
+
+.admission-reports-page .skeleton-stat-value {
+  height: 26px;
+  background: #e9ecef;
+  border-radius: 4px;
+  width: 40%;
+}
+
+/* ERROR CONTAINER */
+.admission-reports-page .erp-error-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 50vh;
+  text-align: center;
+  padding: 1.5rem;
+  background: white;
+  border-radius: 13px;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.06);
+  margin: 1.5rem;
+}
+
+.admission-reports-page .erp-error-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: rgba(244, 67, 54, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 1rem;
+  color: #f44336;
+  font-size: 2.5rem;
+}
+
+.admission-reports-page .erp-error-container h3 {
+  font-size: 1.5rem;
+  color: #1a4b6d;
+  margin-bottom: 0.75rem;
+}
+
+.admission-reports-page .erp-error-container p {
+  color: #666;
+  font-size: 1rem;
+  max-width: 500px;
+  margin-bottom: 1.25rem;
+  line-height: 1.5;
+}
+
+.admission-reports-page .error-actions {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+/* LOADING CONTAINER */
+.admission-reports-page .erp-loading-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 50vh;
+  gap: 1.5rem;
+  position: relative;
+}
+
+.admission-reports-page .erp-loading-spinner {
+  position: relative;
+  width: 64px;
+  height: 64px;
+}
+
+.admission-reports-page .spinner-ring {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  border-top-color: #1a4b6d;
+  animation: spin 1s linear infinite;
+}
+
+.admission-reports-page .spinner-ring:nth-child(2) {
+  border-top-color: #0f3a4a;
+  animation-delay: 0.1s;
+}
+
+.admission-reports-page .spinner-ring:nth-child(3) {
+  border-top-color: rgba(26, 75, 109, 0.5);
+  animation-delay: 0.2s;
+}
+
+.admission-reports-page .erp-loading-text {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: #1a4b6d;
+}
+
+.admission-reports-page .loading-progress {
+  width: 200px;
+  height: 6px;
+  background: #e9ecef;
+  border-radius: 3px;
+  overflow: hidden;
+  margin-top: -0.75rem;
+}
+
+.admission-reports-page .progress-bar {
+  height: 100%;
+  background: linear-gradient(90deg, #1a4b6d 0%, #0f3a4a 100%);
+  width: 35%;
+  animation: progressPulse 1.8s ease-in-out infinite;
+}
+
+/* ANIMATIONS */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+@keyframes blink-pulse {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(26, 75, 109, 0.5);
+  }
+  50% {
+    opacity: 0.7;
+    box-shadow: 0 0 12px 4px rgba(26, 75, 109, 0.7);
+  }
+}
+
+@keyframes progressPulse {
+  0%, 100% { width: 35%; }
+  50% { width: 65%; }
+}
+
+.blink { animation: blink 1.5s infinite; }
+.blink-pulse { animation: blink-pulse 2s ease-in-out infinite; }
+.pulse { animation: pulse 1.5s ease-in-out infinite; }
+.shake { animation: shake 0.5s ease-in-out; }
+.spin { animation: spin 1s linear infinite; }
+
+.admission-reports-page .animate-fade-in {
+  animation: fadeIn 0.5s ease;
+}
 
 /* ================= RESPONSIVE DESIGN ================= */
 
-/* =========================================================
-   TABLET VIEW
-   769px - 1024px
-   ========================================================= */
-
+/* TABLET VIEW: 769px - 1024px */
 @media (min-width: 769px) and (max-width: 1024px) {
 
-  .erp-container {
-    padding: 1.25rem;
+  .admission-reports-page {
+    padding: 0.75rem;
   }
 
-
-  /* ================= PAGE HEADER ================= */
-
-  .erp-page-header {
-    padding: 1.4rem;
-    gap: 1.25rem;
-    margin-bottom: 1.25rem;
+  .admission-reports-page .erp-page-header {
+    padding: 1rem 1.1rem;
+    gap: 0.85rem;
+    margin-bottom: 0.75rem;
   }
 
-  .erp-header-content {
-    gap: 1rem;
+  .admission-reports-page .erp-header-content {
+    gap: 0.75rem;
     min-width: 0;
   }
 
-  .header-icon-wrapper {
-    width: 56px;
-    height: 56px;
-    min-width: 56px;
-    font-size: 1.7rem;
+  .admission-reports-page .header-icon-wrapper {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    font-size: 1.25rem;
   }
 
-  .dashboard-title {
-    font-size: 1.65rem;
-    line-height: 1.25;
+  .admission-reports-page .dashboard-title {
+    font-size: 1.2rem;
+    line-height: 1.2;
   }
 
-  .dashboard-subtitle {
-    font-size: 0.9rem;
-    line-height: 1.45;
+  .admission-reports-page .dashboard-subtitle {
+    font-size: 0.75rem;
+    line-height: 1.35;
   }
 
-
-  /* ================= EXPORT BUTTONS ================= */
-
-  .header-actions {
+  .admission-reports-page .header-actions {
     width: auto;
     flex-shrink: 0;
   }
 
-  .export-actions-group {
+  .admission-reports-page .export-actions-group {
     width: auto;
   }
 
-  .export-buttons {
+  .admission-reports-page .export-buttons {
     display: flex;
     flex-direction: row;
     flex-wrap: nowrap;
-    gap: 0.5rem;
+    gap: 0.4rem;
   }
 
-  .btn-export {
-    min-width: 90px;
+  .admission-reports-page .btn-export {
+    min-width: 80px;
+    padding: 0.5rem 0.7rem;
+    font-size: 0.78rem;
+  }
+
+  .admission-reports-page .info-banner {
     padding: 0.6rem 0.85rem;
-    font-size: 0.82rem;
+    gap: 0.6rem;
+    margin-bottom: 0.85rem;
   }
 
-
-  /* ================= INFO BANNER ================= */
-
-  .info-banner {
-    padding: 0.9rem 1.15rem;
-    gap: 0.85rem;
-    margin-bottom: 1.25rem;
+  .admission-reports-page .info-icon {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
   }
 
-  .info-icon {
-    width: 38px;
-    height: 38px;
-    min-width: 38px;
+  .admission-reports-page .info-content {
+    font-size: 0.78rem;
+    line-height: 1.35;
   }
 
-  .info-content {
-    font-size: 0.88rem;
-    line-height: 1.45;
-  }
-
-
-  /* =========================================================
-     STATISTICS
-     ========================================================= */
-
-  .stats-grid {
+  .admission-reports-page .stats-grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: 1rem;
-    margin-bottom: 1.25rem;
+    gap: 0.75rem;
+    margin-bottom: 0.85rem;
   }
 
-  .stat-card {
+  .admission-reports-page .stat-card {
     width: 100%;
     height: auto;
-    min-height: 125px;
+    min-height: 120px;
 
     display: grid !important;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
 
-    border-radius: 15px;
+    border-radius: 11px;
     overflow: hidden;
   }
 
-
   /* Left side */
-  .stat-card-header {
-    padding: 1rem;
+  .admission-reports-page .stat-card-header {
+    padding: 0.8rem 0.9rem;
     border-bottom: none !important;
 
     display: flex;
     align-items: center;
-
-    gap: 0.75rem;
+    gap: 0.6rem;
     min-width: 0;
   }
 
-  .stat-icon-wrapper {
-    width: 50px;
-    height: 50px;
-    min-width: 50px;
-
-    border-radius: 12px;
-    font-size: 1.35rem;
+  .admission-reports-page .stat-icon-wrapper {
+    width: 42px;
+    height: 42px;
+    min-width: 42px;
+    border-radius: 10px;
+    font-size: 1.1rem;
   }
 
-  .stat-title {
-    font-size: 0.92rem;
-    line-height: 1.25;
+  .admission-reports-page .stat-title {
+    font-size: 0.85rem;
+    line-height: 1.2;
 
     min-width: 0;
     overflow-wrap: normal;
@@ -1821,185 +1535,186 @@ export default function AdminReports() {
 
 
   /* Right side */
-  .stat-card-body {
-    padding: 1rem;
+  .admission-reports-page .stat-card-body {
+    padding: 0.8rem 0.9rem;
 
     display: flex;
     flex-direction: column;
     align-items: flex-end;
     justify-content: center;
 
-    min-width: 110px;
+    min-width: 100px;
     text-align: right;
 
     border-top: none !important;
   }
 
-  .stat-value {
-    font-size: 1.9rem;
+  .admission-reports-page .stat-value {
+    font-size: 1.7rem;
     line-height: 1;
-    margin-bottom: 0.4rem;
+    margin-bottom: 0.3rem;
   }
 
-  .stat-trend {
+  .admission-reports-page .stat-trend {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-
-    gap: 0.3rem;
-
-    font-size: 0.72rem;
-    line-height: 1.2;
-
+    gap: 0.25rem;
+    font-size: 0.68rem;
+    line-height: 1.15;
     white-space: nowrap;
   }
 
-  .trend-icon {
+  .admission-reports-page .trend-icon {
+    font-size: 0.7rem;
+  }
+
+
+  /* ERP CARDS */
+  .admission-reports-page .erp-card {
+    margin-bottom: 0.85rem;
+    border-radius: 11px;
+  }
+
+  .admission-reports-page .erp-card-header {
+    padding: 0.9rem 1.1rem;
+  }
+
+  .admission-reports-page .erp-card-body {
+    padding: 1rem 1.1rem;
+  }
+
+  .admission-reports-page .erp-card-header h3 {
+    font-size: 1rem;
+  }
+
+
+  /* DISTRIBUTION BAR */
+  .admission-reports-page .distribution-section {
+    gap: 0.6rem;
+  }
+
+  .admission-reports-page .distribution-bar {
+    height: 28px;
+  }
+
+  .admission-reports-page .distribution-segment {
+    font-size: 0.65rem;
+  }
+
+  .admission-reports-page .legend-row {
+    gap: 1.25rem;
+  }
+
+  .admission-reports-page .legend-item {
     font-size: 0.75rem;
   }
 
-
-  /* ================= ERP CARDS ================= */
-
-  .erp-card {
-    margin-bottom: 1.25rem;
-    border-radius: 15px;
+  .admission-reports-page .legend-color {
+    width: 10px;
+    height: 10px;
   }
 
-  .erp-card-header {
-    padding: 1.2rem 1.35rem;
+  .admission-reports-page .legend-count {
+    font-size: 0.8rem;
   }
 
-  .erp-card-body {
-    padding: 1.25rem;
-  }
-
-  .erp-card-header h3 {
-    font-size: 1.2rem;
-  }
-
-
-  /* ================= METRICS ================= */
-
-  .metrics-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1rem;
-  }
-
-  .metric-item {
-    padding: 1rem;
-  }
-
-
-  /* ================= STATUS ================= */
-
-  .status-overview {
-    gap: 0.9rem;
-  }
-
-  .overview-footer {
-    gap: 1rem;
+  .admission-reports-page .legend-percent {
+    font-size: 0.7rem;
   }
 }
 
 
-/* =========================================================
-   MOBILE VIEW
-   0px - 768px
-   ========================================================= */
-
+/* MOBILE VIEW: 0px - 768px */
 @media (max-width: 768px) {
 
-  .erp-container {
-    padding: 0.75rem;
+  .admission-reports-page {
+    padding: 0.6rem;
   }
 
 
-  /* ================= PAGE HEADER ================= */
-
-  .erp-page-header {
-    padding: 1rem;
-    border-radius: 14px;
-    margin-bottom: 1rem;
+  /* PAGE HEADER */
+  .admission-reports-page .erp-page-header {
+    padding: 0.85rem;
+    border-radius: 11px;
+    margin-bottom: 0.75rem;
 
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 0.9rem;
+    gap: 0.75rem;
   }
 
-  .erp-header-content {
+  .admission-reports-page .erp-header-content {
     display: flex;
     flex-direction: row;
     align-items: center;
 
-    gap: 0.75rem;
+    gap: 0.65rem;
     width: 100%;
   }
 
-  .header-icon-wrapper {
-    width: 48px;
-    height: 48px;
-    min-width: 48px;
+  .admission-reports-page .header-icon-wrapper {
+    width: 42px;
+    height: 42px;
+    min-width: 42px;
 
-    font-size: 1.35rem;
-    border-radius: 10px;
+    font-size: 1.2rem;
+    border-radius: 9px;
     flex-shrink: 0;
   }
 
-  .header-text {
+  .admission-reports-page .header-text {
     min-width: 0;
     flex: 1;
   }
 
-  .dashboard-title {
-    font-size: 1.25rem;
-    line-height: 1.25;
+  .admission-reports-page .dashboard-title {
+    font-size: 1.1rem;
+    line-height: 1.2;
     margin: 0;
   }
 
-  .dashboard-subtitle {
-    font-size: 0.78rem;
-    line-height: 1.4;
-    margin-top: 0.3rem;
+  .admission-reports-page .dashboard-subtitle {
+    font-size: 0.72rem;
+    line-height: 1.35;
+    margin-top: 0.25rem;
   }
 
 
-  /* ================= EXPORT BUTTONS ================= */
-
-  .header-actions {
+  /* EXPORT BUTTONS */
+  .admission-reports-page .header-actions {
     width: 100%;
   }
 
-  .export-actions-group {
+  .admission-reports-page .export-actions-group {
     width: 100%;
   }
 
-  .export-buttons {
+  .admission-reports-page .export-buttons {
     width: 100%;
 
     display: flex;
     flex-direction: row;
-    gap: 0.6rem;
+    gap: 0.5rem;
   }
 
-  .btn-export {
+  .admission-reports-page .btn-export {
     flex: 1;
     min-width: 0;
 
-    padding: 0.65rem 0.7rem;
-    min-height: 42px;
+    padding: 0.55rem 0.6rem;
+    min-height: 38px;
 
-    font-size: 0.8rem;
+    font-size: 0.75rem;
   }
 
 
-  /* ================= INFO BANNER ================= */
-
-  .info-banner {
-    padding: 0.85rem 0.9rem;
-    gap: 0.7rem;
-    margin-bottom: 1rem;
+  /* INFO BANNER */
+  .admission-reports-page .info-banner {
+    padding: 0.6rem 0.7rem;
+    gap: 0.55rem;
+    margin-bottom: 0.75rem;
 
     display: flex;
     flex-direction: row;
@@ -2007,43 +1722,39 @@ export default function AdminReports() {
 
     text-align: left;
 
-    border-radius: 11px;
+    border-radius: 9px;
   }
 
-  .info-icon {
-    width: 36px;
-    height: 36px;
-    min-width: 36px;
+  .admission-reports-page .info-icon {
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
   }
 
-  .info-content {
-    font-size: 0.8rem;
-    line-height: 1.45;
+  .admission-reports-page .info-content {
+    font-size: 0.72rem;
+    line-height: 1.35;
   }
 
 
-  /* =========================================================
-     STATISTICS BLOCK
-     ========================================================= */
-
-  .stats-grid {
+  /* STATISTICS BLOCK */
+  .admission-reports-page .stats-grid {
     display: grid;
 
     grid-template-columns: 1fr;
 
-    gap: 0.8rem;
+    gap: 0.65rem;
 
-    margin-bottom: 1rem;
+    margin-bottom: 0.85rem;
   }
 
 
-  /* ================= STAT CARD ================= */
-
-  .stat-card {
+  /* STAT CARD */
+  .admission-reports-page .stat-card {
     width: 100% !important;
     height: auto !important;
 
-    min-height: 118px;
+    min-height: 105px;
 
     display: grid !important;
 
@@ -2051,23 +1762,22 @@ export default function AdminReports() {
 
     align-items: center;
 
-    border-radius: 14px;
+    border-radius: 10px;
 
     overflow: hidden;
 
     box-sizing: border-box;
 
     box-shadow:
-      0 3px 12px rgba(20, 27, 41, 0.07);
+      0 2px 10px rgba(20, 27, 41, 0.06);
   }
 
 
-  /* ================= CARD LEFT ================= */
-
-  .stat-card-header {
+  /* Left */
+  .admission-reports-page .stat-card-header {
     width: auto !important;
 
-    padding: 0.9rem 0.95rem !important;
+    padding: 0.75rem 0.8rem !important;
 
     display: flex !important;
 
@@ -2075,7 +1785,7 @@ export default function AdminReports() {
 
     align-items: center !important;
 
-    gap: 0.7rem;
+    gap: 0.55rem;
 
     min-width: 0;
 
@@ -2084,29 +1794,23 @@ export default function AdminReports() {
     box-sizing: border-box;
   }
 
+  .admission-reports-page .stat-icon-wrapper {
+    width: 38px !important;
+    height: 38px !important;
 
-  /* Icon */
+    min-width: 38px !important;
 
-  .stat-icon-wrapper {
-    width: 46px !important;
-    height: 46px !important;
+    border-radius: 9px;
 
-    min-width: 46px !important;
-
-    border-radius: 12px;
-
-    font-size: 1.25rem;
-
-    flex-shrink: 0;
+    font-size: 1rem;
   }
 
 
   /* Title */
+  .admission-reports-page .stat-title {
+    font-size: 0.8rem;
 
-  .stat-title {
-    font-size: 0.9rem;
-
-    line-height: 1.25;
+    line-height: 1.15;
 
     font-weight: 600;
 
@@ -2116,12 +1820,11 @@ export default function AdminReports() {
   }
 
 
-  /* ================= CARD RIGHT ================= */
-
-  .stat-card-body {
+  /* Right */
+  .admission-reports-page .stat-card-body {
     width: auto !important;
 
-    padding: 0.9rem 0.95rem !important;
+    padding: 0.75rem 0.8rem !important;
 
     display: flex !important;
 
@@ -2133,745 +1836,764 @@ export default function AdminReports() {
 
     text-align: right;
 
-    min-width: 105px;
+    min-width: 90px;
 
     border-top: none !important;
 
-    box-sizing: border-box;
+    box-sizing: border-box.
   }
 
 
   /* Number */
+  .admission-reports-page .stat-value {
+    font-size: 1.6rem;
 
-  .stat-value {
-    font-size: 1.85rem;
+    line-height: 1.
 
-    line-height: 1;
+    font-weight: 700.
 
-    font-weight: 700;
-
-    margin: 0 0 0.35rem 0;
+    margin: 0 0 0.3rem 0.
   }
 
 
   /* Rate */
+  .admission-reports-page .stat-trend {
+    display: flex.
 
-  .stat-trend {
-    display: flex;
+    align-items: center.
 
-    align-items: center;
+    justify-content: flex-end.
 
-    justify-content: flex-end;
+    gap: 0.25rem.
 
-    gap: 0.3rem;
+    font-size: 0.62rem.
 
-    font-size: 0.7rem;
+    line-height: 1.15.
 
-    line-height: 1.2;
-
-    white-space: nowrap;
+    white-space: nowrap.
   }
 
-  .trend-icon {
-    font-size: 0.72rem;
-  }
-
-
-  /* =========================================================
-     DETAILED METRICS
-     ========================================================= */
-
-  .erp-card {
-    border-radius: 14px;
-    margin-bottom: 1rem;
-  }
-
-  .erp-card-header {
-    padding: 1rem;
-  }
-
-  .erp-card-header h3 {
-    font-size: 1.05rem;
-    line-height: 1.3;
-
-    gap: 0.6rem;
-  }
-
-  .erp-card-icon {
-    font-size: 1rem;
-  }
-
-  .erp-card-body {
-    padding: 1rem;
+  .admission-reports-page .trend-icon {
+    font-size: 0.65rem.
   }
 
 
-  /* ================= METRICS ================= */
-
-  .metrics-grid {
-    grid-template-columns: 1fr;
-    gap: 0.7rem;
+  /* ERP CARDS */
+  .admission-reports-page .erp-card {
+    border-radius: 10px.
+    margin-bottom: 0.75rem.
   }
 
-  .metric-item {
-    padding: 0.9rem;
-    gap: 0.75rem;
-
-    border-radius: 10px;
+  .admission-reports-page .erp-card-header {
+    padding: 0.8rem 0.9rem.
   }
 
-  .metric-icon {
-    width: 40px;
-    height: 40px;
-
-    min-width: 40px;
-
-    font-size: 1.1rem;
+  .admission-reports-page .erp-card-body {
+    padding: 0.85rem 0.9rem.
   }
 
-  .metric-label {
-    font-size: 0.78rem;
+  .admission-reports-page .erp-card-header h3 {
+    font-size: 0.9rem.
+    line-height: 1.25.
+    gap: 0.5rem.
   }
 
-  .metric-value {
-    font-size: 1.3rem;
-  }
-
-  .metric-description {
-    font-size: 0.76rem;
-    line-height: 1.35;
+  .admission-reports-page .erp-card-icon {
+    font-size: 0.9rem.
   }
 
 
-  /* =========================================================
-     STATUS OVERVIEW
-     ========================================================= */
-
-  .status-overview {
-    gap: 0.65rem;
-    margin-bottom: 1rem;
+  /* DISTRIBUTION BAR */
+  .admission-reports-page .distribution-section {
+    gap: 0.45rem.
   }
 
-  .status-item {
-    gap: 0.75rem;
-    padding: 0.8rem;
+  .admission-reports-page .distribution-bar {
+    height: 24px.
   }
 
-  .status-icon {
-    width: 38px;
-    height: 38px;
-
-    min-width: 38px;
-
-    font-size: 1.1rem;
+  .admission-reports-page .distribution-segment {
+    font-size: 0.6rem.
   }
 
-  .status-count {
-    font-size: 1.45rem;
+  .admission-reports-page .legend-row {
+    gap: 0.85rem.
   }
 
-  .status-label {
-    font-size: 0.78rem;
+  .admission-reports-page .legend-item {
+    font-size: 0.7rem.
   }
 
-
-  /* ================= OVERVIEW FOOTER ================= */
-
-  .overview-footer {
-    flex-direction: column;
-    align-items: flex-start;
-
-    gap: 0.7rem;
+  .admission-reports-page .legend-color {
+    width: 9px.
+    height: 9px.
   }
 
-  .overview-note {
-    font-size: 0.78rem;
+  .admission-reports-page .legend-count {
+    font-size: 0.72rem.
   }
 
-  .overview-legend {
-    width: 100%;
-
-    justify-content: flex-start;
-
-    flex-wrap: wrap;
-
-    gap: 0.8rem;
-  }
-
-  .legend-item {
-    font-size: 0.76rem;
+  .admission-reports-page .legend-percent {
+    font-size: 0.62rem.
   }
 
 
-  /* ================= FOOTER NOTE ================= */
-
-  .footer-note {
-    padding: 0.8rem 0.9rem;
-
-    flex-direction: row;
-    align-items: center;
-
-    gap: 0.65rem;
-
-    font-size: 0.78rem;
-
-    text-align: left;
+  /* COURSE CHART */
+  .admission-reports-page .course-chart-header {
+    gap: 0.5rem.
   }
 
-  .refresh-btn {
-    width: 34px;
-    height: 34px;
+  .admission-reports-page .course-total-pill {
+    padding: 0.2rem 0.55rem.
+    font-size: 0.68rem.
+  }
 
-    min-width: 34px;
+  .admission-reports-page .course-chart-wrap {
+    min-height: 180px.
+  }
+
+  .admission-reports-page .course-empty-state {
+    padding: 1.25rem 0.85rem.
+    font-size: 0.78rem.
+  }
+
+  .admission-reports-page .overview-footer {
+    margin-top: 0.4rem.
+    padding-top: 0.4rem.
+  }
+
+  .admission-reports-page .overview-note {
+    font-size: 0.68rem.
+  }
+
+  .admission-reports-page .note-icon {
+    font-size: 0.8rem.
+  }
+
+
+  /* FOOTER NOTE */
+  .admission-reports-page .footer-note {
+    padding: 0.6rem 0.75rem.
+
+    flex-direction: row.
+    align-items: center.
+
+    gap: 0.5rem.
+
+    font-size: 0.68rem.
+
+    text-align: left.
+  }
+
+  .admission-reports-page .refresh-btn {
+    width: 30px.
+    height: 30px.
+
+    min-width: 30px.
   }
 }
 
 
-/* =========================================================
-   SMALL MOBILE
-   0px - 480px
-   ========================================================= */
-
+/* SMALL MOBILE: 0px - 480px */
 @media (max-width: 480px) {
 
-  .erp-container {
-    padding: 0.6rem;
+  .admission-reports-page {
+    padding: 0.5rem.
   }
 
 
-  /* ================= HEADER ================= */
-
-  .erp-page-header {
-    padding: 0.85rem;
-    border-radius: 12px;
+  /* HEADER */
+  .admission-reports-page .erp-page-header {
+    padding: 0.7rem.
+    border-radius: 9px.
   }
 
-  .erp-header-content {
-    gap: 0.65rem;
+  .admission-reports-page .erp-header-content {
+    gap: 0.55rem.
   }
 
-  .header-icon-wrapper {
-    width: 42px;
-    height: 42px;
+  .admission-reports-page .header-icon-wrapper {
+    width: 36px.
+    height: 36px.
 
-    min-width: 42px;
+    min-width: 36px.
 
-    font-size: 1.15rem;
+    font-size: 1.05rem.
   }
 
-  .dashboard-title {
-    font-size: 1.12rem;
+  .admission-reports-page .dashboard-title {
+    font-size: 0.98rem.
   }
 
-  .dashboard-subtitle {
-    font-size: 0.72rem;
-  }
-
-
-  /* ================= EXPORT ================= */
-
-  .export-buttons {
-    gap: 0.5rem;
-  }
-
-  .btn-export {
-    padding: 0.6rem 0.5rem;
-
-    font-size: 0.76rem;
-
-    min-height: 40px;
+  .admission-reports-page .dashboard-subtitle {
+    font-size: 0.66rem.
   }
 
 
-  /* ================= INFO ================= */
-
-  .info-banner {
-    padding: 0.75rem;
+  /* EXPORT */
+  .admission-reports-page .export-buttons {
+    gap: 0.45rem.
   }
 
-  .info-icon {
-    width: 32px;
-    height: 32px;
+  .admission-reports-page .btn-export {
+    padding: 0.5rem 0.45rem.
 
-    min-width: 32px;
-  }
+    font-size: 0.7rem.
 
-  .info-content {
-    font-size: 0.74rem;
+    min-height: 36px.
   }
 
 
-  /* =====================================================
-     STAT CARDS
-     ===================================================== */
-
-  .stats-grid {
-    gap: 0.7rem;
+  /* INFO */
+  .admission-reports-page .info-banner {
+    padding: 0.55rem.
   }
 
-  .stat-card {
-    min-height: 105px;
+  .admission-reports-page .info-icon {
+    width: 28px.
+    height: 28px.
 
-    grid-template-columns: minmax(0, 1fr) auto;
+    min-width: 28px.
+  }
+
+  .admission-reports-page .info-content {
+    font-size: 0.68rem.
+  }
+
+
+  /* STAT CARDS */
+  .admission-reports-page .stats-grid {
+    gap: 0.55rem.
+  }
+
+  .admission-reports-page .stat-card {
+    min-height: 95px.
+
+    grid-template-columns: minmax(0, 1fr) auto.
   }
 
 
   /* Left */
+  .admission-reports-page .stat-card-header {
+    padding: 0.65rem 0.7rem !important.
 
-  .stat-card-header {
-    padding: 0.75rem !important;
-
-    gap: 0.6rem;
+    gap: 0.5rem.
   }
 
-  .stat-icon-wrapper {
-    width: 40px !important;
-    height: 40px !important;
+  .admission-reports-page .stat-icon-wrapper {
+    width: 34px !important.
+    height: 34px !important.
 
-    min-width: 40px !important;
+    min-width: 34px !important.
 
-    border-radius: 10px;
+    border-radius: 8px.
 
-    font-size: 1.05rem;
+    font-size: 0.9rem.
   }
 
-  .stat-title {
-    font-size: 0.8rem;
-    line-height: 1.2;
+  .admission-reports-page .stat-title {
+    font-size: 0.72rem.
+    line-height: 1.1.
   }
 
 
   /* Right */
+  .admission-reports-page .stat-card-body {
+    padding: 0.65rem 0.7rem !important.
 
-  .stat-card-body {
-    padding: 0.75rem !important;
-
-    min-width: 94px;
+    min-width: 82px.
   }
 
-  .stat-value {
-    font-size: 1.55rem;
+  .admission-reports-page .stat-value {
+    font-size: 1.35rem.
   }
 
-  .stat-trend {
-    font-size: 0.65rem;
+  .admission-reports-page .stat-trend {
+    font-size: 0.58rem.
 
-    gap: 0.25rem;
+    gap: 0.2rem.
   }
 
-  .trend-icon {
-    font-size: 0.68rem;
-  }
-
-
-  /* ================= ERP CARDS ================= */
-
-  .erp-card-header {
-    padding: 0.85rem;
-  }
-
-  .erp-card-body {
-    padding: 0.85rem;
-  }
-
-  .erp-card-header h3 {
-    font-size: 0.95rem;
+  .admission-reports-page .trend-icon {
+    font-size: 0.6rem.
   }
 
 
-  /* ================= METRICS ================= */
-
-  .metric-item {
-    padding: 0.8rem;
+  /* ERP CARDS */
+  .admission-reports-page .erp-card-header {
+    padding: 0.7rem 0.8rem.
   }
 
-  .metric-icon {
-    width: 36px;
-    height: 36px;
-
-    min-width: 36px;
-
-    font-size: 1rem;
+  .admission-reports-page .erp-card-body {
+    padding: 0.75rem 0.8rem.
   }
 
-  .metric-value {
-    font-size: 1.2rem;
-  }
-
-  .metric-description {
-    font-size: 0.72rem;
+  .admission-reports-page .erp-card-header h3 {
+    font-size: 0.82rem.
   }
 
 
-  /* ================= STATUS ================= */
-
-  .status-item {
-    padding: 0.7rem;
+  /* DISTRIBUTION BAR */
+  .admission-reports-page .distribution-section {
+    gap: 0.35rem.
   }
 
-  .status-icon {
-    width: 34px;
-    height: 34px;
-
-    min-width: 34px;
+  .admission-reports-page .distribution-bar {
+    height: 20px.
   }
 
-  .status-count {
-    font-size: 1.3rem;
+  .admission-reports-page .distribution-segment {
+    font-size: 0.55rem.
   }
 
-  .status-label {
-    font-size: 0.72rem;
+  .admission-reports-page .legend-row {
+    gap: 0.6rem.
+  }
+
+  .admission-reports-page .legend-item {
+    font-size: 0.62rem.
+  }
+
+  .admission-reports-page .legend-color {
+    width: 7px.
+    height: 7px.
+  }
+
+  .admission-reports-page .legend-count {
+    font-size: 0.68rem.
+  }
+
+  .admission-reports-page .legend-percent {
+    font-size: 0.58rem.
   }
 
 
-  /* ================= FOOTER ================= */
+  /* COURSE CHART */
+  .admission-reports-page .course-chart-header {
+    gap: 0.4rem.
+  }
 
-  .footer-note {
-    font-size: 0.72rem;
-    padding: 0.7rem;
+  .admission-reports-page .course-total-pill {
+    padding: 0.18rem 0.5rem.
+    font-size: 0.62rem.
+  }
+
+  .admission-reports-page .course-chart-wrap {
+    min-height: 160px.
+  }
+
+  .admission-reports-page .course-empty-state {
+    padding: 1rem 0.7rem.
+    font-size: 0.7rem.
+  }
+
+  .admission-reports-page .overview-footer {
+    margin-top: 0.3rem.
+    padding-top: 0.3rem.
+  }
+
+  .admission-reports-page .overview-note {
+    font-size: 0.62rem.
+  }
+
+  .admission-reports-page .note-icon {
+    font-size: 0.7rem.
+  }
+
+
+  /* FOOTER */
+  .admission-reports-page .footer-note {
+    font-size: 0.62rem.
+    padding: 0.55rem.
   }
 }
 
+
+/* MEDIUM DESKTOP: 1025px - 1600px */
 @media (min-width: 1025px) and (max-width: 1600px) {
-  .stats-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  .admission-reports-page .stats-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   }
 
-  .metrics-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  }
-
-  .stat-card,
-  .metric-item,
-  .stat-card-header,
-  .stat-card-body,
-  .metric-content {
+  .admission-reports-page .stat-card,
+  .admission-reports-page .stat-card-header,
+  .admission-reports-page .stat-card-body {
     min-width: 0;
   }
 
-  .stat-title,
-  .metric-label,
-  .metric-description,
-  .stat-trend {
+  .admission-reports-page .stat-title,
+  .admission-reports-page .stat-trend {
     overflow-wrap: normal;
     word-break: normal;
   }
 }
 
+
+/* EXTRA SMALL: max-width: 360px */
 @media (max-width: 360px) {
-  .stats-grid {
+  .admission-reports-page .stats-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .stat-card {
+  .admission-reports-page .stat-card {
     grid-template-columns: minmax(0, 1fr) !important;
     min-width: 0;
   }
 
-  .stat-card-header {
-    padding: 0.65rem !important;
+  .admission-reports-page .stat-card-header {
+    padding: 0.55rem !important;
   }
 
-  .stat-title {
+  .admission-reports-page .stat-title {
     overflow-wrap: normal;
     word-break: normal;
   }
 
-  .stat-card-body {
+  .admission-reports-page .stat-card-body {
     min-width: 0 !important;
-    padding: 0 0.65rem 0.65rem !important;
+    padding: 0 0.55rem 0.55rem !important;
     flex-direction: row !important;
     align-items: center !important;
     justify-content: space-between !important;
-    gap: 0.4rem;
-    text-align: left;
+    gap: 0.35rem;
+    text-align: left.
   }
 
-  .stat-value {
-    margin: 0;
-    font-size: 1.4rem;
+  .admission-reports-page .stat-value {
+    margin: 0.
+    font-size: 1.25rem.
   }
 
-  .stat-trend {
-    justify-content: flex-start;
-    white-space: normal;
-    overflow-wrap: normal;
-    text-align: left;
+  .admission-reports-page .stat-trend {
+    justify-content: flex-start.
+    white-space: normal.
+    overflow-wrap: normal.
+    text-align: left.
   }
 }
 
-.erp-container {
-  box-sizing: border-box;
-  padding: 1rem 1.5rem 1.5rem;
-  background: linear-gradient(135deg, #f7fafb 0%, #edf3f5 100%);
+
+/* ================= ERP CONTAINER OVERRIDES (scoped) ================= */
+.admission-reports-page {
+  box-sizing: border-box.
+  padding: 0.75rem 1rem 1rem.
+  background: linear-gradient(135deg, #f7fafb 0%, #edf3f5 100%).
 }
-.erp-container .stats-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
-  margin-bottom: 1rem;
+
+.admission-reports-page .stats-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr)).
+  gap: 0.85rem.
+  margin-bottom: 1rem.
 }
-.erp-container .stat-card {
-  min-width: 0;
-  min-height: 150px;
-  border: 1px solid #e1e9ed;
-  border-radius: 14px;
-  box-shadow: 0 4px 14px rgba(15, 58, 74, 0.06);
+
+.admission-reports-page .stat-card {
+  min-width: 0.
+  min-height: 148px.
+  border: 1px solid #e1e9ed.
+  border-radius: 12px.
+  box-shadow: 0 3px 12px rgba(15, 58, 74, 0.05).
 }
-.erp-container .stat-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 18px rgba(15, 58, 74, 0.1);
+
+.admission-reports-page .stat-card:hover {
+  transform: translateY(-2px).
+  box-shadow: 0 6px 16px rgba(15, 58, 74, 0.08).
 }
-.erp-container .stat-card-header {
-  gap: 0.7rem;
-  padding: 1rem 1.1rem 0.65rem;
-  border: 0;
+
+.admission-reports-page .stat-card-header {
+  gap: 0.6rem.
+  padding: 0.85rem 0.95rem.
+  border: 0.
 }
-.erp-container .stat-icon-wrapper {
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-  font-size: 1.15rem;
+
+.admission-reports-page .stat-icon-wrapper {
+  width: 38px.
+  height: 38px.
+  border-radius: 11px.
+  font-size: 1.05rem.
 }
-.erp-container .stat-title {
-  color: #355360;
-  font-size: 0.88rem;
+
+.admission-reports-page .stat-title {
+  color: #355360.
+  font-size: 0.82rem.
 }
-.erp-container .stat-card-body {
-  justify-content: flex-start;
-  padding: 0.15rem 1.1rem 1rem;
+
+.admission-reports-page .stat-card-body {
+  justify-content: flex-start.
+  padding: 0.15rem 0.95rem 0.85rem.
 }
-.erp-container .stat-value {
-  margin-bottom: 0.35rem;
-  color: #164e63;
-  font-size: 2rem;
+
+.admission-reports-page .stat-value {
+  margin-bottom: 0.3rem.
+  color: #164e63.
+  font-size: 1.8rem.
 }
-.erp-container .stat-trend {
-  font-size: 0.78rem;
+
+.admission-reports-page .stat-trend {
+  font-size: 0.7rem.
 }
-.erp-container .info-banner {
-  margin-bottom: 1rem;
-  border-color: #d7e7ec;
-  border-left-color: #247a92;
-  background: #f2f8fa;
-  box-shadow: 0 3px 12px rgba(15, 58, 74, 0.045);
+
+.admission-reports-page .info-banner {
+  margin-bottom: 1rem.
+  border-color: #d7e7ec.
+  border-left-color: #247a92.
+  background: #f2f8fa.
+  box-shadow: 0 2px 10px rgba(15, 58, 74, 0.04).
 }
-.erp-container .info-icon {
-  width: 36px;
-  height: 36px;
-  background: #e0eff3;
-  color: #17637b;
+
+.admission-reports-page .info-icon {
+  width: 32px.
+  height: 32px.
+  background: #e0eff3.
+  color: #17637b.
 }
-.erp-container .info-content {
-  color: #385967;
-  font-size: 0.88rem;
+
+.admission-reports-page .info-content {
+  color: #385967.
+  font-size: 0.82rem.
 }
-.erp-container .erp-card {
-  margin-bottom: 1rem;
-  border: 1px solid #e1e9ed;
-  border-radius: 14px;
-  box-shadow: 0 5px 17px rgba(15, 58, 74, 0.06);
+
+.admission-reports-page .erp-card {
+  margin-bottom: 1rem.
+  border: 1px solid #e1e9ed.
+  border-radius: 13px.
+  box-shadow: 0 4px 14px rgba(15, 58, 74, 0.05).
 }
-.erp-container .erp-card-header {
-  padding: 1rem 1.25rem;
-  border-color: #e4ecef;
-  background: linear-gradient(135deg, #f8fbfc 0%, #f1f7f8 100%);
+
+.admission-reports-page .erp-card-header {
+  padding: 0.9rem 1.15rem.
+  border-color: #e4ecef.
+  background: linear-gradient(135deg, #f8fbfc 0%, #f1f7f8 100%).
 }
-.erp-container .erp-card-header h3 {
-  color: #164e63;
-  font-size: 1.1rem;
+
+.admission-reports-page .erp-card-header h3 {
+  color: #164e63.
+  font-size: 1rem.
 }
-.erp-container .erp-card-icon {
-  color: #17637b;
+
+.admission-reports-page .erp-card-icon {
+  color: #17637b.
 }
-.erp-container .erp-card-body {
-  padding: 1.1rem 1.25rem;
+
+.admission-reports-page .erp-card-body {
+  padding: 1rem 1.15rem.
 }
-.erp-container .metrics-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.75rem;
+
+.admission-reports-page .distribution-section {
+  display: flex.
+  flex-direction: column.
+  gap: 0.7rem.
 }
-.erp-container .metric-item {
-  min-width: 0;
-  gap: 0.75rem;
-  padding: 0.9rem;
-  border-color: #e2eaee;
-  background: #f8fafb;
+
+.admission-reports-page .distribution-bar-container {
+  width: 100%.
 }
-.erp-container .metric-item:hover {
-  transform: translateY(-1px);
-  background: #f3f8fa;
+
+.admission-reports-page .distribution-bar {
+  display: flex.
+  width: 100%.
+  height: 30px.
+  border-radius: 8px.
+  background: #f0f2f5.
+  overflow: hidden.
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.04).
 }
-.erp-container .metric-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  font-size: 1.05rem;
+
+.admission-reports-page .distribution-segment {
+  height: 100%.
+  display: flex.
+  align-items: center.
+  justify-content: center.
+  color: white.
+  font-size: 0.7rem.
+  font-weight: 600.
+  white-space: nowrap.
+  min-width: 0.
+  transition: width 0.4s ease.
 }
-.erp-container .metric-content {
-  min-width: 0;
+
+.admission-reports-page .distribution-segment.approved {
+  background: linear-gradient(135deg, #4caf50 0%, #43a047 100%).
 }
-.erp-container .metric-label {
-  color: #526b76;
-  font-size: 0.8rem;
+
+.admission-reports-page .distribution-segment.pending {
+  background: linear-gradient(135deg, #ff9800 0%, #f57c00 100%).
 }
-.erp-container .metric-value {
-  margin-bottom: 0.15rem;
-  color: #164e63;
-  font-size: 1.3rem;
+
+.admission-reports-page .distribution-segment.rejected {
+  background: linear-gradient(135deg, #dc3545 0%, #c82333 100%).
 }
-.erp-container .metric-description {
-  color: #71838b;
-  font-size: 0.75rem;
+
+.admission-reports-page .distribution-empty {
+  width: 100%.
+  height: 100%.
+  display: flex.
+  align-items: center.
+  justify-content: center.
+  color: #9ca3af.
+  font-size: 0.8rem.
+  font-weight: 500.
 }
-.erp-container .status-overview {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.75rem;
-  margin-bottom: 0;
+
+.admission-reports-page .distribution-legend {
+  padding-top: 0.35rem.
 }
-.erp-container .status-item {
-  min-width: 0;
-  min-height: 78px;
-  gap: 0.7rem;
-  padding: 0.85rem;
-  border: 1px solid #e4eaee;
-  border-radius: 11px;
-  background: #fbfcfd;
+
+.admission-reports-page .legend-row {
+  display: flex.
+  justify-content: center.
+  gap: 1.5rem.
+  flex-wrap: wrap.
 }
-.erp-container .status-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  font-size: 1.05rem;
+
+.admission-reports-page .legend-item {
+  display: flex.
+  align-items: center.
+  gap: 0.4rem.
+  font-size: 0.8rem.
+  color: #374151.
+  white-space: nowrap.
 }
-.erp-container .status-count {
-  color: #164e63;
-  font-size: 1.35rem;
-  line-height: 1.2;
+
+.admission-reports-page .legend-color {
+  width: 12px.
+  height: 12px.
+  border-radius: 3px.
+  flex-shrink: 0.
 }
-.erp-container .status-label {
-  font-size: 0.78rem;
+
+.admission-reports-page .legend-color.approved {
+  background: #4caf50.
 }
-.erp-container .status-bar {
-  height: 3px;
+
+.admission-reports-page .legend-color.pending {
+  background: #ff9800.
 }
-.erp-container .overview-footer {
-  flex-wrap: wrap;
-  gap: 0.75rem 1rem;
-  margin-top: 0.85rem;
-  padding-top: 0.8rem;
-  border-color: #e7edf0;
+
+.admission-reports-page .legend-color.rejected {
+  background: #dc3545.
 }
-.erp-container .overview-note,
-.erp-container .legend-item {
-  color: #657b85;
-  font-size: 0.8rem;
+
+.admission-reports-page .legend-label {
+  font-weight: 500.
 }
-.erp-container .overview-legend {
-  gap: 1rem;
+
+.admission-reports-page .legend-count {
+  font-weight: 700.
+  color: #1a4b6d.
 }
-.erp-container .footer-note {
-  margin-top: 0.75rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid #dce8ed;
-  border-left: 3px solid #247a92;
-  border-radius: 11px;
-  background: #f2f8fa;
-  color: #45636f;
-  box-shadow: 0 3px 12px rgba(15, 58, 74, 0.04);
-  font-size: 0.82rem;
+
+.admission-reports-page .legend-percent {
+  color: #6c757d.
+  font-weight: 500.
 }
-.erp-container .footer-note .note-icon {
-  color: #247a92;
+
+.admission-reports-page .footer-note {
+  margin-top: 0.65rem.
+  padding: 0.65rem 0.9rem.
+  border: 1px solid #dce8ed.
+  border-left: 3px solid #247a92.
+  border-radius: 10px.
+  background: #f2f8fa.
+  color: #45636f.
+  box-shadow: 0 2px 10px rgba(15, 58, 74, 0.03).
+  font-size: 0.78rem.
 }
-.erp-container .refresh-btn {
-  background: #e2f0f3;
-  color: #17637b;
+
+.admission-reports-page .footer-note .note-icon {
+  color: #247a92.
 }
-.erp-container .refresh-btn:hover {
-  background: #d3e8ed;
+
+.admission-reports-page .refresh-btn {
+  background: #e2f0f3.
+  color: #17637b.
 }
-.erp-container .course-chart-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
+
+.admission-reports-page .refresh-btn:hover {
+  background: #d3e8ed.
 }
-.erp-container .course-total-pill {
-  padding: 0.3rem 0.75rem;
-  border-radius: 9999px;
-  background: #e6f1f5;
-  color: #0f3a4a;
-  font-size: 0.8rem;
-  font-weight: 600;
+
+.admission-reports-page .course-chart-header {
+  display: flex.
+  align-items: center.
+  justify-content: space-between.
+  gap: 0.6rem.
+  flex-wrap: wrap.
 }
-.erp-container .course-chart-wrap {
-  width: 100%;
-  min-height: 220px;
+
+.admission-reports-page .course-total-pill {
+  padding: 0.25rem 0.65rem.
+  border-radius: 9999px.
+  background: #e6f1f5.
+  color: #0f3a4a.
+  font-size: 0.75rem.
+  font-weight: 600.
 }
-.erp-container .course-empty-state {
-  padding: 2rem 1rem;
-  text-align: center;
-  color: #64748b;
-  font-size: 0.9rem;
+
+.admission-reports-page .course-chart-wrap {
+  width: 100%.
+  min-height: 200px.
 }
+
+.admission-reports-page .course-empty-state {
+  padding: 1.5rem 1rem.
+  text-align: center.
+  color: #64748b.
+  font-size: 0.85rem.
+}
+
 @media (max-width: 1024px) {
-  .erp-container .stats-grid,
-  .erp-container .metrics-grid,
-  .erp-container .status-overview {
+  .admission-reports-page .stats-grid,
+  .admission-reports-page .distribution-legend {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
 @media (max-width: 768px) {
-  .erp-container {
-    padding: 0.75rem;
+  .admission-reports-page {
+    padding: 0.6rem;
   }
-  .erp-container .stats-grid,
-  .erp-container .metrics-grid,
-  .erp-container .status-overview {
-    gap: 0.65rem;
+  .admission-reports-page .stats-grid,
+  .admission-reports-page .distribution-legend {
+    gap: 0.55rem;
   }
-  .erp-container .stat-card {
-    min-height: 132px;
+  .admission-reports-page .stat-card {
+    padding: 1rem 1.1rem;
   }
-  .erp-container .erp-card-body {
-    padding: 0.9rem;
+  .admission-reports-page .erp-card-body {
+    padding: 0.85rem;
   }
-  .erp-container .footer-note {
+  .admission-reports-page .footer-note {
     align-items: flex-start;
-    font-size: 0.76rem;
+    font-size: 0.72rem;
   }
 }
+
 @media (max-width: 480px) {
-  .erp-container .stats-grid,
-  .erp-container .metrics-grid,
-  .erp-container .status-overview {
+  .admission-reports-page .stats-grid,
+  .admission-reports-page .distribution-legend {
     grid-template-columns: minmax(0, 1fr);
   }
-  .erp-container .stat-card {
-    min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
+  .admission-reports-page .stat-card {
+    padding: 0.85rem 1rem;
+    gap: 0.75rem;
   }
-  .erp-container .stat-card-header {
-    padding: 0.8rem;
+  .admission-reports-page .stat-card-icon {
+    width: 36px;
+    height: 36px;
+    font-size: 0.9rem;
   }
-  .erp-container .stat-card-body {
-    align-items: flex-end;
-    padding: 0.7rem 0.8rem;
-    text-align: right;
+  .admission-reports-page .stat-card-label {
+    font-size: 16px;
   }
-  .erp-container .stat-value {
+  .admission-reports-page .stat-card-value {
     font-size: 1.5rem;
   }
-  .erp-container .status-item {
-    min-height: 68px;
+  .admission-reports-page .stat-card-description {
+    font-size: 0.7rem;
   }
 }
-      `}</style>
+
+            `}</style>
     </div>
   );
 }

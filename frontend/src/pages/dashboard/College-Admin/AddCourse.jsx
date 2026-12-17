@@ -24,6 +24,19 @@ import {
   FaCalendarAlt
 } from "react-icons/fa";
 
+const PROGRAM_LEVEL_OPTIONS = [
+  { value: "UG", label: "Undergraduate (UG)" },
+  { value: "PG", label: "Postgraduate (PG)" },
+  { value: "DIPLOMA", label: "Diploma" },
+  { value: "PHD", label: "PhD" },
+];
+
+// Department programsOffered uses UG/PG/Diploma/PhD; course programLevel uses uppercase enum
+const normalizeProgramLevels = (levels) =>
+  (Array.isArray(levels) ? levels : [])
+    .map((level) => String(level).trim().toUpperCase())
+    .filter(Boolean);
+
 export default function AddCourse() {
   const { user } = useContext(AuthContext);
   const navigate = useNavigate();
@@ -100,6 +113,10 @@ export default function AddCourse() {
     deptSanctionedIntake !== null && deptAllocatedCapacity !== null
       ? Math.max(0, deptSanctionedIntake - deptAllocatedCapacity)
       : null;
+  const offeredProgramLevels = normalizeProgramLevels(selectedDept?.programsOffered);
+  const isProgramLevelRestricted = Boolean(
+    formData.department_id && offeredProgramLevels.length
+  );
 
   /* ================= AUTO-GENERATE COURSE CODE ================= */
   useEffect(() => {
@@ -144,8 +161,20 @@ export default function AddCourse() {
       [name]: value
     }));
 
-    // Reset code when department or name changes
-    if (name === "department_id" || name === "name") {
+    // Reset code when department or name changes.
+    // Selecting a department also clears the program level when it is not offered there.
+    if (name === "department_id") {
+      const dept = departments.find((dep) => String(dep._id) === String(value));
+      const offered = normalizeProgramLevels(dept?.programsOffered);
+      setFormData((prev) => ({
+        ...prev,
+        code: "",
+        ...(offered.length &&
+        !offered.includes(String(prev.programLevel).toUpperCase())
+          ? { programLevel: "" }
+          : {}),
+      }));
+    } else if (name === "name") {
       setFormData((prev) => ({
         ...prev,
         code: ""
@@ -164,6 +193,16 @@ export default function AddCourse() {
 
     if (!formData.department_id) {
       setError("Please select a department");
+      return;
+    }
+
+    if (
+      isProgramLevelRestricted &&
+      !offeredProgramLevels.includes(String(formData.programLevel).toUpperCase())
+    ) {
+      setError(
+        `Program level "${String(formData.programLevel || "—").toUpperCase()}" is not offered by the "${selectedDept.name}" department. Offered program levels: ${offeredProgramLevels.join(", ")}. Please select a valid program level.`
+      );
       return;
     }
 
@@ -475,10 +514,17 @@ if (loadingDeps) {
                     value={formData.programLevel}
                     onChange={handleChange}
                   >
-                    <option value="UG">Undergraduate (UG)</option>
-                    <option value="PG">Postgraduate (PG)</option>
-                    <option value="DIPLOMA">Diploma</option>
-                    <option value="PHD">PhD</option>
+                    <option value="" disabled>Select program level</option>
+                    {PROGRAM_LEVEL_OPTIONS.map((option) => {
+                      const isNotOffered =
+                        isProgramLevelRestricted &&
+                        !offeredProgramLevels.includes(option.value);
+                      return (
+                        <option key={option.value} value={option.value} disabled={isNotOffered}>
+                          {isNotOffered ? `${option.label} — Not offered` : option.label}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               </div>

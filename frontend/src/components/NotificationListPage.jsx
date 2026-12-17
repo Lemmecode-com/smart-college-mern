@@ -934,12 +934,12 @@ export default function NotificationListPage({ role = "college-admin" }) {
           {/* ================= PAGINATION ================= */}
           {totalPages > 1 && (
             <div
-              className="pagination-wrapper"
-              style={{
-                display: "flex",
-                justifyContent: "center",
-                marginTop: "2rem",
-              }}
+              // className="pagination-wrapper"
+              // // style={{
+              // //   display: "flex",
+              // //   justifyContent: "center",
+              // //   marginTop: "2rem",
+              // // }}
             >
               <Pagination
                 page={currentPage}
