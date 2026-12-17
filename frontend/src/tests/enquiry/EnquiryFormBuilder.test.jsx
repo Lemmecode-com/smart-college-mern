@@ -125,17 +125,26 @@ describe("EnquiryFormBuilder (#615 Step 3)", () => {
     container.remove();
   });
 
-  it("updates live preview when toggling required and reordering fields, and publishes only after confirm", async () => {
+  it("toggles required, reorders fields, renders without live preview, and publishes only after confirm", async () => {
     await act(async () => {
       root.render(renderBuilder({ role: "COLLEGE_ADMIN", collegeCode: "novaa01" }));
     });
 
     expect(container.querySelector('[data-testid="config-status-badge"]').textContent).toContain("Draft");
+    expect(container.querySelector('[data-testid="live-preview-panel"]')).toBeNull();
+    expect(container.querySelector('[data-testid="tab-fields"]').getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector('[data-testid="tab-settings"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="tab-share"]')).toBeTruthy();
 
-    const preview = container.querySelector('[data-testid="live-preview-panel"]');
-    const initialLabels = Array.from(preview.querySelectorAll("label")).map((l) => l.textContent);
-    expect(initialLabels[0]).toContain("Full Name");
-    expect(initialLabels[1]).toBe("Email Address");
+    // Compact card starts collapsed and expands on clicking Edit
+    const fullNameEditBtn = container.querySelector('button[aria-label="Edit Full Name"]');
+    expect(fullNameEditBtn.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => {
+      fullNameEditBtn.click();
+    });
+    expect(
+      container.querySelector('button[aria-label="Collapse Full Name"]').getAttribute("aria-expanded")
+    ).toBe("true");
 
     // Toggle Required on Email Address (2nd field)
     const emailCard = container.querySelector('[data-testid="builder-field-email"]');
@@ -143,6 +152,7 @@ describe("EnquiryFormBuilder (#615 Step 3)", () => {
     await act(async () => {
       requiredInput.click();
     });
+    expect(requiredInput.checked).toBe(true);
 
     // Move Full Name down so Email Address moves to index 0
     const moveDownBtn = container.querySelector('button[aria-label="Move Full Name down"]');
@@ -150,9 +160,9 @@ describe("EnquiryFormBuilder (#615 Step 3)", () => {
       moveDownBtn.click();
     });
 
-    const updatedLabels = Array.from(preview.querySelectorAll("label")).map((l) => l.textContent);
-    expect(updatedLabels[0]).toContain("Email Address*");
-    expect(updatedLabels[1]).toContain("Full Name");
+    const cards = Array.from(container.querySelectorAll('[data-testid^="builder-field-"]'));
+    expect(cards[0].getAttribute("data-testid")).toBe("builder-field-email");
+    expect(cards[1].getAttribute("data-testid")).toBe("builder-field-fullName");
 
     // Click Publish -> ConfirmModal opens, publishConfig NOT called yet
     const publishHeaderBtn = Array.from(container.querySelectorAll("button")).find(
@@ -191,49 +201,61 @@ describe("EnquiryFormBuilder (#615 Step 3)", () => {
     expect(publishBtn.disabled).toBe(true);
   });
 
-  it("saves duplicatePolicy, spamProtection, and field validation rules in payload", async () => {
+  it("saves duplicatePolicy, preserves stored CAPTCHA value when disabled Coming soon, and saves field validation rules", async () => {
+    mockGetConfig.mockResolvedValueOnce({
+      ...SAMPLE_CONFIG,
+      spamProtection: { honeypotEnabled: true, captchaEnabled: true },
+    });
+
     await act(async () => {
       root.render(renderBuilder({ role: "COLLEGE_ADMIN", collegeCode: "novaa01" }));
     });
 
-    // Set Min Length on fullName
+    // Expand Full Name and set Min Length
+    const editBtn = container.querySelector('button[aria-label="Edit Full Name"]');
+    await act(async () => {
+      editBtn.click();
+    });
     const minLenInput = container.querySelector('input[aria-label="Min Length for fullName"]');
     expect(minLenInput).not.toBeNull();
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value"
+    ).set;
     await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(
-        window.HTMLInputElement.prototype,
-        "value"
-      ).set;
       setter.call(minLenInput, "3");
       minLenInput.dispatchEvent(new Event("input", { bubbles: true }));
       minLenInput.dispatchEvent(new Event("change", { bubbles: true }));
     });
 
-    // Open Advanced Settings and toggle CAPTCHA + change duplicate windowDays
-    const advHeader = Array.from(container.querySelectorAll(".card-header")).find((h) =>
-      h.textContent.includes("Advanced Settings")
-    );
+    // Switch to Settings & Notifications tab and test windowDays clearing/typing + disabled Coming soon CAPTCHA
+    const settingsTab = container.querySelector('[data-testid="tab-settings"]');
     await act(async () => {
-      advHeader.click();
+      settingsTab.click();
     });
+    expect(settingsTab.getAttribute("aria-selected")).toBe("true");
 
     const windowInput = container.querySelector(
       'input[aria-label="Duplicate detection window days"]'
     );
     await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(
-        window.HTMLInputElement.prototype,
-        "value"
-      ).set;
+      setter.call(windowInput, "");
+      windowInput.dispatchEvent(new Event("input", { bubbles: true }));
+      windowInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(windowInput.value).toBe("");
+
+    await act(async () => {
       setter.call(windowInput, "14");
       windowInput.dispatchEvent(new Event("input", { bubbles: true }));
       windowInput.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    expect(windowInput.value).toBe("14");
 
     const captchaSwitch = container.querySelector("#captcha-enabled-switch");
-    await act(async () => {
-      captchaSwitch.click();
-    });
+    expect(captchaSwitch.disabled).toBe(true);
+    expect(captchaSwitch.checked).toBe(true);
+    expect(container.textContent).toContain("Coming soon");
 
     const saveBtn = Array.from(container.querySelectorAll("button")).find((b) =>
       b.textContent.includes("Save Draft")
@@ -254,5 +276,144 @@ describe("EnquiryFormBuilder (#615 Step 3)", () => {
       honeypotEnabled: true,
       captchaEnabled: true,
     });
+  });
+
+  it("keeps unsaved values across tab switches and opens the offending tab on save/publish failure", async () => {
+    await act(async () => {
+      root.render(renderBuilder({ role: "COLLEGE_ADMIN", collegeCode: "novaa01" }));
+    });
+
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value"
+    ).set;
+
+    const settingsTab = container.querySelector('[data-testid="tab-settings"]');
+    const fieldsTab = container.querySelector('[data-testid="tab-fields"]');
+
+    // Switch to Settings, edit Form Title, clear it to trigger cross-tab validation failure
+    await act(async () => {
+      settingsTab.click();
+    });
+    const titleInput = container.querySelector('input[aria-label="Form Title"]');
+    await act(async () => {
+      setter.call(titleInput, "Draft Title Held");
+      titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+      titleInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    await act(async () => {
+      fieldsTab.click();
+    });
+    await act(async () => {
+      settingsTab.click();
+    });
+    expect(titleInput.value).toBe("Draft Title Held");
+
+    // Set invalid title "", go to Fields tab, click Save Draft -> switches back to Settings tab with error
+    await act(async () => {
+      setter.call(titleInput, "");
+      titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+      titleInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      fieldsTab.click();
+    });
+    expect(fieldsTab.getAttribute("aria-selected")).toBe("true");
+
+    const saveBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Save Draft")
+    );
+    await act(async () => {
+      saveBtn.click();
+    });
+
+    expect(settingsTab.getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector("#settings-title-err").textContent).toContain(
+      "Form title is required"
+    );
+    expect(mockSaveConfig).not.toHaveBeenCalled();
+
+    // Restore valid title, go to Settings tab, trigger publish server error on Fields -> switches to Fields tab
+    await act(async () => {
+      setter.call(titleInput, "Valid Form");
+      titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+      titleInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    mockPublishConfig.mockRejectedValueOnce({
+      response: {
+        status: 400,
+        data: {
+          code: "ENQUIRY_CONFIG_INVALID",
+          message: "Cannot publish: at least one of email or phone must be enabled",
+        },
+      },
+    });
+
+    const publishHeaderBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent.trim() === "Publish"
+    );
+    await act(async () => {
+      publishHeaderBtn.click();
+    });
+    const confirmBtn = Array.from(document.body.querySelectorAll("button")).filter(
+      (b) => b.textContent.trim() === "Publish"
+    ).pop();
+    await act(async () => {
+      confirmBtn.click();
+    });
+
+    expect(mockSaveConfig).toHaveBeenCalledTimes(1);
+    expect(container.textContent).not.toContain("Unsaved changes");
+    expect(fieldsTab.getAttribute("aria-selected")).toBe("true");
+    expect(container.textContent).toContain(
+      "Cannot publish: at least one of email or phone must be enabled"
+    );
+  });
+
+  it("shows inline custom field errors and allows http://localhost embed domains in DEV", async () => {
+    await act(async () => {
+      root.render(renderBuilder({ role: "COLLEGE_ADMIN", collegeCode: "novaa01" }));
+    });
+
+    const addCustomBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Add custom field")
+    );
+    await act(async () => {
+      addCustomBtn.click();
+    });
+    const confirmAddCustomBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent.trim() === "Add Field"
+    );
+    await act(async () => {
+      confirmAddCustomBtn.click();
+    });
+
+    expect(container.querySelector("#custom-label-err").textContent).toContain(
+      "Custom field label is required"
+    );
+
+    const settingsTab = container.querySelector('[data-testid="tab-settings"]');
+    await act(async () => {
+      settingsTab.click();
+    });
+
+    const domainInput = container.querySelector('input[aria-label="Allowed embed domain"]');
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value"
+    ).set;
+    await act(async () => {
+      setter.call(domainInput, "http://localhost:3000");
+      domainInput.dispatchEvent(new Event("input", { bubbles: true }));
+      domainInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    const addDomainBtn = domainInput.parentElement.querySelector("button");
+    await act(async () => {
+      addDomainBtn.click();
+    });
+    expect(container.textContent).toContain("http://localhost:3000");
+    expect(container.querySelector("#domain-err")).toBeNull();
   });
 });

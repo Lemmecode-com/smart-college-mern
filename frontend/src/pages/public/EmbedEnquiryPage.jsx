@@ -47,8 +47,8 @@ export default function EmbedEnquiryPage() {
   return (
     <div
       ref={formContainerRef}
-      className="bg-transparent"
-      style={{ minHeight: "100vh", width: "100%" }}
+      className="bg-transparent p-2"
+      style={{ width: "100%" }}
       data-testid="embed-enquiry-page"
     >
       <PublicEnquiryFormContainer

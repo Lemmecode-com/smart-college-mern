@@ -18,7 +18,16 @@
   --enq-teal-tint: #f0f9fc;
   --enq-border: #e6e8ec;
   --enq-text: #1f2530;
-  --enq-muted: #64748b;
+  --enq-muted: #475569;
+}
+
+.enq-page .text-muted {
+  color: #475569 !important;
+}
+
+.enq-page :focus-visible {
+  outline: 3px solid #3db5e6;
+  outline-offset: 2px;
 }
 
 /* Header Action Buttons inside dark teal PageHeader */
@@ -210,7 +219,7 @@
 
 .enq-status-NEW { background: #e0f2fe; color: #0369a1; }
 .enq-status-CONTACTED { background: #e0f7fc; color: #0e7490; }
-.enq-status-FOLLOW_UP { background: #fef3c7; color: #b45309; }
+.enq-status-FOLLOW_UP { background: #fef3c7; color: #92400e; }
 .enq-status-CONVERTED { background: #dcfce7; color: #15803d; }
 .enq-status-NOT_INTERESTED { background: #f1f5f9; color: #475569; }
 .enq-status-INVALID { background: #fee2e2; color: #b91c1c; }
@@ -263,6 +272,87 @@
 
 .enq-table tbody tr:hover {
   background-color: #f4fafc !important;
+}
+
+.enq-table tbody tr[tabindex]:focus-visible {
+  outline: 2px solid #0f3a4a;
+  outline-offset: -2px;
+  background-color: #f0f9fc !important;
+}
+
+/* Mobile stacked card table at <768px (375px viewport) */
+@media (max-width: 767.98px) {
+  .enq-table-responsive {
+    overflow-x: visible !important;
+  }
+
+  .enq-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .enq-table,
+  .enq-table tbody,
+  .enq-table tr,
+  .enq-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .enq-table tbody {
+    padding: 0.75rem;
+    background: #f8fafc;
+  }
+
+  .enq-table tbody tr {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 0.5rem 0.85rem;
+    margin-bottom: 0.75rem;
+    box-shadow: 0 1px 3px rgba(15, 58, 74, 0.05);
+  }
+
+  .enq-table tbody tr:last-child {
+    margin-bottom: 0;
+  }
+
+  .enq-table tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.48rem 0 !important;
+    border-bottom: 1px solid #f1f5f9 !important;
+    text-align: right;
+  }
+
+  .enq-table tbody td:last-child {
+    border-bottom: 0 !important;
+  }
+
+  .enq-table tbody td[data-label]::before {
+    content: attr(data-label);
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #475569;
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .enq-table tbody td .d-flex.align-items-center {
+    justify-content: flex-end;
+    text-align: left;
+  }
 }
 
 .enq-avatar {
@@ -407,9 +497,101 @@
   border-color: #0f3a4a;
 }
 
-.enq-preview-mobile-frame {
-  max-width: 375px;
-  border: 2px solid #cbd5e1 !important;
-  border-radius: 22px !important;
-  box-shadow: 0 10px 24px rgba(15, 58, 74, 0.12);
+/* Form Builder 3-Tab Navigation */
+.enq-tablist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.35rem;
+  background: #ffffff;
+  border: 1px solid #e6e8ec;
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(15, 58, 74, 0.04);
+}
+
+.enq-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 42px;
+  padding: 0.5rem 1rem;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #1e293b;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.enq-tab-btn:hover:not(.is-active) {
+  background: #f0f9fc;
+  color: #0f3a4a;
+  border-color: #ccebf5;
+}
+
+.enq-tab-btn.is-active {
+  background: #0f3a4a;
+  color: #ffffff;
+  border-color: #0f3a4a;
+}
+
+@media (max-width: 575.98px) {
+  .enq-tab-btn {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+}
+
+/* Quick Filter Chips & Sortable Table Headers */
+.enq-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.32rem 0.72rem;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.enq-chip-btn:hover:not(.is-active) {
+  background: #f0f9fc;
+  border-color: #3db5e6;
+  color: #0f3a4a;
+}
+
+.enq-chip-btn.is-active {
+  background: #0f3a4a;
+  border-color: #0f3a4a;
+  color: #ffffff;
+}
+
+.enq-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.enq-sort-btn:hover {
+  color: #0f3a4a;
+}
+
+.enq-table-responsive tbody td .form-select-sm {
+  font-size: 0.78rem;
+  min-width: 118px;
 }

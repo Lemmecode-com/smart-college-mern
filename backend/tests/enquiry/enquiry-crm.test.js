@@ -1,6 +1,6 @@
 const request = require("supertest");
 const { connectTestDb, clearTestDb, closeTestDb } = require("../setup/testDb");
-const { createCollege, createUser } = require("../helpers/factories");
+const { createCollege, createUser, createDepartment, createCourse } = require("../helpers/factories");
 const CollegeEnquiry = require("../../src/models/collegeEnquiry.model");
 const EnquiryHistory = require("../../src/models/enquiryHistory.model");
 const AuditLog = require("../../src/models/auditLog.model");
@@ -139,6 +139,27 @@ describe("Enquiry CRM API", () => {
     expect(stats.body.data.byStatus.FOLLOW_UP).toBe(1);
   });
 
+  it("list: enriches departmentName and courseName scoped to collegeId", async () => {
+    const deptA = await createDepartment({ college_id: collegeA._id, name: "Computer Engineering" });
+    const courseA = await createCourse({ college_id: collegeA._id, department_id: deptA._id, name: "B.Tech CS" });
+    const deptB = await createDepartment({ college_id: collegeB._id, name: "Foreign Dept" });
+    const courseB = await createCourse({ college_id: collegeB._id, department_id: deptB._id, name: "Foreign Course" });
+
+    await seed({ fullName: "Enriched Student", departmentId: deptA._id, courseId: courseA._id });
+    await seed({ fullName: "Unlinked Student" });
+    await seed({ fullName: "Cross College Ref", departmentId: deptB._id, courseId: courseB._id });
+
+    const res = await agentA.get("/api/enquiries?limit=10").expect(200);
+    const byName = new Map(res.body.data.map((e) => [e.fullName, e]));
+
+    expect(byName.get("Enriched Student").departmentName).toBe("Computer Engineering");
+    expect(byName.get("Enriched Student").courseName).toBe("B.Tech CS");
+    expect(byName.get("Unlinked Student").departmentName).toBeNull();
+    expect(byName.get("Unlinked Student").courseName).toBeNull();
+    expect(byName.get("Cross College Ref").departmentName).toBeNull();
+    expect(byName.get("Cross College Ref").courseName).toBeNull();
+  });
+
   it("status: CONVERTED rejected, valid change writes history+audit, same status is no-op", async () => {
     const enq = await seed();
     const bad = await agentA.patch(`/api/enquiries/${enq._id}/status`).send({ status: "CONVERTED" }).expect(400);
@@ -194,6 +215,21 @@ describe("Enquiry CRM API", () => {
     expect(detail.body.data.notes[0].note).toBe("Called twice");
     expect(detail.body.data.history.length).toBeGreaterThanOrEqual(2);
     expect(new Date(detail.body.data.nextFollowUpDate).getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it("detail: enriches departmentName, courseName, and ASSIGNED history names scoped to college", async () => {
+    const deptA = await createDepartment({ college_id: collegeA._id, name: "Social Sciences" });
+    const courseA = await createCourse({ college_id: collegeA._id, department_id: deptA._id, name: "Bachelor of Arts (B.A.)" });
+    const enq = await seed({ departmentId: deptA._id, courseId: courseA._id });
+
+    await agentA.patch(`/api/enquiries/${enq._id}/assign`).send({ assignedTo: officerA._id.toString() }).expect(200);
+    const detail = await agentA.get(`/api/enquiries/${enq._id}`).expect(200);
+
+    expect(detail.body.data.departmentName).toBe("Social Sciences");
+    expect(detail.body.data.courseName).toBe("Bachelor of Arts (B.A.)");
+    const assignHist = detail.body.data.history.find((h) => h.eventType === "ASSIGNED");
+    expect(assignHist).toBeTruthy();
+    expect(assignHist.newValueName).toBe("Officer A");
   });
 
   it("staff-options: only own-college active COLLEGE_ADMIN/ADMISSION_OFFICER with {id,name,role}", async () => {

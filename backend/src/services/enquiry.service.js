@@ -3,6 +3,8 @@ const CollegeEnquiry = require("../models/collegeEnquiry.model");
 const EnquiryNote = require("../models/enquiryNote.model");
 const EnquiryHistory = require("../models/enquiryHistory.model");
 const User = require("../models/user.model");
+const Department = require("../models/department.model");
+const Course = require("../models/course.model");
 const AppError = require("../utils/AppError");
 const { ROLE } = require("../utils/constants");
 const {
@@ -101,24 +103,38 @@ const toListItem = (item) => {
   return obj;
 };
 
-const namesById = async (collegeId, ids) => {
+const namesById = async (collegeId, ids, Model = User) => {
   const map = new Map();
   const uniq = [...new Set((ids || []).filter(Boolean).map(String))].filter((i) =>
     mongoose.Types.ObjectId.isValid(i)
   );
   if (!uniq.length) return map;
-  const users = await User.find({ _id: { $in: uniq }, college_id: collegeId })
+  const docs = await Model.find({ _id: { $in: uniq }, college_id: collegeId })
     .select("name")
     .lean();
-  users.forEach((u) => map.set(String(u._id), u.name || ""));
+  docs.forEach((doc) => map.set(String(doc._id), doc.name || ""));
   return map;
 };
 
 const enrichAssigned = async (collegeId, items) => {
-  const names = await namesById(collegeId, items.map((i) => i.assignedTo));
+  const names = await namesById(collegeId, items.map((i) => i.assignedTo), User);
   return items.map((i) => ({
     ...i,
     assignedToName: i.assignedTo ? names.get(String(i.assignedTo)) || null : null,
+  }));
+};
+
+const enrichListMetadata = async (collegeId, items) => {
+  const [userNames, deptNames, courseNames] = await Promise.all([
+    namesById(collegeId, items.map((i) => i.assignedTo), User),
+    namesById(collegeId, items.map((i) => i.departmentId), Department),
+    namesById(collegeId, items.map((i) => i.courseId), Course),
+  ]);
+  return items.map((i) => ({
+    ...i,
+    assignedToName: i.assignedTo ? userNames.get(String(i.assignedTo)) || null : null,
+    departmentName: i.departmentId ? deptNames.get(String(i.departmentId)) || null : null,
+    courseName: i.courseId ? courseNames.get(String(i.courseId)) || null : null,
   }));
 };
 
@@ -233,7 +249,7 @@ const listEnquiries = async (collegeId, query = {}) => {
     CollegeEnquiry.countDocuments(filter),
   ]);
 
-  const enquiries = await enrichAssigned(collegeId, items.map(toListItem));
+  const enquiries = await enrichListMetadata(collegeId, items.map(toListItem));
   return {
     enquiries,
     pagination: {
@@ -290,11 +306,20 @@ const getEnquiryDetail = async (collegeId, id) => {
       .lean(),
   ]);
 
-  const [assignedNames, authorNames, performerNames] = await Promise.all([
-    namesById(collegeId, [enquiry.assignedTo]),
-    namesById(collegeId, notesRaw.map((n) => n.authorId)),
-    namesById(collegeId, historyRaw.map((h) => h.performedBy)),
-  ]);
+  const assignedHistoryUserIds = historyRaw
+    .filter((h) => h.eventType === "ASSIGNED")
+    .flatMap((h) => [h.oldValue, h.newValue])
+    .filter((v) => typeof v === "string" || (v && mongoose.Types.ObjectId.isValid(v)));
+
+  const [assignedNames, authorNames, performerNames, deptNames, courseNames, historyUserNames] =
+    await Promise.all([
+      namesById(collegeId, [enquiry.assignedTo]),
+      namesById(collegeId, notesRaw.map((n) => n.authorId)),
+      namesById(collegeId, historyRaw.map((h) => h.performedBy)),
+      namesById(collegeId, [enquiry.departmentId], Department),
+      namesById(collegeId, [enquiry.courseId], Course),
+      namesById(collegeId, assignedHistoryUserIds, User),
+    ]);
 
   const notes = notesRaw.map((n) => ({
     ...n,
@@ -303,12 +328,24 @@ const getEnquiryDetail = async (collegeId, id) => {
   const history = historyRaw.map((h) => ({
     ...h,
     performedByName: h.performedBy ? performerNames.get(String(h.performedBy)) || null : null,
+    ...(h.eventType === "ASSIGNED"
+      ? {
+          oldValueName: h.oldValue ? historyUserNames.get(String(h.oldValue)) || null : null,
+          newValueName: h.newValue ? historyUserNames.get(String(h.newValue)) || null : null,
+        }
+      : {}),
   }));
 
   return {
     ...toPublic(enquiry),
     assignedToName: enquiry.assignedTo
       ? assignedNames.get(String(enquiry.assignedTo)) || null
+      : null,
+    departmentName: enquiry.departmentId
+      ? deptNames.get(String(enquiry.departmentId)) || null
+      : null,
+    courseName: enquiry.courseId
+      ? courseNames.get(String(enquiry.courseId)) || null
       : null,
     notes,
     history,

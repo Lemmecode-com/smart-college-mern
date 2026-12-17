@@ -21,18 +21,14 @@ import {
   FaArrowDown,
   FaTrash,
   FaPlus,
-  FaDesktop,
-  FaMobileAlt,
   FaCopy,
-  FaChevronDown,
-  FaChevronUp,
   FaShareAlt,
   FaSlidersH,
   FaListUl,
   FaCog,
-  FaEye,
   FaExternalLinkAlt,
   FaEnvelopeOpenText,
+  FaEdit,
 } from "react-icons/fa";
 import { toast } from "react-toastify";
 import Breadcrumb from "../../../components/Breadcrumb";
@@ -40,7 +36,6 @@ import PageHeader from "../../../components/PageHeader";
 import Loading from "../../../components/Loading";
 import ApiError from "../../../components/ApiError";
 import ConfirmModal from "../../../components/ConfirmModal";
-import DynamicEnquiryForm from "../../../components/enquiry/DynamicEnquiryForm";
 import { AuthContext } from "../../../auth/AuthContext";
 import {
   getConfig,
@@ -71,7 +66,11 @@ const validateEmbedOrigin = (raw) => {
     };
   }
   if (parsed.protocol !== "https:") {
-    return { valid: false, error: "Only https:// origins are allowed" };
+    const isLocalhost =
+      parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    if (parsed.protocol !== "http:" || !isLocalhost || !import.meta.env.DEV) {
+      return { valid: false, error: "Only https:// origins are allowed" };
+    }
   }
   if (
     (parsed.pathname && parsed.pathname !== "/") ||
@@ -244,6 +243,128 @@ const buildSavePayload = (draft) => ({
   },
 });
 
+const validateBeforeSave = (draft) => {
+  if (!String(draft?.title || "").trim()) {
+    return {
+      tab: "settings",
+      settingsErrors: { title: "Form title is required" },
+      message: "Form title is required",
+    };
+  }
+
+  if (draft?.duplicatePolicy?.enabled !== false) {
+    const rawDays = draft?.duplicatePolicy?.windowDays;
+    const parsedDays = Number(rawDays);
+    if (
+      rawDays === "" ||
+      rawDays === null ||
+      rawDays === undefined ||
+      !Number.isInteger(parsedDays) ||
+      parsedDays < 1 ||
+      parsedDays > 365
+    ) {
+      return {
+        tab: "settings",
+        settingsErrors: {
+          windowDays: "Enter a whole number between 1 and 365 days",
+        },
+        message: "Duplicate detection window must be between 1 and 365 days",
+      };
+    }
+  }
+
+  for (const field of draft?.fields || []) {
+    const errKey = field.key || field._uid;
+    if (!String(field.label || "").trim()) {
+      return {
+        tab: "fields",
+        fieldErrors: { [errKey]: "Field label is required" },
+        expandUid: field._uid,
+        message: "Each form field must have a label",
+      };
+    }
+    if (field.type === "dropdown") {
+      if (!field.options || field.options.length === 0) {
+        return {
+          tab: "fields",
+          fieldErrors: { [errKey]: "Dropdown field requires at least one option" },
+          expandUid: field._uid,
+          message: `Dropdown field "${field.label}" requires at least one option`,
+        };
+      }
+      const seen = new Set();
+      for (const opt of field.options) {
+        const lbl = String(opt?.label || "").trim();
+        const val = String(opt?.value || "").trim().toLowerCase();
+        if (!lbl || !val) {
+          return {
+            tab: "fields",
+            fieldErrors: { [errKey]: "Each dropdown option needs a label and value" },
+            expandUid: field._uid,
+            message: `Dropdown field "${field.label}" has an incomplete option`,
+          };
+        }
+        if (seen.has(val)) {
+          return {
+            tab: "fields",
+            fieldErrors: { [errKey]: "Dropdown option values must be unique" },
+            expandUid: field._uid,
+            message: `Dropdown field "${field.label}" has duplicate option values`,
+          };
+        }
+        seen.add(val);
+      }
+    }
+    const minLen = field.validation?.minLength;
+    const maxLen = field.validation?.maxLength;
+    if (
+      minLen !== undefined &&
+      minLen !== "" &&
+      maxLen !== undefined &&
+      maxLen !== "" &&
+      Number(minLen) > Number(maxLen)
+    ) {
+      return {
+        tab: "fields",
+        fieldErrors: { [errKey]: "Min Length cannot exceed Max Length" },
+        expandUid: field._uid,
+        message: `Field "${field.label}" has Min Length greater than Max Length`,
+      };
+    }
+    const minVal = field.validation?.min;
+    const maxVal = field.validation?.max;
+    if (
+      minVal !== undefined &&
+      minVal !== "" &&
+      maxVal !== undefined &&
+      maxVal !== "" &&
+      Number(minVal) > Number(maxVal)
+    ) {
+      return {
+        tab: "fields",
+        fieldErrors: { [errKey]: "Min Value cannot exceed Max Value" },
+        expandUid: field._uid,
+        message: `Field "${field.label}" has Min Value greater than Max Value`,
+      };
+    }
+  }
+
+  return null;
+};
+
+const SETTINGS_ERROR_CODES = new Set([
+  "INVALID_TITLE",
+  "INVALID_DESCRIPTION",
+  "INVALID_EMBED_DOMAIN",
+  "INVALID_EMBED_DOMAINS",
+  "TOO_MANY_EMBED_DOMAINS",
+  "INVALID_STAFF_EMAIL",
+  "INVALID_STAFF_EMAILS",
+  "TOO_MANY_STAFF_EMAILS",
+  "INVALID_WINDOW_DAYS",
+  "INVALID_MATCH_ON",
+]);
+
 export default function EnquiryFormBuilder() {
   const navigate = useNavigate();
   const { user, hasPermission } = useContext(AuthContext) || {};
@@ -263,13 +384,15 @@ export default function EnquiryFormBuilder() {
   const [showPublishModal, setShowPublishModal] = useState(false);
   const [showUnpublishModal, setShowUnpublishModal] = useState(false);
 
+  const [activeTab, setActiveTab] = useState("fields");
+  const [expandedFieldUids, setExpandedFieldUids] = useState({});
   const [bannerError, setBannerError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
-  const [previewWidth, setPreviewWidth] = useState("desktop");
-  const [previewValues, setPreviewValues] = useState({});
+  const [settingsErrors, setSettingsErrors] = useState({});
 
   const [selectedLibraryKey, setSelectedLibraryKey] = useState("");
   const [showCustomForm, setShowCustomForm] = useState(false);
+  const [customErrors, setCustomErrors] = useState({});
   const [customDraft, setCustomDraft] = useState({
     type: "text",
     label: "",
@@ -278,7 +401,6 @@ export default function EnquiryFormBuilder() {
     optionsText: "",
   });
 
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [domainInput, setDomainInput] = useState("");
   const [domainError, setDomainError] = useState("");
   const [staffEmailInput, setStaffEmailInput] = useState("");
@@ -297,8 +419,10 @@ export default function EnquiryFormBuilder() {
       setIsDirty(false);
       setBannerError("");
       setFieldErrors({});
+      setSettingsErrors({});
+      setCustomErrors({});
     } catch (err) {
-      logger.logError("Failed to load enquiry form builder", err);
+      logger.error("Failed to load enquiry form builder", err);
       setLoadError({
         message: err.response?.data?.message || "Failed to load form builder",
         statusCode: err.response?.status,
@@ -330,31 +454,76 @@ export default function EnquiryFormBuilder() {
     setBannerError("");
   };
 
+  const toggleFieldExpanded = (uid) => {
+    setExpandedFieldUids((prev) => ({ ...prev, [uid]: !prev[uid] }));
+  };
+
   const applyServerError = (err, fallback) => {
     const code = err?.response?.data?.code;
     const message = err?.response?.data?.message || fallback;
     const data = err?.response?.data?.data || {};
+    const lowerMsg = String(message || "").toLowerCase();
+    const keyMatch = /Field "([^"]+)"/.exec(message || "");
+    const targetFieldKey = data.fieldKey || (keyMatch ? keyMatch[1] : "");
 
-    if (code === "ENQUIRY_CONFIG_INVALID") {
-      if (data.fieldKey) {
-        setFieldErrors((prev) => ({ ...prev, [data.fieldKey]: message }));
+    if (targetFieldKey) {
+      setFieldErrors((prev) => ({ ...prev, [targetFieldKey]: message }));
+      const targetField = config?.fields?.find((f) => f.key === targetFieldKey);
+      if (targetField?._uid) {
+        setExpandedFieldUids((prev) => ({ ...prev, [targetField._uid]: true }));
       }
-      setBannerError(message);
-    } else {
-      const keyMatch = /Field "([^"]+)"/.exec(message || "");
-      if (keyMatch) {
-        setFieldErrors((prev) => ({ ...prev, [keyMatch[1]]: message }));
+      setActiveTab("fields");
+    } else if (
+      code === "ENQUIRY_CONFIG_INVALID" ||
+      code === "INVALID_FIELD_CONFIG" ||
+      lowerMsg.includes("field") ||
+      lowerMsg.includes("dropdown") ||
+      lowerMsg.includes("email or phone")
+    ) {
+      setActiveTab("fields");
+    } else if (
+      SETTINGS_ERROR_CODES.has(code) ||
+      lowerMsg.includes("title") ||
+      lowerMsg.includes("description") ||
+      lowerMsg.includes("domain") ||
+      lowerMsg.includes("windowdays") ||
+      lowerMsg.includes("staff") ||
+      lowerMsg.includes("matchon")
+    ) {
+      if (code === "INVALID_TITLE" || lowerMsg.includes("title")) {
+        setSettingsErrors((prev) => ({ ...prev, title: message }));
+      } else if (code === "INVALID_WINDOW_DAYS" || lowerMsg.includes("window")) {
+        setSettingsErrors((prev) => ({ ...prev, windowDays: message }));
       }
-      setBannerError(message);
+      setActiveTab("settings");
     }
+
+    setBannerError(message);
     toast.error(message);
+  };
+
+  const runClientValidation = () => {
+    const issue = validateBeforeSave(config);
+    if (!issue) return true;
+    setFieldErrors(issue.fieldErrors || {});
+    setSettingsErrors(issue.settingsErrors || {});
+    if (issue.expandUid) {
+      setExpandedFieldUids((prev) => ({ ...prev, [issue.expandUid]: true }));
+    }
+    setActiveTab(issue.tab);
+    setBannerError(issue.message);
+    toast.error(issue.message);
+    return false;
   };
 
   const handleSaveDraft = async () => {
     if (isReadOnly || !config) return false;
-    setSaving(true);
     setBannerError("");
     setFieldErrors({});
+    setSettingsErrors({});
+    if (!runClientValidation()) return false;
+
+    setSaving(true);
     try {
       const saved = await saveConfig(buildSavePayload(config));
       setConfig(toEditableConfig(saved));
@@ -362,7 +531,7 @@ export default function EnquiryFormBuilder() {
       toast.success("Form draft saved");
       return true;
     } catch (err) {
-      logger.logError("Failed to save enquiry config", err);
+      logger.error("Failed to save enquiry config", err);
       applyServerError(err, "Failed to save form configuration");
       return false;
     } finally {
@@ -372,12 +541,20 @@ export default function EnquiryFormBuilder() {
 
   const handleConfirmPublish = async () => {
     if (isReadOnly || !config) return;
-    setPublishing(true);
     setBannerError("");
     setFieldErrors({});
+    setSettingsErrors({});
+    if (!runClientValidation()) {
+      setShowPublishModal(false);
+      return;
+    }
+
+    setPublishing(true);
     try {
       if (isDirty) {
-        await saveConfig(buildSavePayload(config));
+        const saved = await saveConfig(buildSavePayload(config));
+        setConfig(toEditableConfig(saved));
+        setIsDirty(false);
       }
       const published = await publishConfig();
       setConfig(toEditableConfig(published));
@@ -385,7 +562,7 @@ export default function EnquiryFormBuilder() {
       setShowPublishModal(false);
       toast.success("Enquiry form published");
     } catch (err) {
-      logger.logError("Failed to publish enquiry form", err);
+      logger.error("Failed to publish enquiry form", err);
       setShowPublishModal(false);
       applyServerError(err, "Failed to publish form");
     } finally {
@@ -400,10 +577,11 @@ export default function EnquiryFormBuilder() {
     try {
       const unpublished = await unpublishConfig();
       setConfig(toEditableConfig(unpublished));
+      setIsDirty(false);
       setShowUnpublishModal(false);
       toast.success("Enquiry form unpublished");
     } catch (err) {
-      logger.logError("Failed to unpublish enquiry form", err);
+      logger.error("Failed to unpublish enquiry form", err);
       setShowUnpublishModal(false);
       applyServerError(err, "Failed to unpublish form");
     } finally {
@@ -480,9 +658,9 @@ export default function EnquiryFormBuilder() {
   const handleAddCustomField = (e) => {
     e.preventDefault();
     const label = customDraft.label.trim();
+    const nextErrors = {};
     if (!label) {
-      setBannerError("Custom field label is required");
-      return;
+      nextErrors.label = "Custom field label is required";
     }
 
     let options = [];
@@ -494,24 +672,30 @@ export default function EnquiryFormBuilder() {
       const seen = new Set();
       for (const item of rawLines) {
         if (seen.has(item.toLowerCase())) {
-          setBannerError("Dropdown options must be unique");
-          return;
+          nextErrors.optionsText = "Dropdown options must be unique";
+          break;
         }
         seen.add(item.toLowerCase());
         options.push({ label: item, value: item });
       }
-      if (options.length === 0) {
-        setBannerError("Dropdown custom field requires at least one option");
-        return;
+      if (!nextErrors.optionsText && options.length === 0) {
+        nextErrors.optionsText = "Dropdown custom field requires at least one option";
       }
     }
 
+    if (Object.keys(nextErrors).length > 0) {
+      setCustomErrors(nextErrors);
+      return;
+    }
+
+    setCustomErrors({});
+    const newUid = makeClientId();
     updateDraft((prev) => ({
       ...prev,
       fields: [
         ...prev.fields,
         {
-          _uid: makeClientId(),
+          _uid: newUid,
           source: "CUSTOM",
           type: customDraft.type,
           label,
@@ -524,6 +708,7 @@ export default function EnquiryFormBuilder() {
         },
       ],
     }));
+    setExpandedFieldUids((prev) => ({ ...prev, [newUid]: true }));
     setCustomDraft({
       type: "text",
       label: "",
@@ -671,7 +856,7 @@ export default function EnquiryFormBuilder() {
               className="enq-header-btn"
               onClick={() => navigate("/enquiries")}
             >
-              <FaEnvelopeOpenText className="me-1" />
+              <FaEnvelopeOpenText className="me-1" aria-hidden="true" />
               Enquiries
             </Button>
             <Button
@@ -680,7 +865,7 @@ export default function EnquiryFormBuilder() {
               disabled={isReadOnly || saving || publishing}
               onClick={handleSaveDraft}
             >
-              <FaSave className="me-1" />
+              <FaSave className="me-1" aria-hidden="true" />
               {saving ? "Saving..." : "Save Draft"}
             </Button>
             {config.isPublished && (
@@ -690,7 +875,7 @@ export default function EnquiryFormBuilder() {
                 disabled={isReadOnly || saving || publishing}
                 onClick={() => setShowUnpublishModal(true)}
               >
-                <FaPauseCircle className="me-1" />
+                <FaPauseCircle className="me-1" aria-hidden="true" />
                 Unpublish
               </Button>
             )}
@@ -700,7 +885,7 @@ export default function EnquiryFormBuilder() {
               disabled={isReadOnly || saving || publishing}
               onClick={() => setShowPublishModal(true)}
             >
-              <FaRocket className="me-1" />
+              <FaRocket className="me-1" aria-hidden="true" />
               {config.isPublished ? "Republish" : "Publish"}
             </Button>
           </div>
@@ -715,7 +900,7 @@ export default function EnquiryFormBuilder() {
       </PageHeader>
 
       {isReadOnly && (
-        <Alert variant="info" className="mb-3 border-0 shadow-sm">
+        <Alert variant="info" className="mb-3 border-0 shadow-sm" role="status">
           Read-only view: Only College Admins can edit or publish enquiry form
           configurations.
         </Alert>
@@ -727,152 +912,181 @@ export default function EnquiryFormBuilder() {
           dismissible
           onClose={() => setBannerError("")}
           className="mb-3 border-0 shadow-sm"
+          role="alert"
         >
           {bannerError}
         </Alert>
       )}
 
-      <Row className="g-4">
-        {/* Left: Builder Controls */}
-        <Col lg={7}>
-          <Card className="enq-card mb-4">
-            <Card.Header className="enq-card-header">
-              <h6 className="enq-section-title">
-                <span className="enq-section-icon">
-                  <FaSlidersH />
-                </span>
-                General Settings
-              </h6>
-              <Form.Check
-                type="switch"
-                id="collect-enquiries-switch"
-                label="Collect enquiries"
-                checked={config.isEnabled}
-                disabled={isReadOnly}
-                onChange={(e) =>
-                  updateDraft((prev) => ({
-                    ...prev,
-                    isEnabled: e.target.checked,
-                  }))
+      {/* 3-Tab Navigation */}
+      <div
+        className="enq-tablist mb-4"
+        role="tablist"
+        aria-label="Form Builder sections"
+      >
+        {[
+          {
+            id: "fields",
+            label: "Fields",
+            icon: <FaListUl aria-hidden="true" />,
+            badge: `${config.fields.length}/30`,
+            hasError: Object.keys(fieldErrors).length > 0,
+          },
+          {
+            id: "settings",
+            label: "Settings & Notifications",
+            icon: <FaSlidersH aria-hidden="true" />,
+            badge: null,
+            hasError: Object.keys(settingsErrors).length > 0,
+          },
+          {
+            id: "share",
+            label: "Share & Embed",
+            icon: <FaShareAlt aria-hidden="true" />,
+            badge: config.isPublished ? "Live" : "Draft",
+            hasError: false,
+          },
+        ].map((tab, idx, tabs) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={`enq-tab-${tab.id}`}
+              aria-selected={isActive}
+              aria-controls={`enq-tabpanel-${tab.id}`}
+              data-testid={`tab-${tab.id}`}
+              className={`enq-tab-btn ${isActive ? "is-active" : ""}`}
+              onClick={() => setActiveTab(tab.id)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight") {
+                  e.preventDefault();
+                  setActiveTab(tabs[(idx + 1) % tabs.length].id);
+                } else if (e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  setActiveTab(tabs[(idx - 1 + tabs.length) % tabs.length].id);
                 }
-                className="fw-semibold mb-0"
-              />
-            </Card.Header>
-            <Card.Body className="p-3 p-md-4">
-              <Form.Group className="mb-3">
-                <Form.Label className="small fw-semibold text-muted">
-                  Form Title
-                </Form.Label>
-                <Form.Control
-                  type="text"
-                  maxLength={120}
-                  value={config.title}
-                  disabled={isReadOnly}
-                  onChange={(e) =>
-                    updateDraft((prev) => ({ ...prev, title: e.target.value }))
-                  }
-                  aria-label="Form Title"
-                />
-              </Form.Group>
-              <Form.Group>
-                <Form.Label className="small fw-semibold text-muted">
-                  Description
-                </Form.Label>
-                <Form.Control
-                  as="textarea"
-                  rows={2}
-                  maxLength={1000}
-                  value={config.description}
-                  disabled={isReadOnly}
-                  onChange={(e) =>
-                    updateDraft((prev) => ({
-                      ...prev,
-                      description: e.target.value,
-                    }))
-                  }
-                  aria-label="Form Description"
-                />
-              </Form.Group>
-            </Card.Body>
-          </Card>
+              }}
+            >
+              <span className="d-inline-flex align-items-center gap-2">
+                {tab.icon}
+                <span>{tab.label}</span>
+              </span>
+              {tab.badge && (
+                <Badge
+                  bg={isActive ? "light" : "secondary"}
+                  text={isActive ? "dark" : undefined}
+                  pill
+                >
+                  {tab.badge}
+                </Badge>
+              )}
+              {tab.hasError && (
+                <Badge bg="danger" pill aria-label="Contains errors">
+                  !
+                </Badge>
+              )}
+            </button>
+          );
+        })}
+      </div>
 
-          <Card className="enq-card mb-4">
-            <Card.Header className="enq-card-header flex-wrap">
-              <h6 className="enq-section-title">
-                <span className="enq-section-icon">
-                  <FaListUl />
-                </span>
-                Form Fields ({config.fields.length}/30)
-              </h6>
-              <div className="d-flex gap-2 flex-wrap">
-                {availableLibraryFields.length > 0 && (
-                  <InputGroup size="sm" style={{ width: "auto" }}>
-                    <Form.Select
-                      value={selectedLibraryKey}
-                      disabled={isReadOnly || config.fields.length >= 30}
-                      onChange={(e) => setSelectedLibraryKey(e.target.value)}
-                      aria-label="Add field from library"
-                    >
-                      <option value="">Add field from library...</option>
-                      {availableLibraryFields.map((lf) => (
-                        <option key={lf.key} value={lf.key}>
-                          {lf.label} ({lf.type})
-                        </option>
-                      ))}
-                    </Form.Select>
-                    <Button
-                      className="enq-btn-outline-teal"
-                      disabled={
-                        isReadOnly ||
-                        !selectedLibraryKey ||
-                        config.fields.length >= 30
-                      }
-                      onClick={handleAddLibraryField}
-                    >
-                      <FaPlus /> Add
-                    </Button>
-                  </InputGroup>
-                )}
-                <Button
-                  size="sm"
-                  className="enq-btn-primary"
-                  disabled={isReadOnly || config.fields.length >= 30}
-                  onClick={() => setShowCustomForm((prev) => !prev)}
-                >
-                  <FaPlus className="me-1" />
-                  Add custom field
-                </Button>
-              </div>
-            </Card.Header>
-            <Card.Body className="p-3 p-md-4">
-              {showCustomForm && (
-                <Card
-                  className="mb-3 border"
-                  style={{
-                    background: "#f0f9fc",
-                    borderColor: "#b6e3f4",
-                    borderRadius: "12px",
-                  }}
-                >
-                  <Card.Body className="p-3">
-                    <h6
-                      className="fw-bold mb-3"
-                      style={{ color: "#0f3a4a" }}
-                    >
-                      New Custom Field
-                    </h6>
-                    <Row className="g-2">
-                      <Col sm={4}>
+      {/* Tab 1: Fields */}
+      <div
+        role="tabpanel"
+        id="enq-tabpanel-fields"
+        aria-labelledby="enq-tab-fields"
+        hidden={activeTab !== "fields"}
+      >
+        <Card className="enq-card mb-4">
+          <Card.Header className="enq-card-header flex-wrap">
+            <h6 className="enq-section-title">
+              <span className="enq-section-icon" aria-hidden="true">
+                <FaListUl />
+              </span>
+              Form Fields ({config.fields.length}/30)
+            </h6>
+            <div className="d-flex gap-2 flex-wrap">
+              {availableLibraryFields.length > 0 && (
+                <InputGroup size="sm" style={{ width: "auto" }}>
+                  <Form.Select
+                    value={selectedLibraryKey}
+                    disabled={isReadOnly || config.fields.length >= 30}
+                    onChange={(e) => setSelectedLibraryKey(e.target.value)}
+                    aria-label="Add field from library"
+                  >
+                    <option value="">Add field from library...</option>
+                    {availableLibraryFields.map((lf) => (
+                      <option key={lf.key} value={lf.key}>
+                        {lf.label} ({lf.type})
+                      </option>
+                    ))}
+                  </Form.Select>
+                  <Button
+                    className="enq-btn-outline-teal"
+                    disabled={
+                      isReadOnly ||
+                      !selectedLibraryKey ||
+                      config.fields.length >= 30
+                    }
+                    onClick={handleAddLibraryField}
+                  >
+                    <FaPlus aria-hidden="true" /> Add
+                  </Button>
+                </InputGroup>
+              )}
+              <Button
+                size="sm"
+                className="enq-btn-primary"
+                disabled={isReadOnly || config.fields.length >= 30}
+                onClick={() => {
+                  setCustomErrors({});
+                  setShowCustomForm((prev) => !prev);
+                }}
+              >
+                <FaPlus className="me-1" aria-hidden="true" />
+                Add custom field
+              </Button>
+            </div>
+          </Card.Header>
+          <Card.Body className="p-3 p-md-4">
+            {showCustomForm && (
+              <Card
+                className="mb-3 border"
+                style={{
+                  background: "#f0f9fc",
+                  borderColor: "#b6e3f4",
+                  borderRadius: "12px",
+                }}
+              >
+                <Card.Body className="p-3">
+                  <h6
+                    className="fw-bold mb-3"
+                    style={{ color: "#0f3a4a" }}
+                  >
+                    New Custom Field
+                  </h6>
+                  <Row className="g-2">
+                    <Col xs={12} sm={4}>
+                      <Form.Group controlId="custom-field-type">
+                        <Form.Label className="small text-muted mb-1">
+                          Type
+                        </Form.Label>
                         <Form.Select
                           size="sm"
                           value={customDraft.type}
                           disabled={isReadOnly}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            setCustomErrors((prev) => ({
+                              ...prev,
+                              optionsText: undefined,
+                            }));
                             setCustomDraft((prev) => ({
                               ...prev,
                               type: e.target.value,
-                            }))
-                          }
+                            }));
+                          }}
                           aria-label="Custom field type"
                         >
                           {CUSTOM_FIELD_TYPES.map((t) => (
@@ -881,24 +1095,54 @@ export default function EnquiryFormBuilder() {
                             </option>
                           ))}
                         </Form.Select>
-                      </Col>
-                      <Col sm={4}>
+                      </Form.Group>
+                    </Col>
+                    <Col xs={12} sm={4}>
+                      <Form.Group controlId="custom-field-label">
+                        <Form.Label className="small text-muted mb-1">
+                          Label
+                        </Form.Label>
                         <Form.Control
                           size="sm"
                           type="text"
                           placeholder="Label"
                           value={customDraft.label}
                           disabled={isReadOnly}
-                          onChange={(e) =>
+                          isInvalid={Boolean(customErrors.label)}
+                          aria-describedby={
+                            customErrors.label ? "custom-label-err" : undefined
+                          }
+                          onChange={(e) => {
+                            if (customErrors.label) {
+                              setCustomErrors((prev) => ({
+                                ...prev,
+                                label: undefined,
+                              }));
+                            }
                             setCustomDraft((prev) => ({
                               ...prev,
                               label: e.target.value,
-                            }))
-                          }
+                            }));
+                          }}
                           aria-label="Custom field label"
                         />
-                      </Col>
-                      <Col sm={4}>
+                        {customErrors.label && (
+                          <Form.Control.Feedback
+                            id="custom-label-err"
+                            type="invalid"
+                            className="d-block"
+                            role="alert"
+                          >
+                            {customErrors.label}
+                          </Form.Control.Feedback>
+                        )}
+                      </Form.Group>
+                    </Col>
+                    <Col xs={12} sm={4}>
+                      <Form.Group controlId="custom-field-placeholder">
+                        <Form.Label className="small text-muted mb-1">
+                          Placeholder
+                        </Form.Label>
                         <Form.Control
                           size="sm"
                           type="text"
@@ -913,178 +1157,136 @@ export default function EnquiryFormBuilder() {
                           }
                           aria-label="Custom field placeholder"
                         />
-                      </Col>
-                      {customDraft.type === "dropdown" && (
-                        <Col xs={12}>
+                      </Form.Group>
+                    </Col>
+                    {customDraft.type === "dropdown" && (
+                      <Col xs={12}>
+                        <Form.Group controlId="custom-field-options">
+                          <Form.Label className="small text-muted mb-1">
+                            Options
+                          </Form.Label>
                           <Form.Control
                             size="sm"
                             type="text"
                             placeholder="Options (comma-separated, e.g. Hostel, Transport)"
                             value={customDraft.optionsText}
                             disabled={isReadOnly}
-                            onChange={(e) =>
+                            isInvalid={Boolean(customErrors.optionsText)}
+                            aria-describedby={
+                              customErrors.optionsText
+                                ? "custom-options-err"
+                                : undefined
+                            }
+                            onChange={(e) => {
+                              if (customErrors.optionsText) {
+                                setCustomErrors((prev) => ({
+                                  ...prev,
+                                  optionsText: undefined,
+                                }));
+                              }
                               setCustomDraft((prev) => ({
                                 ...prev,
                                 optionsText: e.target.value,
-                              }))
-                            }
+                              }));
+                            }}
                             aria-label="Custom field options"
                           />
-                        </Col>
-                      )}
-                      <Col
-                        xs={12}
-                        className="d-flex justify-content-between align-items-center pt-1"
-                      >
-                        <Form.Check
-                          type="switch"
-                          id="custom-field-required"
-                          label="Required"
-                          checked={customDraft.required}
-                          disabled={isReadOnly}
-                          onChange={(e) =>
-                            setCustomDraft((prev) => ({
-                              ...prev,
-                              required: e.target.checked,
-                            }))
-                          }
-                        />
-                        <div className="d-flex gap-2">
-                          <Button
-                            size="sm"
-                            variant="outline-secondary"
-                            onClick={() => setShowCustomForm(false)}
-                          >
-                            Cancel
-                          </Button>
-                          <Button
-                            size="sm"
-                            className="enq-btn-primary"
-                            disabled={isReadOnly}
-                            onClick={handleAddCustomField}
-                          >
-                            Add Field
-                          </Button>
-                        </div>
-                      </Col>
-                    </Row>
-                  </Card.Body>
-                </Card>
-              )}
-
-              {config.fields.map((field, index) => {
-                const fErr = field.key ? fieldErrors[field.key] : "";
-                return (
-                  <Card
-                    key={field._uid}
-                    className={`mb-3 enq-field-card ${!field.enabled ? "is-disabled" : ""}`}
-                    data-testid={`builder-field-${field.key || index}`}
-                  >
-                    <Card.Body className="p-3">
-                      <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-                        <div className="d-flex align-items-center gap-2">
-                          <span className="enq-order-badge">{index + 1}</span>
-                          <span className="fw-bold text-dark">
-                            {field.label || "Untitled"}
-                          </span>
-                          <span className="enq-channel-pill">
-                            {field.type}
-                          </span>
-                          <Badge
-                            bg={
-                              field.source === "LIBRARY" ? "info" : "secondary"
-                            }
-                            text={field.source === "LIBRARY" ? "dark" : undefined}
-                            pill
-                          >
-                            {field.source}
-                          </Badge>
-                        </div>
-                        <div className="d-flex align-items-center gap-1">
-                          <Button
-                            size="sm"
-                            variant="outline-secondary"
-                            disabled={isReadOnly || index === 0}
-                            onClick={() => moveField(index, -1)}
-                            aria-label={`Move ${field.label} up`}
-                          >
-                            <FaArrowUp />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline-secondary"
-                            disabled={
-                              isReadOnly || index === config.fields.length - 1
-                            }
-                            onClick={() => moveField(index, 1)}
-                            aria-label={`Move ${field.label} down`}
-                          >
-                            <FaArrowDown />
-                          </Button>
-                          {field.source === "CUSTOM" && (
-                            <Button
-                              size="sm"
-                              variant="outline-danger"
-                              disabled={isReadOnly}
-                              onClick={() => removeCustomField(index)}
-                              aria-label={`Remove ${field.label}`}
+                          {customErrors.optionsText && (
+                            <Form.Control.Feedback
+                              id="custom-options-err"
+                              type="invalid"
+                              className="d-block"
+                              role="alert"
                             >
-                              <FaTrash />
-                            </Button>
+                              {customErrors.optionsText}
+                            </Form.Control.Feedback>
                           )}
-                        </div>
+                        </Form.Group>
+                      </Col>
+                    )}
+                    <Col
+                      xs={12}
+                      className="d-flex justify-content-between align-items-center pt-1 flex-wrap gap-2"
+                    >
+                      <Form.Check
+                        type="switch"
+                        id="custom-field-required"
+                        label="Required"
+                        checked={customDraft.required}
+                        disabled={isReadOnly}
+                        onChange={(e) =>
+                          setCustomDraft((prev) => ({
+                            ...prev,
+                            required: e.target.checked,
+                          }))
+                        }
+                      />
+                      <div className="d-flex gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline-secondary"
+                          onClick={() => {
+                            setCustomErrors({});
+                            setShowCustomForm(false);
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          size="sm"
+                          className="enq-btn-primary"
+                          disabled={isReadOnly}
+                          onClick={handleAddCustomField}
+                        >
+                          Add Field
+                        </Button>
                       </div>
+                    </Col>
+                  </Row>
+                </Card.Body>
+              </Card>
+            )}
 
-                      {fErr && (
-                        <Alert variant="danger" className="py-1 px-2 small mb-2">
-                          {fErr}
-                        </Alert>
-                      )}
-
-                      <Row className="g-2 mb-2">
-                        <Col sm={6}>
-                          <Form.Label className="small text-muted mb-1">
-                            Label
-                          </Form.Label>
-                          <Form.Control
-                            size="sm"
-                            type="text"
-                            maxLength={100}
-                            value={field.label}
-                            disabled={isReadOnly}
-                            onChange={(e) =>
-                              updateFieldAt(index, { label: e.target.value })
-                            }
-                            aria-label={`Label for ${field.key || field.label}`}
-                          />
-                        </Col>
-                        <Col sm={6}>
-                          <Form.Label className="small text-muted mb-1">
-                            Placeholder
-                          </Form.Label>
-                          <Form.Control
-                            size="sm"
-                            type="text"
-                            maxLength={150}
-                            value={field.placeholder}
-                            disabled={isReadOnly}
-                            onChange={(e) =>
-                              updateFieldAt(index, {
-                                placeholder: e.target.value,
-                              })
-                            }
-                            aria-label={`Placeholder for ${field.key || field.label}`}
-                          />
-                        </Col>
-                      </Row>
-
-                      <div className="d-flex gap-4 pt-1">
+            {config.fields.map((field, index) => {
+              const fErr = field.key
+                ? fieldErrors[field.key]
+                : fieldErrors[field._uid] || "";
+              const isExpanded = Boolean(expandedFieldUids[field._uid] || fErr);
+              return (
+                <Card
+                  key={field._uid}
+                  className={`mb-2 enq-field-card ${!field.enabled ? "is-disabled" : ""}`}
+                  data-testid={`builder-field-${field.key || index}`}
+                >
+                  <Card.Body className="p-3">
+                    <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                      <div className="d-flex align-items-center gap-2 flex-wrap">
+                        <span className="enq-order-badge">{index + 1}</span>
+                        <span className="fw-bold text-dark">
+                          {field.label || "Untitled"}
+                        </span>
+                        <span className="enq-channel-pill">{field.type}</span>
+                        <Badge
+                          bg={field.source === "LIBRARY" ? "info" : "secondary"}
+                          text={field.source === "LIBRARY" ? "dark" : undefined}
+                          pill
+                        >
+                          {field.source}
+                        </Badge>
+                        {field.required && (
+                          <Badge bg="light" text="dark" className="border" pill>
+                            Required
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="d-flex align-items-center gap-2 flex-wrap">
                         <Form.Check
                           type="switch"
                           id={`field-enabled-${field._uid}`}
                           label="Enabled"
                           checked={field.enabled}
                           disabled={isReadOnly}
+                          className="mb-0 small fw-semibold"
                           onChange={(e) =>
                             updateFieldAt(index, { enabled: e.target.checked })
                           }
@@ -1095,264 +1297,466 @@ export default function EnquiryFormBuilder() {
                           label="Required"
                           checked={field.required}
                           disabled={isReadOnly}
+                          className="mb-0 small fw-semibold"
                           onChange={(e) =>
                             updateFieldAt(index, { required: e.target.checked })
                           }
                         />
-                      </div>
-
-                      {(LENGTH_VALIDATION_TYPES.has(field.type) ||
-                        MAX_LENGTH_ONLY_TYPES.has(field.type) ||
-                        RANGE_VALIDATION_TYPES.has(field.type)) && (
-                        <Row className="g-2 mt-2 pt-2 border-top">
-                          {LENGTH_VALIDATION_TYPES.has(field.type) && (
-                            <Col sm={6}>
-                              <Form.Label className="small text-muted mb-1">
-                                Min Length
-                              </Form.Label>
-                              <Form.Control
-                                size="sm"
-                                type="number"
-                                min={0}
-                                max={5000}
-                                placeholder="Optional"
-                                value={field.validation?.minLength ?? ""}
-                                disabled={isReadOnly}
-                                aria-label={`Min Length for ${field.key || field.label}`}
-                                onChange={(e) =>
-                                  updateFieldAt(index, {
-                                    validation: {
-                                      ...(field.validation || {}),
-                                      minLength:
-                                        e.target.value === ""
-                                          ? undefined
-                                          : Number(e.target.value),
-                                    },
-                                  })
-                                }
-                              />
-                            </Col>
-                          )}
-                          {(LENGTH_VALIDATION_TYPES.has(field.type) ||
-                            MAX_LENGTH_ONLY_TYPES.has(field.type)) && (
-                            <Col sm={6}>
-                              <Form.Label className="small text-muted mb-1">
-                                Max Length
-                              </Form.Label>
-                              <Form.Control
-                                size="sm"
-                                type="number"
-                                min={1}
-                                max={5000}
-                                placeholder="Optional"
-                                value={field.validation?.maxLength ?? ""}
-                                disabled={isReadOnly}
-                                aria-label={`Max Length for ${field.key || field.label}`}
-                                onChange={(e) =>
-                                  updateFieldAt(index, {
-                                    validation: {
-                                      ...(field.validation || {}),
-                                      maxLength:
-                                        e.target.value === ""
-                                          ? undefined
-                                          : Number(e.target.value),
-                                    },
-                                  })
-                                }
-                              />
-                            </Col>
-                          )}
-                          {RANGE_VALIDATION_TYPES.has(field.type) && (
-                            <>
-                              <Col sm={6}>
-                                <Form.Label className="small text-muted mb-1">
-                                  Min Value
-                                </Form.Label>
-                                <Form.Control
-                                  size="sm"
-                                  type="number"
-                                  placeholder="Optional"
-                                  value={field.validation?.min ?? ""}
-                                  disabled={isReadOnly}
-                                  aria-label={`Min Value for ${field.key || field.label}`}
-                                  onChange={(e) =>
-                                    updateFieldAt(index, {
-                                      validation: {
-                                        ...(field.validation || {}),
-                                        min:
-                                          e.target.value === ""
-                                            ? undefined
-                                            : Number(e.target.value),
-                                      },
-                                    })
-                                  }
-                                />
-                              </Col>
-                              <Col sm={6}>
-                                <Form.Label className="small text-muted mb-1">
-                                  Max Value
-                                </Form.Label>
-                                <Form.Control
-                                  size="sm"
-                                  type="number"
-                                  placeholder="Optional"
-                                  value={field.validation?.max ?? ""}
-                                  disabled={isReadOnly}
-                                  aria-label={`Max Value for ${field.key || field.label}`}
-                                  onChange={(e) =>
-                                    updateFieldAt(index, {
-                                      validation: {
-                                        ...(field.validation || {}),
-                                        max:
-                                          e.target.value === ""
-                                            ? undefined
-                                            : Number(e.target.value),
-                                      },
-                                    })
-                                  }
-                                />
-                              </Col>
-                            </>
-                          )}
-                        </Row>
-                      )}
-
-                      {field.type === "dropdown" && (
-                        <div className="mt-3 pt-2 border-top">
-                          <div className="d-flex justify-content-between align-items-center mb-2">
-                            <span className="small fw-semibold">
-                              Dropdown Options ({field.options.length}/50)
-                            </span>
+                        <div className="d-flex align-items-center gap-1">
+                          <Button
+                            size="sm"
+                            className="enq-btn-outline-teal"
+                            aria-expanded={isExpanded}
+                            aria-controls={`field-details-${field._uid}`}
+                            aria-label={`${isExpanded ? "Collapse" : "Edit"} ${field.label || "field"}`}
+                            onClick={() => toggleFieldExpanded(field._uid)}
+                          >
+                            <FaEdit className="me-1" aria-hidden="true" />
+                            {isExpanded ? "Done" : "Edit"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline-secondary"
+                            disabled={isReadOnly || index === 0}
+                            onClick={() => moveField(index, -1)}
+                            aria-label={`Move ${field.label} up`}
+                          >
+                            <FaArrowUp aria-hidden="true" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline-secondary"
+                            disabled={
+                              isReadOnly || index === config.fields.length - 1
+                            }
+                            onClick={() => moveField(index, 1)}
+                            aria-label={`Move ${field.label} down`}
+                          >
+                            <FaArrowDown aria-hidden="true" />
+                          </Button>
+                          {field.source === "CUSTOM" && (
                             <Button
                               size="sm"
-                              className="enq-btn-outline-teal"
-                              disabled={isReadOnly || field.options.length >= 50}
-                              onClick={() => {
-                                const nextIdx = field.options.length + 1;
-                                updateFieldAt(index, {
-                                  options: [
-                                    ...field.options,
-                                    {
-                                      label: `Option ${nextIdx}`,
-                                      value: `option_${nextIdx}`,
-                                    },
-                                  ],
-                                });
-                              }}
+                              variant="outline-danger"
+                              disabled={isReadOnly}
+                              onClick={() => removeCustomField(index)}
+                              aria-label={`Remove ${field.label}`}
                             >
-                              <FaPlus className="me-1" />
-                              Option
+                              <FaTrash aria-hidden="true" />
                             </Button>
-                          </div>
-                          {field.options.map((opt, optIdx) => {
-                            const hasDup =
-                              field.options.filter(
-                                (o) =>
-                                  o.value.trim().toLowerCase() ===
-                                  opt.value.trim().toLowerCase()
-                              ).length > 1;
-                            return (
-                              <Row
-                                key={optIdx}
-                                className="g-2 mb-1 align-items-center"
-                              >
-                                <Col>
-                                  <Form.Control
-                                    size="sm"
-                                    placeholder="Label"
-                                    value={opt.label}
-                                    disabled={isReadOnly}
-                                    onChange={(e) => {
-                                      const nextOpts = field.options.map(
-                                        (o, i) =>
-                                          i === optIdx
-                                            ? { ...o, label: e.target.value }
-                                            : o
-                                      );
-                                      updateFieldAt(index, {
-                                        options: nextOpts,
-                                      });
-                                    }}
-                                  />
-                                </Col>
-                                <Col>
-                                  <Form.Control
-                                    size="sm"
-                                    placeholder="Value"
-                                    value={opt.value}
-                                    isInvalid={hasDup || !opt.value.trim()}
-                                    disabled={isReadOnly}
-                                    onChange={(e) => {
-                                      const nextOpts = field.options.map(
-                                        (o, i) =>
-                                          i === optIdx
-                                            ? { ...o, value: e.target.value }
-                                            : o
-                                      );
-                                      updateFieldAt(index, {
-                                        options: nextOpts,
-                                      });
-                                    }}
-                                  />
-                                </Col>
-                                <Col xs="auto">
-                                  <Button
-                                    size="sm"
-                                    variant="outline-danger"
-                                    disabled={isReadOnly}
-                                    onClick={() => {
-                                      const nextOpts = field.options.filter(
-                                        (_, i) => i !== optIdx
-                                      );
-                                      updateFieldAt(index, {
-                                        options: nextOpts,
-                                      });
-                                    }}
-                                    aria-label="Remove option"
-                                  >
-                                    <FaTrash />
-                                  </Button>
-                                </Col>
-                              </Row>
-                            );
-                          })}
+                          )}
                         </div>
-                      )}
-                    </Card.Body>
-                  </Card>
-                );
-              })}
-            </Card.Body>
-          </Card>
+                      </div>
+                    </div>
 
-          {/* Collapsible Advanced */}
-          <Card className="enq-card mb-4">
-            <Card.Header
-              className="enq-card-header"
-              style={{ cursor: "pointer" }}
-              onClick={() => setShowAdvanced((prev) => !prev)}
-            >
-              <span className="enq-section-title">
-                <span className="enq-section-icon">
-                  <FaCog />
-                </span>
-                Advanced Settings
-              </span>
-              {showAdvanced ? <FaChevronUp /> : <FaChevronDown />}
-            </Card.Header>
-            <Collapse in={showAdvanced}>
-              <div>
-                <Card.Body className="p-3 p-md-4">
-                  <h6 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
+                    <Collapse in={isExpanded}>
+                      <div id={`field-details-${field._uid}`} className="mt-3 pt-3 border-top">
+                        {fErr && (
+                          <Alert
+                            variant="danger"
+                            className="py-1 px-2 small mb-2"
+                            role="alert"
+                          >
+                            {fErr}
+                          </Alert>
+                        )}
+
+                        <Row className="g-2 mb-2">
+                          <Col sm={6}>
+                            <Form.Group controlId={`field-label-${field._uid}`}>
+                              <Form.Label className="small text-muted mb-1">
+                                Label
+                              </Form.Label>
+                              <Form.Control
+                                size="sm"
+                                type="text"
+                                maxLength={100}
+                                value={field.label}
+                                disabled={isReadOnly}
+                                onChange={(e) =>
+                                  updateFieldAt(index, { label: e.target.value })
+                                }
+                                aria-label={`Label for ${field.key || field.label}`}
+                              />
+                            </Form.Group>
+                          </Col>
+                          <Col sm={6}>
+                            <Form.Group controlId={`field-placeholder-${field._uid}`}>
+                              <Form.Label className="small text-muted mb-1">
+                                Placeholder
+                              </Form.Label>
+                              <Form.Control
+                                size="sm"
+                                type="text"
+                                maxLength={150}
+                                value={field.placeholder}
+                                disabled={isReadOnly}
+                                onChange={(e) =>
+                                  updateFieldAt(index, {
+                                    placeholder: e.target.value,
+                                  })
+                                }
+                                aria-label={`Placeholder for ${field.key || field.label}`}
+                              />
+                            </Form.Group>
+                          </Col>
+                        </Row>
+
+                        {(LENGTH_VALIDATION_TYPES.has(field.type) ||
+                          MAX_LENGTH_ONLY_TYPES.has(field.type) ||
+                          RANGE_VALIDATION_TYPES.has(field.type)) && (
+                          <Row className="g-2 mt-2 pt-2 border-top">
+                            {LENGTH_VALIDATION_TYPES.has(field.type) && (
+                              <Col sm={6}>
+                                <Form.Group controlId={`field-minlen-${field._uid}`}>
+                                  <Form.Label className="small text-muted mb-1">
+                                    Min Length
+                                  </Form.Label>
+                                  <Form.Control
+                                    size="sm"
+                                    type="number"
+                                    min={0}
+                                    max={5000}
+                                    placeholder="Optional"
+                                    value={field.validation?.minLength ?? ""}
+                                    disabled={isReadOnly}
+                                    aria-label={`Min Length for ${field.key || field.label}`}
+                                    onChange={(e) =>
+                                      updateFieldAt(index, {
+                                        validation: {
+                                          ...(field.validation || {}),
+                                          minLength:
+                                            e.target.value === ""
+                                              ? undefined
+                                              : Number(e.target.value),
+                                        },
+                                      })
+                                    }
+                                  />
+                                </Form.Group>
+                              </Col>
+                            )}
+                            {(LENGTH_VALIDATION_TYPES.has(field.type) ||
+                              MAX_LENGTH_ONLY_TYPES.has(field.type)) && (
+                              <Col sm={6}>
+                                <Form.Group controlId={`field-maxlen-${field._uid}`}>
+                                  <Form.Label className="small text-muted mb-1">
+                                    Max Length
+                                  </Form.Label>
+                                  <Form.Control
+                                    size="sm"
+                                    type="number"
+                                    min={1}
+                                    max={5000}
+                                    placeholder="Optional"
+                                    value={field.validation?.maxLength ?? ""}
+                                    disabled={isReadOnly}
+                                    aria-label={`Max Length for ${field.key || field.label}`}
+                                    onChange={(e) =>
+                                      updateFieldAt(index, {
+                                        validation: {
+                                          ...(field.validation || {}),
+                                          maxLength:
+                                            e.target.value === ""
+                                              ? undefined
+                                              : Number(e.target.value),
+                                        },
+                                      })
+                                    }
+                                  />
+                                </Form.Group>
+                              </Col>
+                            )}
+                            {RANGE_VALIDATION_TYPES.has(field.type) && (
+                              <>
+                                <Col sm={6}>
+                                  <Form.Group controlId={`field-minval-${field._uid}`}>
+                                    <Form.Label className="small text-muted mb-1">
+                                      Min Value
+                                    </Form.Label>
+                                    <Form.Control
+                                      size="sm"
+                                      type="number"
+                                      placeholder="Optional"
+                                      value={field.validation?.min ?? ""}
+                                      disabled={isReadOnly}
+                                      aria-label={`Min Value for ${field.key || field.label}`}
+                                      onChange={(e) =>
+                                        updateFieldAt(index, {
+                                          validation: {
+                                            ...(field.validation || {}),
+                                            min:
+                                              e.target.value === ""
+                                                ? undefined
+                                                : Number(e.target.value),
+                                          },
+                                        })
+                                      }
+                                    />
+                                  </Form.Group>
+                                </Col>
+                                <Col sm={6}>
+                                  <Form.Group controlId={`field-maxval-${field._uid}`}>
+                                    <Form.Label className="small text-muted mb-1">
+                                      Max Value
+                                    </Form.Label>
+                                    <Form.Control
+                                      size="sm"
+                                      type="number"
+                                      placeholder="Optional"
+                                      value={field.validation?.max ?? ""}
+                                      disabled={isReadOnly}
+                                      aria-label={`Max Value for ${field.key || field.label}`}
+                                      onChange={(e) =>
+                                        updateFieldAt(index, {
+                                          validation: {
+                                            ...(field.validation || {}),
+                                            max:
+                                              e.target.value === ""
+                                                ? undefined
+                                                : Number(e.target.value),
+                                          },
+                                        })
+                                      }
+                                    />
+                                  </Form.Group>
+                                </Col>
+                              </>
+                            )}
+                          </Row>
+                        )}
+
+                        {field.type === "dropdown" && (
+                          <div className="mt-3 pt-2 border-top">
+                            <div className="d-flex justify-content-between align-items-center mb-2">
+                              <span className="small fw-semibold">
+                                Dropdown Options ({field.options.length}/50)
+                              </span>
+                              <Button
+                                size="sm"
+                                className="enq-btn-outline-teal"
+                                disabled={isReadOnly || field.options.length >= 50}
+                                onClick={() => {
+                                  const nextIdx = field.options.length + 1;
+                                  updateFieldAt(index, {
+                                    options: [
+                                      ...field.options,
+                                      {
+                                        label: `Option ${nextIdx}`,
+                                        value: `option_${nextIdx}`,
+                                      },
+                                    ],
+                                  });
+                                }}
+                              >
+                                <FaPlus className="me-1" aria-hidden="true" />
+                                Option
+                              </Button>
+                            </div>
+                            {field.options.map((opt, optIdx) => {
+                              const hasDup =
+                                field.options.filter(
+                                  (o) =>
+                                    o.value.trim().toLowerCase() ===
+                                    opt.value.trim().toLowerCase()
+                                ).length > 1;
+                              return (
+                                <Row
+                                  key={optIdx}
+                                  className="g-2 mb-1 align-items-center"
+                                >
+                                  <Col>
+                                    <Form.Control
+                                      size="sm"
+                                      placeholder="Label"
+                                      value={opt.label}
+                                      disabled={isReadOnly}
+                                      aria-label={`Option ${optIdx + 1} label for ${field.label}`}
+                                      onChange={(e) => {
+                                        const nextOpts = field.options.map(
+                                          (o, i) =>
+                                            i === optIdx
+                                              ? { ...o, label: e.target.value }
+                                              : o
+                                        );
+                                        updateFieldAt(index, {
+                                          options: nextOpts,
+                                        });
+                                      }}
+                                    />
+                                  </Col>
+                                  <Col>
+                                    <Form.Control
+                                      size="sm"
+                                      placeholder="Value"
+                                      value={opt.value}
+                                      isInvalid={hasDup || !opt.value.trim()}
+                                      disabled={isReadOnly}
+                                      aria-label={`Option ${optIdx + 1} value for ${field.label}`}
+                                      onChange={(e) => {
+                                        const nextOpts = field.options.map(
+                                          (o, i) =>
+                                            i === optIdx
+                                              ? { ...o, value: e.target.value }
+                                              : o
+                                        );
+                                        updateFieldAt(index, {
+                                          options: nextOpts,
+                                        });
+                                      }}
+                                    />
+                                  </Col>
+                                  <Col xs="auto">
+                                    <Button
+                                      size="sm"
+                                      variant="outline-danger"
+                                      disabled={isReadOnly}
+                                      onClick={() => {
+                                        const nextOpts = field.options.filter(
+                                          (_, i) => i !== optIdx
+                                        );
+                                        updateFieldAt(index, {
+                                          options: nextOpts,
+                                        });
+                                      }}
+                                      aria-label={`Remove option ${optIdx + 1}`}
+                                    >
+                                      <FaTrash aria-hidden="true" />
+                                    </Button>
+                                  </Col>
+                                </Row>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </Collapse>
+                  </Card.Body>
+                </Card>
+              );
+            })}
+          </Card.Body>
+        </Card>
+      </div>
+
+      {/* Tab 2: Settings & Notifications */}
+      <div
+        role="tabpanel"
+        id="enq-tabpanel-settings"
+        aria-labelledby="enq-tab-settings"
+        hidden={activeTab !== "settings"}
+      >
+        <Row className="g-4">
+          <Col lg={5}>
+            <Card className="enq-card mb-4">
+              <Card.Header className="enq-card-header flex-wrap">
+                <h6 className="enq-section-title">
+                  <span className="enq-section-icon" aria-hidden="true">
+                    <FaSlidersH />
+                  </span>
+                  General Settings
+                </h6>
+                <Form.Check
+                  type="switch"
+                  id="collect-enquiries-switch"
+                  label="Collect enquiries"
+                  checked={config.isEnabled}
+                  disabled={isReadOnly}
+                  onChange={(e) =>
+                    updateDraft((prev) => ({
+                      ...prev,
+                      isEnabled: e.target.checked,
+                    }))
+                  }
+                  className="fw-semibold mb-0"
+                />
+              </Card.Header>
+              <Card.Body className="p-3 p-md-4">
+                <Form.Group className="mb-3" controlId="builder-form-title">
+                  <Form.Label className="small fw-semibold text-muted">
+                    Form Title
+                  </Form.Label>
+                  <Form.Control
+                    type="text"
+                    maxLength={120}
+                    value={config.title}
+                    disabled={isReadOnly}
+                    isInvalid={Boolean(settingsErrors.title)}
+                    aria-describedby={
+                      settingsErrors.title ? "settings-title-err" : undefined
+                    }
+                    onChange={(e) => {
+                      if (settingsErrors.title) {
+                        setSettingsErrors((prev) => ({
+                          ...prev,
+                          title: undefined,
+                        }));
+                      }
+                      updateDraft((prev) => ({ ...prev, title: e.target.value }));
+                    }}
+                    aria-label="Form Title"
+                  />
+                  {settingsErrors.title && (
+                    <Form.Control.Feedback
+                      id="settings-title-err"
+                      type="invalid"
+                      className="d-block"
+                      role="alert"
+                    >
+                      {settingsErrors.title}
+                    </Form.Control.Feedback>
+                  )}
+                </Form.Group>
+                <Form.Group controlId="builder-form-description">
+                  <Form.Label className="small fw-semibold text-muted">
+                    Description
+                  </Form.Label>
+                  <Form.Control
+                    as="textarea"
+                    rows={3}
+                    maxLength={1000}
+                    value={config.description}
+                    disabled={isReadOnly}
+                    onChange={(e) =>
+                      updateDraft((prev) => ({
+                        ...prev,
+                        description: e.target.value,
+                      }))
+                    }
+                    aria-label="Form Description"
+                  />
+                </Form.Group>
+              </Card.Body>
+            </Card>
+          </Col>
+
+          <Col lg={7}>
+            <Card className="enq-card mb-4">
+              <Card.Header className="enq-card-header">
+                <h6 className="enq-section-title">
+                  <span className="enq-section-icon" aria-hidden="true">
+                    <FaCog />
+                  </span>
+                  Domains, Notifications, Duplicates &amp; Spam
+                </h6>
+              </Card.Header>
+              <Card.Body className="p-3 p-md-4">
+                <Form.Group controlId="builder-embed-domain" className="mb-1">
+                  <Form.Label className="fw-bold small mb-2 d-block" style={{ color: "#0f3a4a" }}>
                     Allowed Embed Domains ({config.allowedEmbedDomains.length}/10)
-                  </h6>
-                  <InputGroup size="sm" className="mb-1">
+                  </Form.Label>
+                  <InputGroup size="sm">
                     <Form.Control
                       type="url"
-                      placeholder="https://www.college.edu"
+                      placeholder={
+                        import.meta.env.DEV
+                          ? "https://www.college.edu or http://localhost:3000"
+                          : "https://www.college.edu"
+                      }
                       value={domainInput}
                       disabled={isReadOnly}
                       isInvalid={Boolean(domainError)}
+                      aria-describedby={domainError ? "domain-err" : undefined}
                       onChange={(e) => {
                         setDomainInput(e.target.value);
                         setDomainError("");
@@ -1369,61 +1773,70 @@ export default function EnquiryFormBuilder() {
                       Add
                     </Button>
                   </InputGroup>
-                  {domainError && (
-                    <div className="text-danger small mb-2">{domainError}</div>
-                  )}
-                  <div className="d-flex flex-wrap gap-2 mb-4 mt-2">
-                    {config.allowedEmbedDomains.map((dom) => (
-                      <Badge
-                        key={dom}
-                        bg="light"
-                        text="dark"
-                        className="border d-inline-flex align-items-center gap-2 py-1 px-2"
-                      >
-                        <span>{dom}</span>
-                        {!isReadOnly && (
-                          <button
-                            type="button"
-                            className="btn-close"
-                            style={{ fontSize: "0.6rem" }}
-                            aria-label={`Remove ${dom}`}
-                            onClick={() =>
-                              updateDraft((prev) => ({
-                                ...prev,
-                                allowedEmbedDomains:
-                                  prev.allowedEmbedDomains.filter(
-                                    (d) => d !== dom
-                                  ),
-                              }))
-                            }
-                          />
-                        )}
-                      </Badge>
-                    ))}
+                </Form.Group>
+                {import.meta.env.DEV && (
+                  <Form.Text className="text-muted small d-block mb-1">
+                    Development mode: <code>http://localhost</code> origins are also accepted.
+                  </Form.Text>
+                )}
+                {domainError && (
+                  <div id="domain-err" className="text-danger small mb-2" role="alert">
+                    {domainError}
                   </div>
+                )}
+                <div className="d-flex flex-wrap gap-2 mb-4 mt-2">
+                  {config.allowedEmbedDomains.map((dom) => (
+                    <Badge
+                      key={dom}
+                      bg="light"
+                      text="dark"
+                      className="border d-inline-flex align-items-center gap-2 py-1 px-2"
+                    >
+                      <span>{dom}</span>
+                      {!isReadOnly && (
+                        <button
+                          type="button"
+                          className="btn-close"
+                          style={{ fontSize: "0.6rem" }}
+                          aria-label={`Remove ${dom}`}
+                          onClick={() =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              allowedEmbedDomains:
+                                prev.allowedEmbedDomains.filter(
+                                  (d) => d !== dom
+                                ),
+                            }))
+                          }
+                        />
+                      )}
+                    </Badge>
+                  ))}
+                </div>
 
-                  <hr />
-                  <h6 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
-                    Notifications
-                  </h6>
-                  <Form.Check
-                    type="switch"
-                    id="notify-staff-switch"
-                    label="Notify staff on new enquiry"
-                    checked={config.notifications.notifyStaffOnNew}
-                    disabled={isReadOnly}
-                    onChange={(e) =>
-                      updateDraft((prev) => ({
-                        ...prev,
-                        notifications: {
-                          ...prev.notifications,
-                          notifyStaffOnNew: e.target.checked,
-                        },
-                      }))
-                    }
-                    className="mb-2"
-                  />
+                <hr />
+                <h6 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
+                  Notifications
+                </h6>
+                <Form.Check
+                  type="switch"
+                  id="notify-staff-switch"
+                  label="Notify staff on new enquiry"
+                  checked={config.notifications.notifyStaffOnNew}
+                  disabled={isReadOnly}
+                  onChange={(e) =>
+                    updateDraft((prev) => ({
+                      ...prev,
+                      notifications: {
+                        ...prev.notifications,
+                        notifyStaffOnNew: e.target.checked,
+                      },
+                    }))
+                  }
+                  className="mb-2"
+                />
 
+                <Form.Group controlId="builder-staff-email">
                   <Form.Label className="small fw-semibold">
                     Staff Notification Emails (
                     {config.notifications.staffEmails.length}/10)
@@ -1435,6 +1848,9 @@ export default function EnquiryFormBuilder() {
                       value={staffEmailInput}
                       disabled={isReadOnly}
                       isInvalid={Boolean(staffEmailError)}
+                      aria-describedby={
+                        staffEmailError ? "staff-email-err" : undefined
+                      }
                       onChange={(e) => {
                         setStaffEmailInput(e.target.value);
                         setStaffEmailError("");
@@ -1452,133 +1868,135 @@ export default function EnquiryFormBuilder() {
                       Add
                     </Button>
                   </InputGroup>
-                  {staffEmailError && (
-                    <div className="text-danger small mb-2">
-                      {staffEmailError}
-                    </div>
-                  )}
-                  <div className="d-flex flex-wrap gap-2 mb-3 mt-2">
-                    {config.notifications.staffEmails.map((em) => (
-                      <Badge
-                        key={em}
-                        bg="light"
-                        text="dark"
-                        className="border d-inline-flex align-items-center gap-2 py-1 px-2"
-                      >
-                        <span>{em}</span>
-                        {!isReadOnly && (
-                          <button
-                            type="button"
-                            className="btn-close"
-                            style={{ fontSize: "0.6rem" }}
-                            aria-label={`Remove ${em}`}
-                            onClick={() =>
-                              updateDraft((prev) => ({
-                                ...prev,
-                                notifications: {
-                                  ...prev.notifications,
-                                  staffEmails:
-                                    prev.notifications.staffEmails.filter(
-                                      (x) => x !== em
-                                    ),
-                                },
-                              }))
-                            }
-                          />
-                        )}
-                      </Badge>
-                    ))}
+                </Form.Group>
+                {staffEmailError && (
+                  <div id="staff-email-err" className="text-danger small mb-2" role="alert">
+                    {staffEmailError}
                   </div>
-
-                  <Form.Check
-                    type="switch"
-                    id="send-ack-switch"
-                    label="Send acknowledgement email to prospect"
-                    checked={config.notifications.sendProspectAck}
-                    disabled={isReadOnly}
-                    onChange={(e) =>
-                      updateDraft((prev) => ({
-                        ...prev,
-                        notifications: {
-                          ...prev.notifications,
-                          sendProspectAck: e.target.checked,
-                        },
-                      }))
-                    }
-                    className="mb-2"
-                  />
-                  {config.notifications.sendProspectAck && (
-                    <>
-                      <Form.Group className="mb-2">
-                        <Form.Label className="small text-muted">
-                          Acknowledgement Subject
-                        </Form.Label>
-                        <Form.Control
-                          size="sm"
-                          type="text"
-                          maxLength={200}
-                          value={config.notifications.ackSubject}
-                          disabled={isReadOnly}
-                          onChange={(e) =>
+                )}
+                <div className="d-flex flex-wrap gap-2 mb-3 mt-2">
+                  {config.notifications.staffEmails.map((em) => (
+                    <Badge
+                      key={em}
+                      bg="light"
+                      text="dark"
+                      className="border d-inline-flex align-items-center gap-2 py-1 px-2"
+                    >
+                      <span>{em}</span>
+                      {!isReadOnly && (
+                        <button
+                          type="button"
+                          className="btn-close"
+                          style={{ fontSize: "0.6rem" }}
+                          aria-label={`Remove ${em}`}
+                          onClick={() =>
                             updateDraft((prev) => ({
                               ...prev,
                               notifications: {
                                 ...prev.notifications,
-                                ackSubject: e.target.value,
+                                staffEmails:
+                                  prev.notifications.staffEmails.filter(
+                                    (x) => x !== em
+                                  ),
                               },
                             }))
                           }
                         />
-                      </Form.Group>
-                      <Form.Group>
-                        <Form.Label className="small text-muted">
-                          Acknowledgement Message
-                        </Form.Label>
-                        <Form.Control
-                          size="sm"
-                          as="textarea"
-                          rows={2}
-                          maxLength={1000}
-                          value={config.notifications.ackMessage}
-                          disabled={isReadOnly}
-                          onChange={(e) =>
-                            updateDraft((prev) => ({
-                              ...prev,
-                              notifications: {
-                                ...prev.notifications,
-                                ackMessage: e.target.value,
-                              },
-                            }))
-                          }
-                        />
-                      </Form.Group>
-                    </>
-                  )}
+                      )}
+                    </Badge>
+                  ))}
+                </div>
 
-                  <hr />
-                  <h6 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
-                    Duplicate Detection Policy
-                  </h6>
-                  <Form.Check
-                    type="switch"
-                    id="duplicate-policy-switch"
-                    label="Flag possible duplicate submissions"
-                    checked={config.duplicatePolicy.enabled !== false}
-                    disabled={isReadOnly}
-                    onChange={(e) =>
-                      updateDraft((prev) => ({
-                        ...prev,
-                        duplicatePolicy: {
-                          ...prev.duplicatePolicy,
-                          enabled: e.target.checked,
-                        },
-                      }))
-                    }
-                    className="mb-2"
-                  />
-                  {config.duplicatePolicy.enabled !== false && (
-                    <Row className="g-2 mb-3 align-items-center">
-                      <Col sm={4}>
+                <Form.Check
+                  type="switch"
+                  id="send-ack-switch"
+                  label="Send acknowledgement email to prospect"
+                  checked={config.notifications.sendProspectAck}
+                  disabled={isReadOnly}
+                  onChange={(e) =>
+                    updateDraft((prev) => ({
+                      ...prev,
+                      notifications: {
+                        ...prev.notifications,
+                        sendProspectAck: e.target.checked,
+                      },
+                    }))
+                  }
+                  className="mb-2"
+                />
+                {config.notifications.sendProspectAck && (
+                  <>
+                    <Form.Group className="mb-2" controlId="builder-ack-subject">
+                      <Form.Label className="small text-muted">
+                        Acknowledgement Subject
+                      </Form.Label>
+                      <Form.Control
+                        size="sm"
+                        type="text"
+                        maxLength={200}
+                        value={config.notifications.ackSubject}
+                        disabled={isReadOnly}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            notifications: {
+                              ...prev.notifications,
+                              ackSubject: e.target.value,
+                            },
+                          }))
+                        }
+                      />
+                    </Form.Group>
+                    <Form.Group controlId="builder-ack-message">
+                      <Form.Label className="small text-muted">
+                        Acknowledgement Message
+                      </Form.Label>
+                      <Form.Control
+                        size="sm"
+                        as="textarea"
+                        rows={2}
+                        maxLength={1000}
+                        value={config.notifications.ackMessage}
+                        disabled={isReadOnly}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            notifications: {
+                              ...prev.notifications,
+                              ackMessage: e.target.value,
+                            },
+                          }))
+                        }
+                      />
+                    </Form.Group>
+                  </>
+                )}
+
+                <hr />
+                <h6 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
+                  Duplicate Detection Policy
+                </h6>
+                <Form.Check
+                  type="switch"
+                  id="duplicate-policy-switch"
+                  label="Flag possible duplicate submissions"
+                  checked={config.duplicatePolicy.enabled !== false}
+                  disabled={isReadOnly}
+                  onChange={(e) =>
+                    updateDraft((prev) => ({
+                      ...prev,
+                      duplicatePolicy: {
+                        ...prev.duplicatePolicy,
+                        enabled: e.target.checked,
+                      },
+                    }))
+                  }
+                  className="mb-2"
+                />
+                {config.duplicatePolicy.enabled !== false && (
+                  <Row className="g-2 mb-3 align-items-start">
+                    <Col sm={5}>
+                      <Form.Group controlId="builder-window-days">
                         <Form.Label className="small text-muted mb-1">
                           Window (Days, 1–365)
                         </Form.Label>
@@ -1587,257 +2005,257 @@ export default function EnquiryFormBuilder() {
                           type="number"
                           min={1}
                           max={365}
-                          value={config.duplicatePolicy.windowDays ?? 7}
+                          value={config.duplicatePolicy.windowDays ?? ""}
                           disabled={isReadOnly}
+                          isInvalid={Boolean(settingsErrors.windowDays)}
+                          aria-describedby={
+                            settingsErrors.windowDays ? "window-days-err" : undefined
+                          }
                           aria-label="Duplicate detection window days"
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            if (settingsErrors.windowDays) {
+                              setSettingsErrors((prev) => ({
+                                ...prev,
+                                windowDays: undefined,
+                              }));
+                            }
+                            const val = e.target.value;
                             updateDraft((prev) => ({
                               ...prev,
                               duplicatePolicy: {
                                 ...prev.duplicatePolicy,
-                                windowDays: Number(e.target.value) || 1,
+                                windowDays: val === "" ? "" : val,
                               },
-                            }))
-                          }
+                            }));
+                          }}
                         />
-                      </Col>
-                      <Col sm={8}>
-                        <Form.Label className="small text-muted mb-1 d-block">
-                          Match Duplicates On
-                        </Form.Label>
-                        <div className="d-flex gap-3">
-                          {["email", "phone"].map((key) => {
-                            const matchOn = config.duplicatePolicy.matchOn || [
-                              "email",
-                              "phone",
-                            ];
-                            const checked = matchOn.includes(key);
-                            return (
-                              <Form.Check
-                                key={key}
-                                type="checkbox"
-                                id={`dup-match-${key}`}
-                                label={key === "email" ? "Email" : "Phone"}
-                                checked={checked}
-                                disabled={
-                                  isReadOnly || (checked && matchOn.length <= 1)
-                                }
-                                onChange={(e) => {
-                                  const next = e.target.checked
-                                    ? [...new Set([...matchOn, key])]
-                                    : matchOn.filter((m) => m !== key);
-                                  if (next.length === 0) return;
-                                  updateDraft((prev) => ({
-                                    ...prev,
-                                    duplicatePolicy: {
-                                      ...prev.duplicatePolicy,
-                                      matchOn: next,
-                                    },
-                                  }));
-                                }}
-                              />
-                            );
-                          })}
-                        </div>
-                      </Col>
-                    </Row>
-                  )}
+                        {settingsErrors.windowDays && (
+                          <Form.Control.Feedback
+                            id="window-days-err"
+                            type="invalid"
+                            className="d-block"
+                            role="alert"
+                          >
+                            {settingsErrors.windowDays}
+                          </Form.Control.Feedback>
+                        )}
+                      </Form.Group>
+                    </Col>
+                    <Col sm={7}>
+                      <Form.Label className="small text-muted mb-1 d-block">
+                        Match Duplicates On
+                      </Form.Label>
+                      <div className="d-flex gap-3 pt-1">
+                        {["email", "phone"].map((key) => {
+                          const matchOn = config.duplicatePolicy.matchOn || [
+                            "email",
+                            "phone",
+                          ];
+                          const checked = matchOn.includes(key);
+                          return (
+                            <Form.Check
+                              key={key}
+                              type="checkbox"
+                              id={`dup-match-${key}`}
+                              label={key === "email" ? "Email" : "Phone"}
+                              checked={checked}
+                              disabled={
+                                isReadOnly || (checked && matchOn.length <= 1)
+                              }
+                              onChange={(e) => {
+                                const next = e.target.checked
+                                  ? [...new Set([...matchOn, key])]
+                                  : matchOn.filter((m) => m !== key);
+                                if (next.length === 0) return;
+                                updateDraft((prev) => ({
+                                  ...prev,
+                                  duplicatePolicy: {
+                                    ...prev.duplicatePolicy,
+                                    matchOn: next,
+                                  },
+                                }));
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    </Col>
+                  </Row>
+                )}
 
-                  <hr />
-                  <h6 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
-                    Spam Protection
-                  </h6>
-                  <Form.Check
-                    type="switch"
-                    id="honeypot-enabled-switch"
-                    label="Enable honeypot field trap"
-                    checked={config.spamProtection.honeypotEnabled !== false}
-                    disabled={isReadOnly}
-                    onChange={(e) =>
-                      updateDraft((prev) => ({
-                        ...prev,
-                        spamProtection: {
-                          ...prev.spamProtection,
-                          honeypotEnabled: e.target.checked,
-                        },
-                      }))
-                    }
-                    className="mb-2"
-                  />
+                <hr />
+                <h6 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
+                  Spam Protection
+                </h6>
+                <Form.Check
+                  type="switch"
+                  id="honeypot-enabled-switch"
+                  label="Enable honeypot field trap"
+                  checked={config.spamProtection.honeypotEnabled !== false}
+                  disabled={isReadOnly}
+                  onChange={(e) =>
+                    updateDraft((prev) => ({
+                      ...prev,
+                      spamProtection: {
+                        ...prev.spamProtection,
+                        honeypotEnabled: e.target.checked,
+                      },
+                    }))
+                  }
+                  className="mb-2"
+                />
+                <div className="d-flex align-items-center gap-2 flex-wrap">
                   <Form.Check
                     type="switch"
                     id="captcha-enabled-switch"
                     label="Enable CAPTCHA verification flag"
                     checked={Boolean(config.spamProtection.captchaEnabled)}
-                    disabled={isReadOnly}
-                    onChange={(e) =>
-                      updateDraft((prev) => ({
-                        ...prev,
-                        spamProtection: {
-                          ...prev.spamProtection,
-                          captchaEnabled: e.target.checked,
-                        },
-                      }))
-                    }
+                    disabled
+                    readOnly
+                    aria-describedby="captcha-coming-soon"
                   />
-                </Card.Body>
-              </div>
-            </Collapse>
-          </Card>
-
-          {/* Share Card (shown only when published) */}
-          {config.isPublished && (
-            <Card className="enq-share-card shadow-sm" data-testid="share-card">
-              <Card.Header className="enq-card-header bg-transparent">
-                <h6 className="enq-section-title">
-                  <span className="enq-section-icon">
-                    <FaShareAlt />
-                  </span>
-                  Share &amp; Embed
-                </h6>
-                <a
-                  href={novaaLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-sm enq-btn-outline-teal"
-                >
-                  <FaExternalLinkAlt className="me-1" />
-                  Open Link
-                </a>
-              </Card.Header>
-              <Card.Body className="p-3 p-md-4">
-                <Form.Group className="mb-3">
-                  <Form.Label className="small fw-semibold">
-                    NOVAA Public Enquiry Link
-                  </Form.Label>
-                  <InputGroup size="sm">
-                    <Form.Control type="text" readOnly value={novaaLink} />
-                    <Button
-                      className="enq-btn-outline-teal"
-                      onClick={() => copyText(novaaLink, "NOVAA Link")}
-                    >
-                      <FaCopy className="me-1" />
-                      Copy
-                    </Button>
-                  </InputGroup>
-                </Form.Group>
-                <Form.Group className="mb-3">
-                  <Form.Label className="small fw-semibold">
-                    External Website Embed Snippet
-                  </Form.Label>
-                  <InputGroup size="sm">
-                    <Form.Control
-                      as="textarea"
-                      rows={2}
-                      readOnly
-                      value={iframeSnippet}
-                    />
-                    <Button
-                      className="enq-btn-outline-teal"
-                      onClick={() => copyText(iframeSnippet, "Embed snippet")}
-                    >
-                      <FaCopy className="me-1" />
-                      Copy
-                    </Button>
-                  </InputGroup>
-                </Form.Group>
-                <Form.Group>
-                  <Form.Label className="small fw-semibold">
-                    Optional: Auto-resize Script (paste on your page)
-                  </Form.Label>
-                  <InputGroup size="sm">
-                    <Form.Control
-                      as="textarea"
-                      rows={6}
-                      readOnly
-                      value={resizeScript}
-                    />
-                    <Button
-                      variant="outline-secondary"
-                      onClick={() => copyText(resizeScript, "Resize script")}
-                    >
-                      <FaCopy className="me-1" />
-                      Copy
-                    </Button>
-                  </InputGroup>
-                  <Form.Text className="text-muted small mt-1 d-block">
-                    <strong>Note:</strong> The college must list its website
-                    origin (e.g. <code>https://admissions.college.edu</code>)
-                    under <strong>Allowed Embed Domains</strong> in Advanced
-                    Settings. Changes take effect immediately — no rebuild or
-                    deploy required.
-                  </Form.Text>
-                </Form.Group>
+                  <Badge
+                    id="captcha-coming-soon"
+                    bg="secondary"
+                    pill
+                  >
+                    Coming soon
+                  </Badge>
+                </div>
               </Card.Body>
             </Card>
-          )}
-        </Col>
+          </Col>
+        </Row>
+      </div>
 
-        {/* Right: Live Preview */}
-        <Col lg={5}>
-          <Card className="enq-card sticky-top" style={{ top: "1rem" }}>
-            <Card.Header className="enq-card-header">
+      {/* Tab 3: Share & Embed */}
+      <div
+        role="tabpanel"
+        id="enq-tabpanel-share"
+        aria-labelledby="enq-tab-share"
+        hidden={activeTab !== "share"}
+      >
+        {config.isPublished ? (
+          <Card className="enq-share-card shadow-sm" data-testid="share-card">
+            <Card.Header className="enq-card-header bg-transparent flex-wrap">
               <h6 className="enq-section-title">
-                <span className="enq-section-icon">
-                  <FaEye />
+                <span className="enq-section-icon" aria-hidden="true">
+                  <FaShareAlt />
                 </span>
-                Live Preview
+                Share &amp; Embed
               </h6>
-              <div className="btn-group btn-group-sm">
-                <Button
-                  className={
-                    previewWidth === "desktop"
-                      ? "enq-btn-primary"
-                      : "btn-outline-secondary"
-                  }
-                  onClick={() => setPreviewWidth("desktop")}
-                  aria-label="Desktop preview"
-                >
-                  <FaDesktop className="me-1" />
-                  Desktop
-                </Button>
-                <Button
-                  className={
-                    previewWidth === "mobile"
-                      ? "enq-btn-primary"
-                      : "btn-outline-secondary"
-                  }
-                  onClick={() => setPreviewWidth("mobile")}
-                  aria-label="Mobile preview"
-                >
-                  <FaMobileAlt className="me-1" />
-                  Mobile
-                </Button>
-              </div>
-            </Card.Header>
-            <Card.Body
-              className="bg-light d-flex justify-content-center p-3 p-md-4"
-              data-testid="live-preview-panel"
-            >
-              <div
-                className={`bg-white p-3 p-md-4 rounded border w-100 ${
-                  previewWidth === "mobile" ? "enq-preview-mobile-frame" : ""
-                }`}
-                style={{
-                  maxWidth: previewWidth === "mobile" ? "375px" : "100%",
-                  transition: "max-width 0.2s ease",
-                }}
+              <a
+                href={novaaLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-sm enq-btn-outline-teal"
               >
-                <DynamicEnquiryForm
-                  title={config.title}
-                  description={config.description}
-                  fields={config.fields}
-                  values={previewValues}
-                  onChange={(k, v) =>
-                    setPreviewValues((prev) => ({ ...prev, [k]: v }))
-                  }
-                  previewMode
-                />
-              </div>
+                <FaExternalLinkAlt className="me-1" aria-hidden="true" />
+                Open Link
+              </a>
+            </Card.Header>
+            <Card.Body className="p-3 p-md-4">
+              <Form.Group className="mb-3" controlId="share-novaa-link">
+                <Form.Label className="small fw-semibold">
+                  NOVAA Public Enquiry Link
+                </Form.Label>
+                <InputGroup size="sm">
+                  <Form.Control type="text" readOnly value={novaaLink} />
+                  <Button
+                    className="enq-btn-outline-teal"
+                    onClick={() => copyText(novaaLink, "NOVAA Link")}
+                  >
+                    <FaCopy className="me-1" aria-hidden="true" />
+                    Copy
+                  </Button>
+                </InputGroup>
+              </Form.Group>
+              <Form.Group className="mb-3" controlId="share-iframe-snippet">
+                <Form.Label className="small fw-semibold">
+                  External Website Embed Snippet
+                </Form.Label>
+                <InputGroup size="sm">
+                  <Form.Control
+                    as="textarea"
+                    rows={2}
+                    readOnly
+                    value={iframeSnippet}
+                  />
+                  <Button
+                    className="enq-btn-outline-teal"
+                    onClick={() => copyText(iframeSnippet, "Embed snippet")}
+                  >
+                    <FaCopy className="me-1" aria-hidden="true" />
+                    Copy
+                  </Button>
+                </InputGroup>
+              </Form.Group>
+              <Form.Group controlId="share-resize-script">
+                <Form.Label className="small fw-semibold">
+                  Optional: Auto-resize Script (paste on your page)
+                </Form.Label>
+                <InputGroup size="sm">
+                  <Form.Control
+                    as="textarea"
+                    rows={6}
+                    readOnly
+                    value={resizeScript}
+                  />
+                  <Button
+                    variant="outline-secondary"
+                    onClick={() => copyText(resizeScript, "Resize script")}
+                  >
+                    <FaCopy className="me-1" aria-hidden="true" />
+                    Copy
+                  </Button>
+                </InputGroup>
+                <Form.Text className="text-muted small mt-1 d-block">
+                  <strong>Note:</strong> List your website origin (e.g.{" "}
+                  <code>https://admissions.college.edu</code>) under{" "}
+                  <strong>Allowed Embed Domains</strong> in Settings &amp;
+                  Notifications. Changes take effect immediately — no rebuild or
+                  deploy required.
+                </Form.Text>
+              </Form.Group>
             </Card.Body>
           </Card>
-        </Col>
-      </Row>
+        ) : (
+          <Card
+            className="enq-card text-center"
+            data-testid="share-unpublished-notice"
+          >
+            <Card.Body className="p-4 p-md-5">
+              <div
+                className="d-inline-flex align-items-center justify-content-center rounded-circle mb-3"
+                style={{
+                  width: 56,
+                  height: 56,
+                  background: "#e5f1f3",
+                  color: "#0f3a4a",
+                }}
+                aria-hidden="true"
+              >
+                <FaShareAlt size={22} />
+              </div>
+              <h5 className="fw-bold text-dark mb-2">
+                Publish your form to unlock links &amp; embed code
+              </h5>
+              <p className="text-muted small mb-4">
+                Your form is currently in Draft mode. Once published, your
+                NOVAA Link and website embed snippet will appear here.
+              </p>
+              <Button
+                className="enq-btn-primary"
+                disabled={isReadOnly || saving || publishing}
+                onClick={() => setShowPublishModal(true)}
+              >
+                <FaRocket className="me-1" aria-hidden="true" />
+                Publish Form
+              </Button>
+            </Card.Body>
+          </Card>
+        )}
+      </div>
 
       <ConfirmModal
         isOpen={showPublishModal}

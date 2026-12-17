@@ -96,4 +96,97 @@ describe("DynamicEnquiryForm (#615 Step 3)", () => {
     expect(container.textContent).toContain("Full Name is required");
     expect(container.textContent).toContain("Email Address is required");
   });
+
+  it("enforces backend-parity validation for minLength, min/max, email, phone, and future dateOfBirth", async () => {
+    const onSubmit = vi.fn();
+    const fieldsWithRules = [
+      {
+        fieldId: "f1",
+        key: "fullName",
+        type: "text",
+        label: "Full Name",
+        required: true,
+        enabled: true,
+        order: 0,
+        validation: { minLength: 3, maxLength: 50 },
+      },
+      {
+        fieldId: "f2",
+        key: "age",
+        type: "number",
+        label: "Age",
+        required: false,
+        enabled: true,
+        order: 1,
+        validation: { min: 15, max: 60 },
+      },
+      {
+        fieldId: "f3",
+        key: "email",
+        type: "email",
+        label: "Email Address",
+        required: true,
+        enabled: true,
+        order: 2,
+      },
+      {
+        fieldId: "f4",
+        key: "phone",
+        type: "phone",
+        label: "Phone Number",
+        required: false,
+        enabled: true,
+        order: 3,
+      },
+      {
+        fieldId: "f5",
+        key: "dateOfBirth",
+        type: "date",
+        label: "Date of Birth",
+        required: false,
+        enabled: true,
+        order: 4,
+      },
+    ];
+
+    function RuleHarness() {
+      const [values, setValues] = useState({
+        fullName: "Al",
+        age: "12",
+        email: "bad@gmail..com",
+        phone: "12345",
+        dateOfBirth: "2999-01-01",
+      });
+      return (
+        <DynamicEnquiryForm
+          fields={fieldsWithRules}
+          values={values}
+          onChange={(k, v) => setValues((prev) => ({ ...prev, [k]: v }))}
+          onSubmit={onSubmit}
+        />
+      );
+    }
+
+    await act(async () => {
+      root.render(<RuleHarness />);
+    });
+
+    const form = container.querySelector("form");
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Must be at least 3 characters");
+    expect(container.textContent).toContain("Value must be at least 15");
+    expect(container.textContent).toContain("Please enter a valid email address");
+    expect(container.textContent).toContain("Phone number must contain 7 to 15 digits");
+    expect(container.textContent).toContain("Date of birth cannot be in the future");
+
+    const fullNameInput = container.querySelector('input[name="fullName"]');
+    expect(fullNameInput.getAttribute("aria-invalid")).toBe("true");
+    expect(fullNameInput.getAttribute("aria-required")).toBe("true");
+    expect(fullNameInput.getAttribute("aria-describedby")).toBe("enquiry-error-fullName");
+    expect(document.activeElement).toBe(fullNameInput);
+  });
 });

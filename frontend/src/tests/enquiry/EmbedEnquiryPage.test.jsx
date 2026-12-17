@@ -119,6 +119,8 @@ describe("EmbedEnquiryPage", () => {
     const channelEl = container.querySelector('[data-testid="source-channel"]');
 
     expect(pageEl).toBeTruthy();
+    expect(pageEl.className).toContain("p-2");
+    expect(pageEl.style.minHeight).toBe("");
     expect(formEl).toBeTruthy();
     expect(channelEl.textContent).toBe("EXTERNAL_EMBED");
     expect(container.textContent).toContain("Enquiry Form for testcol");

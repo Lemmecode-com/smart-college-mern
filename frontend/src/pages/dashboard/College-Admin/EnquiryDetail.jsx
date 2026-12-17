@@ -40,6 +40,19 @@ import {
 import { logger } from "../../../utils/logger";
 import "../../../components/enquiry/enquiryTheme.css";
 
+const CHANNEL_LABELS = {
+  NOVAA_LINK: "NOVAA Link",
+  EXTERNAL_EMBED: "External Website",
+  MANUAL: "Manual",
+  OTHER: "Other",
+};
+
+const ROLE_LABELS = {
+  COLLEGE_ADMIN: "Admin",
+  ADMISSION_OFFICER: "Admission Officer",
+  PRINCIPAL: "Principal",
+};
+
 const formatDateTime = (value) => {
   if (!value) return "—";
   const d = new Date(value);
@@ -53,21 +66,37 @@ const formatDateTime = (value) => {
   });
 };
 
-const formatDateInputValue = (value) => {
-  if (!value) return "";
-  const d = new Date(value);
+const toLocalIsoDate = (value = new Date()) => {
+  const d = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toISOString().slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 };
 
-const formatSnapshotValue = (snap) => {
+const formatDateInputValue = (value) => (value ? toLocalIsoDate(value) : "");
+
+const formatStatusLabel = (s) => (s ? String(s).replace(/_/g, " ") : "—");
+
+const formatSnapshotValue = (snap, enquiry) => {
+  if (snap.type === "department" && enquiry?.departmentName) {
+    return enquiry.departmentName;
+  }
+  if (snap.type === "course" && enquiry?.courseName) {
+    return enquiry.courseName;
+  }
   if (snap.value === null || snap.value === undefined || snap.value === "") {
     return "—";
   }
   if (snap.type === "date") {
     const d = new Date(snap.value);
     if (!Number.isNaN(d.getTime())) {
-      return d.toLocaleDateString("en-IN");
+      return d.toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
     }
   }
   if (typeof snap.value === "object") {
@@ -76,10 +105,47 @@ const formatSnapshotValue = (snap) => {
   return String(snap.value);
 };
 
-const formatHistoryValue = (val) => {
-  if (val === null || val === undefined || val === "") return "—";
-  if (typeof val === "object") return JSON.stringify(val);
-  return String(val);
+const formatHistoryDetail = (h, staffMap) => {
+  if (h.eventType === "CREATED") {
+    const nv = h.newValue && typeof h.newValue === "object" ? h.newValue : null;
+    if (!nv) return "";
+    const channelLabel = CHANNEL_LABELS[nv.channel] || nv.channel || "Online Form";
+    const statusLabel = nv.status ? formatStatusLabel(nv.status) : "NEW";
+    return `Submitted via ${channelLabel} • Initial status: ${statusLabel}${
+      nv.isDuplicate ? " (Possible duplicate)" : ""
+    }`;
+  }
+  if (h.eventType === "STATUS_CHANGED") {
+    return `${formatStatusLabel(h.oldValue)} → ${formatStatusLabel(h.newValue)}`;
+  }
+  if (h.eventType === "ASSIGNED") {
+    const fromName =
+      h.oldValueName || (h.oldValue ? staffMap.get(String(h.oldValue)) || "Staff" : "Unassigned");
+    const toName =
+      h.newValueName || (h.newValue ? staffMap.get(String(h.newValue)) || "Staff" : "Unassigned");
+    return `${fromName} → ${toName}`;
+  }
+  if (h.eventType === "FOLLOW_UP_UPDATED") {
+    const fmt = (v) => {
+      if (!v) return "Unset";
+      const d = new Date(v);
+      return Number.isNaN(d.getTime())
+        ? String(v)
+        : d.toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+          });
+    };
+    return `${fmt(h.oldValue)} → ${fmt(h.newValue)}`;
+  }
+  if (h.oldValue === null && h.newValue === null) return "";
+  const stringifyClean = (v) => {
+    if (v === null || v === undefined || v === "") return "—";
+    if (typeof v === "object") return Object.values(v).filter(Boolean).join(", ");
+    return String(v);
+  };
+  return `${stringifyClean(h.oldValue)} → ${stringifyClean(h.newValue)}`;
 };
 
 const HISTORY_EVENT_LABELS = {
@@ -133,7 +199,7 @@ export default function EnquiryDetail() {
       );
       setFollowUpInput(formatDateInputValue(detailData.nextFollowUpDate));
     } catch (err) {
-      logger.logError("Failed to load enquiry detail", err);
+      logger.error("Failed to load enquiry detail", err);
       setError({
         message: err.response?.data?.message || "Failed to load enquiry details",
         statusCode: err.response?.status,
@@ -169,7 +235,7 @@ export default function EnquiryDetail() {
       showSuccess("Enquiry status updated");
       await loadDetail();
     } catch (err) {
-      logger.logError("Failed to update enquiry status", err);
+      logger.error("Failed to update enquiry status", err);
       showErr(err, "Failed to update status");
     } finally {
       setSubmitting(false);
@@ -184,7 +250,7 @@ export default function EnquiryDetail() {
       showSuccess("Enquiry assignment updated");
       await loadDetail();
     } catch (err) {
-      logger.logError("Failed to assign enquiry", err);
+      logger.error("Failed to assign enquiry", err);
       showErr(err, "Failed to update assignee");
     } finally {
       setSubmitting(false);
@@ -199,7 +265,7 @@ export default function EnquiryDetail() {
       showSuccess(dateVal ? "Follow-up date updated" : "Follow-up date cleared");
       await loadDetail();
     } catch (err) {
-      logger.logError("Failed to update follow-up date", err);
+      logger.error("Failed to update follow-up date", err);
       showErr(err, "Failed to update follow-up date");
     } finally {
       setSubmitting(false);
@@ -220,7 +286,7 @@ export default function EnquiryDetail() {
       showSuccess("Note added successfully");
       await loadDetail();
     } catch (err) {
-      logger.logError("Failed to add enquiry note", err);
+      logger.error("Failed to add enquiry note", err);
       showErr(err, "Failed to add note");
     } finally {
       setSubmitting(false);
@@ -250,8 +316,58 @@ export default function EnquiryDetail() {
     );
   }
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = toLocalIsoDate();
   const src = enquiry.source || {};
+  const staffMap = new Map(
+    (staffList || []).map((st) => [String(st.id), st.name || st.id])
+  );
+  const snapshots = Array.isArray(enquiry.fieldSnapshots)
+    ? enquiry.fieldSnapshots
+    : [];
+  const snapshotKeys = new Set(snapshots.map((s) => s.key));
+
+  const fallbackTiles = [];
+  if (!snapshotKeys.has("fullName") && (enquiry.fullName || snapshots.length === 0)) {
+    fallbackTiles.push({ key: "fullName", label: "Full Name", type: "text", value: enquiry.fullName });
+  }
+  if (!snapshotKeys.has("email") && (enquiry.email || snapshots.length === 0)) {
+    fallbackTiles.push({ key: "email", label: "Email", type: "email", value: enquiry.email });
+  }
+  if (!snapshotKeys.has("phone") && (enquiry.phone || snapshots.length === 0)) {
+    fallbackTiles.push({ key: "phone", label: "Phone", type: "phone", value: enquiry.phone });
+  }
+  if (!snapshotKeys.has("department") && enquiry.departmentName) {
+    fallbackTiles.push({ key: "department", label: "Department", type: "department", value: enquiry.departmentName });
+  }
+  if (!snapshotKeys.has("course") && enquiry.courseName) {
+    fallbackTiles.push({ key: "course", label: "Course", type: "course", value: enquiry.courseName });
+  }
+  if (!snapshotKeys.has("city") && !snapshotKeys.has("state") && (enquiry.city || enquiry.state)) {
+    fallbackTiles.push({
+      key: "cityState",
+      label: "City / State",
+      type: "text",
+      value: [enquiry.city, enquiry.state].filter(Boolean).join(", "),
+    });
+  }
+  if (!snapshotKeys.has("qualification") && enquiry.qualification) {
+    fallbackTiles.push({ key: "qualification", label: "Qualification", type: "text", value: enquiry.qualification });
+  }
+  if (!snapshotKeys.has("dateOfBirth") && enquiry.dateOfBirth) {
+    fallbackTiles.push({ key: "dateOfBirth", label: "Date of Birth", type: "date", value: enquiry.dateOfBirth });
+  }
+  if (!snapshotKeys.has("message") && enquiry.message) {
+    fallbackTiles.push({ key: "message", label: "Message", type: "textarea", value: enquiry.message });
+  }
+
+  const submittedEntries = [...snapshots, ...fallbackTiles];
+  const utmEntries = [
+    { label: "UTM Source", value: src.utmSource },
+    { label: "UTM Medium", value: src.utmMedium },
+    { label: "UTM Campaign", value: src.utmCampaign },
+    { label: "UTM Term", value: src.utmTerm },
+    { label: "UTM Content", value: src.utmContent },
+  ].filter((u) => Boolean(u.value));
 
   return (
     <Container fluid className="py-3 enq-page">
@@ -270,26 +386,33 @@ export default function EnquiryDetail() {
         onBack={() => navigate("/enquiries")}
         backLabel="Back to Enquiries"
         actions={
-          <span title="Coming soon" data-testid="convert-tooltip-wrapper">
+          <span
+            title="Coming soon"
+            data-testid="convert-tooltip-wrapper"
+            className="d-inline-block"
+          >
             <Button
               size="sm"
               className="enq-header-btn"
               disabled
               title="Coming soon"
-              style={{ pointerEvents: "none", opacity: 0.72 }}
+              style={{ opacity: 0.8 }}
             >
-              <FaUserGraduate className="me-1" />
+              <FaUserGraduate className="me-1" aria-hidden="true" />
               Convert to admission application
+              <Badge bg="light" text="dark" pill className="ms-2">
+                Coming soon
+              </Badge>
             </Button>
           </span>
         }
       >
         <span className={`enq-status-pill enq-status-${enquiry.status}`}>
-          {enquiry.status}
+          {formatStatusLabel(enquiry.status)}
         </span>
         {enquiry.isDuplicate && (
           <Badge bg="warning" text="dark" pill>
-            <FaExclamationTriangle className="me-1" />
+            <FaExclamationTriangle className="me-1" aria-hidden="true" />
             Possible Duplicate
           </Badge>
         )}
@@ -327,8 +450,9 @@ export default function EnquiryDetail() {
           dismissible
           onClose={() => setActionSuccess("")}
           className="border-0 shadow-sm"
+          role="status"
         >
-          <FaCheckCircle className="me-2" />
+          <FaCheckCircle className="me-2" aria-hidden="true" />
           {actionSuccess}
         </Alert>
       )}
@@ -338,188 +462,70 @@ export default function EnquiryDetail() {
           dismissible
           onClose={() => setActionError("")}
           className="border-0 shadow-sm"
+          role="alert"
         >
           {actionError}
         </Alert>
       )}
 
       <Row className="g-4">
-        {/* Left Column: Details, Snapshots, Source, Notes, History */}
+        {/* Left Column: Submitted Form Details, Notes, History, Source */}
         <Col lg={8}>
           <Card className="enq-card mb-4">
-            <Card.Header className="enq-card-header">
+            <Card.Header className="enq-card-header flex-wrap">
               <h6 className="enq-section-title">
-                <span className="enq-section-icon">
+                <span className="enq-section-icon" aria-hidden="true">
                   <FaEnvelopeOpenText />
                 </span>
                 Submitted Information
               </h6>
-              <span className="enq-number-pill">{enquiry.enquiryNumber}</span>
+              <div className="d-flex align-items-center gap-2">
+                {snapshots.length > 0 && (
+                  <Badge bg="light" text="dark" className="border" pill>
+                    Form v{enquiry.formVersion || 1}
+                  </Badge>
+                )}
+                <span className="enq-number-pill">{enquiry.enquiryNumber}</span>
+              </div>
             </Card.Header>
             <Card.Body className="p-3 p-md-4">
-              <Row className="g-3 mb-3">
-                <Col sm={6}>
-                  <div className="enq-info-tile">
-                    <div className="enq-info-label">Full Name</div>
-                    <div className="enq-info-value">
-                      {enquiry.fullName || "—"}
-                    </div>
-                  </div>
-                </Col>
-                <Col sm={6}>
-                  <div className="enq-info-tile">
-                    <div className="enq-info-label">Email</div>
-                    <div className="enq-info-value">{enquiry.email || "—"}</div>
-                  </div>
-                </Col>
-                <Col sm={6}>
-                  <div className="enq-info-tile">
-                    <div className="enq-info-label">Phone</div>
-                    <div className="enq-info-value">{enquiry.phone || "—"}</div>
-                  </div>
-                </Col>
-                <Col sm={6}>
-                  <div className="enq-info-tile">
-                    <div className="enq-info-label">City / State</div>
-                    <div className="enq-info-value">
-                      {[enquiry.city, enquiry.state].filter(Boolean).join(", ") ||
-                        "—"}
-                    </div>
-                  </div>
-                </Col>
-                <Col sm={6}>
-                  <div className="enq-info-tile">
-                    <div className="enq-info-label">Qualification</div>
-                    <div className="enq-info-value">
-                      {enquiry.qualification || "—"}
-                    </div>
-                  </div>
-                </Col>
-                <Col sm={6}>
-                  <div className="enq-info-tile">
-                    <div className="enq-info-label">Date of Birth</div>
-                    <div className="enq-info-value">
-                      {enquiry.dateOfBirth
-                        ? new Date(enquiry.dateOfBirth).toLocaleDateString(
-                            "en-IN"
-                          )
-                        : "—"}
-                    </div>
-                  </div>
-                </Col>
-                {enquiry.message && (
-                  <Col xs={12}>
-                    <div className="enq-info-tile">
-                      <div className="enq-info-label">Message</div>
-                      <div className="enq-info-value fw-normal">
-                        {enquiry.message}
+              <Row className="g-3">
+                {submittedEntries.map((entry) => {
+                  const displayText = formatSnapshotValue(entry, enquiry);
+                  const isWide = entry.type === "textarea";
+                  return (
+                    <Col
+                      xs={12}
+                      sm={isWide ? 12 : 6}
+                      key={entry.fieldId || entry.key}
+                    >
+                      <div className="enq-info-tile">
+                        <div className="enq-info-label">{entry.label}</div>
+                        <div className="enq-info-value">
+                          {entry.type === "email" && displayText !== "—" ? (
+                            <a
+                              href={`mailto:${displayText}`}
+                              className="text-decoration-none"
+                              style={{ color: "#0f3a4a" }}
+                            >
+                              {displayText}
+                            </a>
+                          ) : entry.type === "phone" && displayText !== "—" ? (
+                            <a
+                              href={`tel:${displayText}`}
+                              className="text-decoration-none"
+                              style={{ color: "#0f3a4a" }}
+                            >
+                              {displayText}
+                            </a>
+                          ) : (
+                            displayText
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </Col>
-                )}
-              </Row>
-
-              {Array.isArray(enquiry.fieldSnapshots) &&
-                enquiry.fieldSnapshots.length > 0 && (
-                  <>
-                    <hr className="my-4" />
-                    <div className="d-flex justify-content-between align-items-center mb-3">
-                      <h6 className="fw-bold mb-0" style={{ color: "#0f3a4a" }}>
-                        Form Snapshot (v{enquiry.formVersion || 1})
-                      </h6>
-                      <span className="small text-muted">
-                        Preserved as submitted
-                      </span>
-                    </div>
-                    <Row className="g-3">
-                      {enquiry.fieldSnapshots.map((snap) => (
-                        <Col sm={6} key={snap.fieldId || snap.key}>
-                          <div className="enq-info-tile">
-                            <div className="enq-info-label">{snap.label}</div>
-                            <div className="enq-info-value">
-                              {formatSnapshotValue(snap)}
-                            </div>
-                          </div>
-                        </Col>
-                      ))}
-                    </Row>
-                  </>
-                )}
-            </Card.Body>
-          </Card>
-
-          <Card className="enq-card mb-4">
-            <Card.Header className="enq-card-header">
-              <h6 className="enq-section-title">
-                <span className="enq-section-icon">
-                  <FaLink />
-                </span>
-                Source &amp; Attribution
-              </h6>
-              <span className="enq-channel-pill">
-                {src.channel || "NOVAA_LINK"}
-              </span>
-            </Card.Header>
-            <Card.Body className="p-3 p-md-4">
-              <Row className="g-3 small">
-                <Col sm={4}>
-                  <div className="enq-info-tile">
-                    <div className="enq-info-label">Channel</div>
-                    <div className="enq-info-value">
-                      {src.channel || "NOVAA_LINK"}
-                    </div>
-                  </div>
-                </Col>
-                <Col sm={4}>
-                  <div className="enq-info-tile">
-                    <div className="enq-info-label">UTM Source</div>
-                    <div className="enq-info-value">{src.utmSource || "—"}</div>
-                  </div>
-                </Col>
-                <Col sm={4}>
-                  <div className="enq-info-tile">
-                    <div className="enq-info-label">UTM Medium</div>
-                    <div className="enq-info-value">{src.utmMedium || "—"}</div>
-                  </div>
-                </Col>
-                <Col sm={4}>
-                  <div className="enq-info-tile">
-                    <div className="enq-info-label">UTM Campaign</div>
-                    <div className="enq-info-value">
-                      {src.utmCampaign || "—"}
-                    </div>
-                  </div>
-                </Col>
-                <Col sm={4}>
-                  <div className="enq-info-tile">
-                    <div className="enq-info-label">UTM Term</div>
-                    <div className="enq-info-value">{src.utmTerm || "—"}</div>
-                  </div>
-                </Col>
-                <Col sm={4}>
-                  <div className="enq-info-tile">
-                    <div className="enq-info-label">UTM Content</div>
-                    <div className="enq-info-value">
-                      {src.utmContent || "—"}
-                    </div>
-                  </div>
-                </Col>
-                <Col sm={6}>
-                  <div className="enq-info-tile">
-                    <div className="enq-info-label">Referrer</div>
-                    <div className="enq-info-value text-break">
-                      {src.referrer || "—"}
-                    </div>
-                  </div>
-                </Col>
-                <Col sm={6}>
-                  <div className="enq-info-tile">
-                    <div className="enq-info-label">Landing / Embed URL</div>
-                    <div className="enq-info-value text-break">
-                      {src.landingUrl || src.embedDomain || "—"}
-                    </div>
-                  </div>
-                </Col>
+                    </Col>
+                  );
+                })}
               </Row>
             </Card.Body>
           </Card>
@@ -528,7 +534,7 @@ export default function EnquiryDetail() {
           <Card className="enq-card mb-4">
             <Card.Header className="enq-card-header">
               <h6 className="enq-section-title">
-                <span className="enq-section-icon">
+                <span className="enq-section-icon" aria-hidden="true">
                   <FaStickyNote />
                 </span>
                 Internal Follow-up Notes ({(enquiry.notes || []).length})
@@ -540,7 +546,7 @@ export default function EnquiryDetail() {
                 className="p-3 rounded-3 mb-4"
                 style={{ background: "#f8fafc", border: "1px solid #eef2f6" }}
               >
-                <Form.Group className="mb-2">
+                <Form.Group className="mb-2" controlId="enquiry-note-input">
                   <Form.Label className="small fw-semibold text-muted">
                     Add Internal Note
                   </Form.Label>
@@ -555,18 +561,23 @@ export default function EnquiryDetail() {
                   />
                 </Form.Group>
                 <Row className="g-2 align-items-end">
-                  <Col sm={5}>
-                    <Form.Label className="small text-muted">
-                      Optional Next Follow-up Date
-                    </Form.Label>
-                    <Form.Control
-                      type="date"
-                      min={todayStr}
-                      value={noteFollowUpDate}
-                      onChange={(e) => setNoteFollowUpDate(e.target.value)}
-                      disabled={!canEdit || submitting}
-                      aria-label="Note follow-up date"
-                    />
+                  <Col sm={6}>
+                    <Form.Group controlId="enquiry-note-followup">
+                      <Form.Label className="small text-muted mb-1">
+                        Update Next Follow-up Date (optional)
+                      </Form.Label>
+                      <Form.Control
+                        type="date"
+                        min={todayStr}
+                        value={noteFollowUpDate}
+                        onChange={(e) => setNoteFollowUpDate(e.target.value)}
+                        disabled={!canEdit || submitting}
+                        aria-label="Note follow-up date"
+                      />
+                      <Form.Text className="text-muted small">
+                        Leave blank to keep the current follow-up date.
+                      </Form.Text>
+                    </Form.Group>
                   </Col>
                   <Col sm="auto">
                     <Button
@@ -607,7 +618,7 @@ export default function EnquiryDetail() {
                           className="small mt-2 fw-semibold"
                           style={{ color: "#0e7490" }}
                         >
-                          <FaCalendarAlt className="me-1" />
+                          <FaCalendarAlt className="me-1" aria-hidden="true" />
                           Follow-up set for{" "}
                           {new Date(n.followUpDate).toLocaleDateString("en-IN")}
                         </div>
@@ -620,10 +631,10 @@ export default function EnquiryDetail() {
           </Card>
 
           {/* History Timeline */}
-          <Card className="enq-card">
+          <Card className="enq-card mb-4">
             <Card.Header className="enq-card-header">
               <h6 className="enq-section-title">
-                <span className="enq-section-icon">
+                <span className="enq-section-icon" aria-hidden="true">
                   <FaHistory />
                 </span>
                 Activity History
@@ -636,31 +647,86 @@ export default function EnquiryDetail() {
                 </p>
               ) : (
                 <div className="enq-timeline">
-                  {enquiry.history.map((h) => (
-                    <div key={h._id} className="enq-timeline-item small">
-                      <span className="enq-timeline-dot" />
-                      <div className="d-flex justify-content-between flex-wrap gap-1">
-                        <span className="fw-bold text-dark">
-                          {HISTORY_EVENT_LABELS[h.eventType] || h.eventType}
-                        </span>
-                        <span className="text-muted">
-                          {formatDateTime(h.createdAt)}
-                        </span>
+                  {enquiry.history.map((h) => {
+                    const detailText = formatHistoryDetail(h, staffMap);
+                    return (
+                      <div key={h._id} className="enq-timeline-item small">
+                        <span className="enq-timeline-dot" />
+                        <div className="d-flex justify-content-between flex-wrap gap-1">
+                          <span className="fw-bold text-dark">
+                            {HISTORY_EVENT_LABELS[h.eventType] || h.eventType}
+                          </span>
+                          <span className="text-muted">
+                            {formatDateTime(h.createdAt)}
+                          </span>
+                        </div>
+                        <div className="text-muted mt-1">
+                          By: {h.performedByName || "Public / System"}
+                          {detailText && <> • {detailText}</>}
+                        </div>
                       </div>
-                      <div className="text-muted mt-1">
-                        By: {h.performedByName || "Public / System"}
-                        {(h.oldValue !== null || h.newValue !== null) && (
-                          <>
-                            {" "}
-                            • {formatHistoryValue(h.oldValue)} &rarr;{" "}
-                            {formatHistoryValue(h.newValue)}
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
+            </Card.Body>
+          </Card>
+
+          {/* Source & Attribution */}
+          <Card className="enq-card">
+            <Card.Header className="enq-card-header">
+              <h6 className="enq-section-title">
+                <span className="enq-section-icon" aria-hidden="true">
+                  <FaLink />
+                </span>
+                Source &amp; Attribution
+              </h6>
+              <span className="enq-channel-pill">
+                {CHANNEL_LABELS[src.channel] || src.channel || "NOVAA Link"}
+              </span>
+            </Card.Header>
+            <Card.Body className="p-3 p-md-4">
+              <Row className="g-3 small">
+                {src.referrer && (
+                  <Col sm={6}>
+                    <div className="enq-info-tile">
+                      <div className="enq-info-label">Referrer</div>
+                      <div className="enq-info-value text-break">
+                        {src.referrer}
+                      </div>
+                    </div>
+                  </Col>
+                )}
+                {(src.landingUrl || src.embedDomain) && (
+                  <Col sm={src.referrer ? 6 : 12}>
+                    <div className="enq-info-tile">
+                      <div className="enq-info-label">Landing / Embed URL</div>
+                      <div className="enq-info-value text-break">
+                        {src.landingUrl || src.embedDomain}
+                      </div>
+                    </div>
+                  </Col>
+                )}
+                {utmEntries.map((u) => (
+                  <Col sm={4} key={u.label}>
+                    <div className="enq-info-tile">
+                      <div className="enq-info-label">{u.label}</div>
+                      <div className="enq-info-value">{u.value}</div>
+                    </div>
+                  </Col>
+                ))}
+                {!src.referrer &&
+                  !src.landingUrl &&
+                  !src.embedDomain &&
+                  utmEntries.length === 0 && (
+                    <Col xs={12}>
+                      <span className="text-muted small">
+                        Submitted directly via{" "}
+                        {CHANNEL_LABELS[src.channel] || "NOVAA Link"} with no extra UTM parameters.
+                      </span>
+                    </Col>
+                  )}
+              </Row>
             </Card.Body>
           </Card>
         </Col>
@@ -671,14 +737,14 @@ export default function EnquiryDetail() {
             <Card className="enq-card mb-4">
               <Card.Header className="enq-card-header">
                 <h6 className="enq-section-title">
-                  <span className="enq-section-icon">
+                  <span className="enq-section-icon" aria-hidden="true">
                     <FaSlidersH />
                   </span>
                   Workflow Controls
                 </h6>
               </Card.Header>
               <Card.Body className="p-3 p-md-4">
-                <Form.Group className="mb-3">
+                <Form.Group className="mb-3" controlId="workflow-status-select">
                   <Form.Label className="small fw-semibold text-muted">
                     Status
                   </Form.Label>
@@ -694,15 +760,15 @@ export default function EnquiryDetail() {
                   >
                     {EDITABLE_ENQUIRY_STATUSES.map((s) => (
                       <option key={s} value={s}>
-                        {s.replace(/_/g, " ")}
+                        {formatStatusLabel(s)}
                       </option>
                     ))}
                   </Form.Select>
                 </Form.Group>
 
-                <Form.Group className="mb-3">
+                <Form.Group className="mb-3" controlId="workflow-assignee-select">
                   <Form.Label className="small fw-semibold text-muted">
-                    <FaUserTie className="me-1" />
+                    <FaUserTie className="me-1" aria-hidden="true" />
                     Assigned Staff
                   </Form.Label>
                   <Form.Select
@@ -718,15 +784,15 @@ export default function EnquiryDetail() {
                     <option value="">Unassigned</option>
                     {staffList.map((st) => (
                       <option key={st.id} value={st.id}>
-                        {st.name || st.id} ({st.role})
+                        {st.name || st.id} ({ROLE_LABELS[st.role] || st.role})
                       </option>
                     ))}
                   </Form.Select>
                 </Form.Group>
 
-                <Form.Group className="mb-3">
+                <Form.Group className="mb-3" controlId="workflow-followup-date">
                   <Form.Label className="small fw-semibold text-muted">
-                    <FaCalendarAlt className="me-1" />
+                    <FaCalendarAlt className="me-1" aria-hidden="true" />
                     Next Follow-up Date
                   </Form.Label>
                   <Form.Control

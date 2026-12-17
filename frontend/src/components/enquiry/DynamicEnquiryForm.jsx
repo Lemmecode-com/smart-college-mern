@@ -1,9 +1,15 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Form, Button, Row, Col, Spinner } from "react-bootstrap";
+import { validateEnquiryFields } from "./enquiryValidation";
 import "./enquiryTheme.css";
 
-const isEmptyVal = (val) =>
-  val === undefined || val === null || String(val).trim() === "";
+const AUTOCOMPLETE_MAP = {
+  fullName: "name",
+  email: "email",
+  phone: "tel",
+  city: "address-level2",
+  state: "address-level1",
+};
 
 export default function DynamicEnquiryForm({
   fields = [],
@@ -26,21 +32,27 @@ export default function DynamicEnquiryForm({
   const [courses, setCourses] = useState([]);
   const [coursesLoading, setCoursesLoading] = useState(false);
   const [localErrors, setLocalErrors] = useState({});
+  const formRef = useRef(null);
 
-  const enabledFields = (fields || [])
-    .filter((f) => f && f.enabled !== false)
-    .slice()
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const enabledFields = useMemo(
+    () =>
+      (fields || [])
+        .filter((f) => f && f.enabled !== false)
+        .slice()
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+    [fields]
+  );
 
   const departmentField = enabledFields.find((f) => f.type === "department");
   const courseField = enabledFields.find((f) => f.type === "course");
+  const hasCourseField = Boolean(courseField);
   const selectedDepartmentId = departmentField
     ? values[departmentField.key] || ""
     : "";
 
   useEffect(() => {
     let active = true;
-    if (!courseField || !loadCourses || !selectedDepartmentId) {
+    if (!hasCourseField || !loadCourses || !selectedDepartmentId) {
       setCourses([]);
       return undefined;
     }
@@ -62,7 +74,7 @@ export default function DynamicEnquiryForm({
     return () => {
       active = false;
     };
-  }, [courseField, loadCourses, selectedDepartmentId]);
+  }, [hasCourseField, loadCourses, selectedDepartmentId]);
 
   const mergedErrors = { ...localErrors, ...(errors || {}) };
 
@@ -82,19 +94,17 @@ export default function DynamicEnquiryForm({
 
   const handleFormSubmit = (e) => {
     e.preventDefault();
-    const nextErrors = {};
-    for (const field of enabledFields) {
-      if (field.required && isEmptyVal(values[field.key])) {
-        nextErrors[field.key] = `${field.label} is required`;
-      }
-    }
+    const nextErrors = validateEnquiryFields(enabledFields, values);
     setLocalErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) {
+    const errorKeys = Object.keys(nextErrors);
+    if (errorKeys.length > 0) {
+      const firstInvalid = formRef.current?.querySelector(
+        `[name="${errorKeys[0]}"]`
+      );
+      firstInvalid?.focus();
       return;
     }
-    if (!previewMode && onSubmit) {
-      onSubmit(values);
-    } else if (previewMode && onSubmit) {
+    if (onSubmit) {
       onSubmit(values);
     }
   };
@@ -108,6 +118,10 @@ export default function DynamicEnquiryForm({
       placeholder: field.placeholder || "",
       disabled: disabled || submitting,
       isInvalid: Boolean(errMsg),
+      autoComplete: AUTOCOMPLETE_MAP[field.key],
+      "aria-invalid": Boolean(errMsg),
+      "aria-required": field.required ? "true" : undefined,
+      "aria-describedby": errMsg ? `enquiry-error-${field.key}` : undefined,
       "aria-label": field.label,
     };
 
@@ -244,7 +258,7 @@ export default function DynamicEnquiryForm({
   };
 
   return (
-    <Form noValidate onSubmit={handleFormSubmit} className="enq-page">
+    <Form ref={formRef} noValidate onSubmit={handleFormSubmit} className="enq-page">
       {(title || description) && (
         <div
           className="mb-4 pb-3 border-bottom"
@@ -303,14 +317,22 @@ export default function DynamicEnquiryForm({
                   <Form.Label className="small fw-semibold">
                     {field.label}
                     {field.required && (
-                      <span className="text-danger ms-1" aria-hidden="true">
-                        *
-                      </span>
+                      <>
+                        <span className="text-danger ms-1" aria-hidden="true">
+                          *
+                        </span>
+                        <span className="visually-hidden"> (required)</span>
+                      </>
                     )}
                   </Form.Label>
                   {renderInput(field)}
                   {errMsg && (
-                    <Form.Control.Feedback type="invalid" className="d-block">
+                    <Form.Control.Feedback
+                      id={`enquiry-error-${field.key}`}
+                      type="invalid"
+                      className="d-block"
+                      role="alert"
+                    >
                       {errMsg}
                     </Form.Control.Feedback>
                   )}
@@ -321,13 +343,14 @@ export default function DynamicEnquiryForm({
         </Row>
       )}
 
-      <div className="mt-4 d-flex justify-content-end">
+      <div className="mt-4 d-grid d-sm-flex justify-content-sm-end">
         <Button
           type="submit"
           className="enq-btn-primary px-4 py-2"
+          style={{ minHeight: "44px" }}
           disabled={disabled || submitting || enabledFields.length === 0}
         >
-          {submitting && <Spinner size="sm" className="me-2" />}
+          {submitting && <Spinner size="sm" className="me-2" aria-hidden="true" />}
           {previewMode ? `${submitLabel} (Preview)` : submitLabel}
         </Button>
       </div>

@@ -2,14 +2,24 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { toast } from "react-toastify";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-const { mockList, mockStats, mockStaffOptions, mockExportEnquiries } = vi.hoisted(() => ({
+const {
+  mockList,
+  mockStats,
+  mockStaffOptions,
+  mockExportEnquiries,
+  mockUpdateStatus,
+  mockAssign,
+} = vi.hoisted(() => ({
   mockList: vi.fn(),
   mockStats: vi.fn(),
   mockStaffOptions: vi.fn(),
   mockExportEnquiries: vi.fn(),
+  mockUpdateStatus: vi.fn(),
+  mockAssign: vi.fn(),
 }));
 
 vi.mock("../../auth/AuthContext", async () => {
@@ -33,8 +43,11 @@ vi.mock("../../api/enquiry", () => ({
   stats: (...args) => mockStats(...args),
   staffOptions: (...args) => mockStaffOptions(...args),
   exportEnquiries: (...args) => mockExportEnquiries(...args),
+  updateStatus: (...args) => mockUpdateStatus(...args),
+  assign: (...args) => mockAssign(...args),
 }));
 
+import { AuthContext } from "../../auth/AuthContext";
 import EnquiryList from "../../pages/dashboard/College-Admin/EnquiryList";
 
 describe("EnquiryList (#615 Step 7)", () => {
@@ -61,6 +74,8 @@ describe("EnquiryList (#615 Step 7)", () => {
     mockStaffOptions.mockResolvedValue([
       { id: "staff-1", name: "Anita Sharma", role: "ADMISSION_OFFICER" },
     ]);
+    mockUpdateStatus.mockResolvedValue({ status: "CONTACTED" });
+    mockAssign.mockResolvedValue({ assignedToName: "Anita Sharma" });
     mockList.mockResolvedValue({
       enquiries: [
         {
@@ -69,6 +84,8 @@ describe("EnquiryList (#615 Step 7)", () => {
           fullName: "Rohan Mehta",
           email: "rohan@test.com",
           phone: "9876543210",
+          departmentName: "Computer Science",
+          courseName: "BTech CS",
           source: { channel: "NOVAA_LINK" },
           assignedToName: "Anita Sharma",
           status: "NEW",
@@ -100,6 +117,8 @@ describe("EnquiryList (#615 Step 7)", () => {
     expect(container.querySelector('[data-testid="kpi-NEW"]').textContent).toContain("5");
     expect(container.textContent).toContain("ENQ-202612-0001");
     expect(container.textContent).toContain("Rohan Mehta");
+    expect(container.textContent).toContain("Computer Science / BTech CS");
+    expect(container.textContent).toContain("Department / Course");
     expect(container.textContent).toContain("Anita Sharma");
     expect(container.textContent).toContain("Duplicate");
   });
@@ -157,5 +176,180 @@ describe("EnquiryList (#615 Step 7)", () => {
     });
 
     expect(mockExportEnquiries).toHaveBeenCalledWith(expect.any(Object), "xlsx");
+  });
+
+  it("parses Blob error payloads on export failure", async () => {
+    const errorSpy = vi.spyOn(toast, "error").mockImplementation(() => {});
+    mockExportEnquiries.mockRejectedValueOnce({
+      response: {
+        status: 400,
+        data: new Blob([JSON.stringify({ message: "Too many rows to export" })], {
+          type: "application/json",
+        }),
+      },
+    });
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <EnquiryList />
+        </MemoryRouter>
+      );
+    });
+
+    const csvBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Export CSV")
+    );
+    await act(async () => {
+      csvBtn.click();
+    });
+
+    expect(errorSpy).toHaveBeenCalledWith("Too many rows to export");
+    errorSpy.mockRestore();
+  });
+
+  it("keeps filters mounted and shows inline error when dateFrom exceeds dateTo", async () => {
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <EnquiryList />
+        </MemoryRouter>
+      );
+    });
+    mockList.mockClear();
+
+    const setNativeInput = (input, val) => {
+      const proto = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value"
+      );
+      proto.set.call(input, val);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+
+    const fromInput = container.querySelector('input[aria-label="Filter from date"]');
+    const toInput = container.querySelector('input[aria-label="Filter to date"]');
+    await act(async () => {
+      setNativeInput(fromInput, "2026-12-20");
+    });
+    await act(async () => {
+      setNativeInput(toInput, "2026-12-10");
+    });
+
+    expect(mockList).toHaveBeenCalledTimes(1);
+    expect(mockList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ dateFrom: "2026-12-20" })
+    );
+    expect(container.querySelector('[data-testid="enquiry-list-inline-error"]').textContent).toContain(
+      "From Date must be on or before To Date."
+    );
+    expect(container.querySelector('select[aria-label="Filter by status"]')).toBeTruthy();
+  });
+
+  it("supports keyboard activation on KPI filter cards and accessible row links", async () => {
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <EnquiryList />
+        </MemoryRouter>
+      );
+    });
+
+    const newCard = container.querySelector('[data-testid="kpi-NEW"]');
+    expect(newCard.getAttribute("role")).toBe("button");
+    expect(newCard.getAttribute("tabindex")).toBe("0");
+    expect(newCard.getAttribute("aria-pressed")).toBe("false");
+
+    await act(async () => {
+      newCard.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
+      );
+    });
+
+    expect(mockList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "NEW", page: 1 })
+    );
+    expect(newCard.getAttribute("aria-pressed")).toBe("true");
+
+    const row = container.querySelector('[data-testid="enquiry-row-enq-1"]');
+    expect(row.getAttribute("tabindex")).toBe("0");
+    const link = row.querySelector('a[href="/enquiries/enq-1"]');
+    expect(link).toBeTruthy();
+    expect(row.querySelector('td[data-label="Department / Course"]')).toBeTruthy();
+  });
+
+  it("supports quick filter chips, column sorting, page size, inline status/assign, and role-scoped Form Builder button", async () => {
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <EnquiryList />
+        </MemoryRouter>
+      );
+    });
+
+    // Quick chip: Duplicates
+    const dupChip = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent.trim() === "Duplicates"
+    );
+    await act(async () => {
+      dupChip.click();
+    });
+    expect(mockList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isDuplicate: "true", page: 1 })
+    );
+
+    // Sort by Prospect
+    const sortProspectBtn = container.querySelector('button[aria-label="Sort by Prospect"]');
+    await act(async () => {
+      sortProspectBtn.click();
+    });
+    expect(mockList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: "-fullName", page: 1 })
+    );
+
+    // Page size 50
+    const pageSizeSelect = container.querySelector('select[aria-label="Enquiries per page"]');
+    await act(async () => {
+      pageSizeSelect.value = "50";
+      pageSizeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(mockList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ limit: 50, page: 1 })
+    );
+
+    // Inline Quick Status update
+    const quickStatus = container.querySelector('select[aria-label="Quick status for ENQ-202612-0001"]');
+    await act(async () => {
+      quickStatus.value = "CONTACTED";
+      quickStatus.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(mockUpdateStatus).toHaveBeenCalledWith("enq-1", "CONTACTED");
+
+    // Inline Quick Assign update
+    const quickAssign = container.querySelector('select[aria-label="Quick assign for ENQ-202612-0001"]');
+    await act(async () => {
+      quickAssign.value = "staff-1";
+      quickAssign.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(mockAssign).toHaveBeenCalledWith("enq-1", "staff-1");
+
+    // Readable Staff role label in More Filters
+    expect(container.textContent).toContain("Anita Sharma (Admission Officer)");
+
+    // Form Builder hidden for ADMISSION_OFFICER without enquiry-config UPDATE permission
+    await act(async () => {
+      root.render(
+        <AuthContext.Provider value={{ user: { role: "ADMISSION_OFFICER" }, hasPermission: () => false }}>
+          <MemoryRouter>
+            <EnquiryList />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      );
+    });
+    const fbBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Form Builder")
+    );
+    expect(fbBtn).toBeUndefined();
   });
 });

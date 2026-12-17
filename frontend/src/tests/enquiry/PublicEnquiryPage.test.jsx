@@ -18,6 +18,7 @@ vi.mock("../../api/enquiry", () => ({
 }));
 
 import PublicEnquiryPage from "../../pages/public/PublicEnquiryPage";
+import PublicEnquiryFormContainer from "../../components/enquiry/PublicEnquiryFormContainer";
 import { isPublicRoutePath } from "../../auth/AuthContext";
 
 const SAMPLE_PUBLIC_FORM = {
@@ -158,6 +159,17 @@ describe("PublicEnquiryPage & isPublicRoutePath (#615 Step 5)", () => {
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
 
+    expect(mockSubmitPublicEnquiry).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Please enter a valid email address");
+
+    await act(async () => {
+      setNativeInput(container.querySelector('input[name="email"]'), "neha@domain.com");
+    });
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    expect(mockSubmitPublicEnquiry).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain("Please enter a valid email address");
   });
 
@@ -212,5 +224,158 @@ describe("PublicEnquiryPage & isPublicRoutePath (#615 Step 5)", () => {
     expect(isPublicRoutePath("/enquiry/abc")).toBe(true);
     expect(isPublicRoutePath("/register/abc")).toBe(true);
     expect(isPublicRoutePath("/enquiries")).toBe(false);
+  });
+
+  it("shows Refresh Form action on 400/ENQUIRY_SPAM_SUSPECTED and preserves typed values", async () => {
+    mockSubmitPublicEnquiry.mockRejectedValueOnce({
+      response: {
+        status: 400,
+        data: {
+          code: "ENQUIRY_SPAM_SUSPECTED",
+          message: "Please wait a moment and try submitting again.",
+        },
+      },
+    });
+    mockGetPublicForm
+      .mockResolvedValueOnce(SAMPLE_PUBLIC_FORM)
+      .mockResolvedValueOnce({ ...SAMPLE_PUBLIC_FORM, formToken: "tok-refreshed-456" });
+
+    await act(async () => {
+      root.render(renderPage());
+    });
+
+    await act(async () => {
+      setNativeInput(container.querySelector('input[name="fullName"]'), "Priya Rao");
+      setNativeInput(container.querySelector('input[name="email"]'), "priya@test.com");
+    });
+
+    const form = container.querySelector("form");
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    expect(container.textContent).toContain("Please wait a moment and try submitting again.");
+    const refreshBtn = container.querySelector('[data-testid="refresh-form-token-btn"]');
+    expect(refreshBtn).toBeTruthy();
+
+    await act(async () => {
+      refreshBtn.click();
+    });
+
+    expect(mockGetPublicForm).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('input[name="fullName"]').value).toBe("Priya Rao");
+    expect(container.querySelector('input[name="email"]').value).toBe("priya@test.com");
+
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    expect(mockSubmitPublicEnquiry).toHaveBeenLastCalledWith(
+      "novaa01",
+      expect.objectContaining({ formToken: "tok-refreshed-456" })
+    );
+  });
+
+  it("does not render unused collegeLogo img branch even if API payload includes logo", async () => {
+    mockGetPublicForm.mockResolvedValueOnce({
+      ...SAMPLE_PUBLIC_FORM,
+      collegeLogo: "https://example.com/logo.png",
+    });
+
+    await act(async () => {
+      root.render(renderPage());
+    });
+
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("sends embedDomain from document.referrer origin for EXTERNAL_EMBED only and omits it when invalid or NOVAA_LINK", async () => {
+    const origReferrerDesc = Object.getOwnPropertyDescriptor(
+      Document.prototype,
+      "referrer"
+    );
+    const setReferrer = (val) => {
+      Object.defineProperty(document, "referrer", {
+        configurable: true,
+        get: () => val,
+      });
+    };
+
+    try {
+      // 1. Valid HTTPS referrer for EXTERNAL_EMBED
+      setReferrer("https://Partner.Example.edu:8443/admissions/apply?ref=banner");
+      await act(async () => {
+        root.render(
+          <PublicEnquiryFormContainer
+            collegeCode="novaa01"
+            sourceChannel="EXTERNAL_EMBED"
+          />
+        );
+      });
+      await act(async () => {
+        setNativeInput(container.querySelector('input[name="fullName"]'), "Asha");
+        setNativeInput(container.querySelector('input[name="email"]'), "asha@test.com");
+      });
+      await act(async () => {
+        container
+          .querySelector("form")
+          .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      let [, payload] = mockSubmitPublicEnquiry.mock.calls.at(-1);
+      expect(payload.source.channel).toBe("EXTERNAL_EMBED");
+      expect(payload.source.embedDomain).toBe("https://partner.example.edu:8443");
+
+      // 2. Empty or invalid referrer omits embedDomain
+      setReferrer("not-a-valid-url");
+      await act(async () => {
+        root.render(
+          <PublicEnquiryFormContainer
+            collegeCode="novaa01"
+            sourceChannel="EXTERNAL_EMBED"
+            key="invalid-ref"
+          />
+        );
+      });
+      await act(async () => {
+        setNativeInput(container.querySelector('input[name="fullName"]'), "Asha");
+        setNativeInput(container.querySelector('input[name="email"]'), "asha@test.com");
+      });
+      await act(async () => {
+        container
+          .querySelector("form")
+          .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      [, payload] = mockSubmitPublicEnquiry.mock.calls.at(-1);
+      expect(Object.prototype.hasOwnProperty.call(payload.source, "embedDomain")).toBe(false);
+
+      // 3. NOVAA_LINK omits embedDomain even when document.referrer exists
+      setReferrer("https://google.com/search?q=college");
+      await act(async () => {
+        root.render(
+          <PublicEnquiryFormContainer
+            collegeCode="novaa01"
+            sourceChannel="NOVAA_LINK"
+            key="novaa-link"
+          />
+        );
+      });
+      await act(async () => {
+        setNativeInput(container.querySelector('input[name="fullName"]'), "Asha");
+        setNativeInput(container.querySelector('input[name="email"]'), "asha@test.com");
+      });
+      await act(async () => {
+        container
+          .querySelector("form")
+          .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      [, payload] = mockSubmitPublicEnquiry.mock.calls.at(-1);
+      expect(Object.prototype.hasOwnProperty.call(payload.source, "embedDomain")).toBe(false);
+    } finally {
+      if (origReferrerDesc) {
+        Object.defineProperty(document, "referrer", origReferrerDesc);
+      } else {
+        delete document.referrer;
+      }
+    }
   });
 });

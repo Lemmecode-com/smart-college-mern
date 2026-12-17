@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Card, Alert, Button, Placeholder } from "react-bootstrap";
 import { FaCheckCircle, FaExclamationCircle } from "react-icons/fa";
 import DynamicEnquiryForm from "./DynamicEnquiryForm";
+import { validateEnquiryFields } from "./enquiryValidation";
 import "./enquiryTheme.css";
 import {
   getPublicForm,
@@ -16,6 +17,19 @@ const UTM_KEYS = [
   "utm_term",
   "utm_content",
 ];
+
+const extractEmbedDomain = (referrer) => {
+  if (typeof referrer !== "string" || !referrer.trim()) return "";
+  try {
+    const parsed = new URL(referrer.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "";
+    }
+    return `${parsed.protocol}//${parsed.hostname}${parsed.port ? `:${parsed.port}` : ""}`;
+  } catch {
+    return "";
+  }
+};
 
 const extractAttribution = (sourceChannel) => {
   const search = typeof window !== "undefined" ? window.location.search : "";
@@ -47,8 +61,9 @@ const extractAttribution = (sourceChannel) => {
   const referrer =
     typeof document !== "undefined" ? document.referrer || "" : "";
 
-  return {
-    channel: sourceChannel || "NOVAA_LINK",
+  const channel = sourceChannel || "NOVAA_LINK";
+  const attribution = {
+    channel,
     utmSource,
     utmMedium,
     utmCampaign,
@@ -57,6 +72,15 @@ const extractAttribution = (sourceChannel) => {
     referrer,
     landingUrl,
   };
+
+  if (channel === "EXTERNAL_EMBED") {
+    const embedDomain = extractEmbedDomain(referrer);
+    if (embedDomain) {
+      attribution.embedDomain = embedDomain;
+    }
+  }
+
+  return attribution;
 };
 
 export default function PublicEnquiryFormContainer({
@@ -74,13 +98,19 @@ export default function PublicEnquiryFormContainer({
   const [honeypotValue, setHoneypotValue] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
   const [submitError, setSubmitError] = useState("");
+  const [needsTokenRefresh, setNeedsTokenRefresh] = useState(false);
+  const [refreshingToken, setRefreshingToken] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const submitLockRef = useRef(false);
 
   const [submittedResult, setSubmittedResult] = useState(null);
 
   const loadForm = useCallback(async () => {
-    if (!collegeCode) return;
+    if (!collegeCode) {
+      setUnavailable(true);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setUnavailable(false);
     setLoadError("");
@@ -89,7 +119,6 @@ export default function PublicEnquiryFormContainer({
       setFormData(data);
       onFormLoaded?.({
         collegeName: data?.collegeName || "",
-        collegeLogo: data?.collegeLogo || data?.logo || "",
       });
     } catch (err) {
       const status = err?.response?.status;
@@ -130,6 +159,21 @@ export default function PublicEnquiryFormContainer({
     if (submitError) setSubmitError("");
   };
 
+  const refreshFormToken = async () => {
+    if (!collegeCode || refreshingToken) return;
+    setRefreshingToken(true);
+    try {
+      const data = await getPublicForm(collegeCode);
+      setFormData(data);
+      setNeedsTokenRefresh(false);
+      setSubmitError("");
+    } catch {
+      setSubmitError("Unable to refresh the form right now. Please try again.");
+    } finally {
+      setRefreshingToken(false);
+    }
+  };
+
   const handleLoadCourses = useCallback(
     (departmentId) => getPublicCourses(collegeCode, departmentId),
     [collegeCode]
@@ -141,21 +185,16 @@ export default function PublicEnquiryFormContainer({
     const enabledFields = (formData.fields || []).filter(
       (f) => f && f.enabled !== false
     );
-    const requiredErrors = {};
-    for (const f of enabledFields) {
-      const v = currentValues[f.key];
-      if (f.required && (v === undefined || v === null || String(v).trim() === "")) {
-        requiredErrors[f.key] = `${f.label} is required`;
-      }
-    }
-    if (Object.keys(requiredErrors).length > 0) {
-      setFieldErrors(requiredErrors);
+    const clientErrors = validateEnquiryFields(enabledFields, currentValues);
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
       return;
     }
 
     submitLockRef.current = true;
     setSubmitting(true);
     setSubmitError("");
+    setNeedsTokenRefresh(false);
     setFieldErrors({});
 
     try {
@@ -198,6 +237,14 @@ export default function PublicEnquiryFormContainer({
         code === "COLLEGE_INACTIVE"
       ) {
         setUnavailable(true);
+      } else if (status === 400 || code === "ENQUIRY_SPAM_SUSPECTED") {
+        const serverMessage =
+          err?.response?.data?.message || err?.response?.data?.error?.message;
+        setSubmitError(
+          serverMessage ||
+            "Your form session could not be verified or has expired. Please refresh the form token and try submitting again."
+        );
+        setNeedsTokenRefresh(true);
       } else {
         setSubmitError(
           "We could not submit your enquiry right now. Please refresh the page and try again."
@@ -211,8 +258,13 @@ export default function PublicEnquiryFormContainer({
 
   if (loading) {
     return (
-      <Card className="enq-public-card" data-testid="enquiry-loading-skeleton">
-        <Card.Body className="p-4">
+      <Card
+        className="enq-public-card"
+        data-testid="enquiry-loading-skeleton"
+        role="status"
+        aria-label="Loading enquiry form"
+      >
+        <Card.Body className="p-3 p-sm-4">
           <Placeholder as="h4" animation="glow" className="mb-3">
             <Placeholder xs={6} />
           </Placeholder>
@@ -231,9 +283,13 @@ export default function PublicEnquiryFormContainer({
 
   if (unavailable) {
     return (
-      <Card className="enq-public-card text-center" data-testid="enquiry-unavailable">
+      <Card
+        className="enq-public-card text-center"
+        data-testid="enquiry-unavailable"
+        role="alert"
+      >
         <Card.Body className="p-4 p-md-5">
-          <FaExclamationCircle size={40} className="text-secondary mb-3" />
+          <FaExclamationCircle size={40} className="text-secondary mb-3" aria-hidden="true" />
           <h5 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
             Enquiry Form Not Available
           </h5>
@@ -263,9 +319,14 @@ export default function PublicEnquiryFormContainer({
 
   if (submittedResult) {
     return (
-      <Card className="enq-public-card text-center" data-testid="enquiry-success">
+      <Card
+        className="enq-public-card text-center"
+        data-testid="enquiry-success"
+        role="status"
+        aria-live="polite"
+      >
         <Card.Body className="p-4 p-md-5">
-          <FaCheckCircle size={48} className="text-success mb-3" />
+          <FaCheckCircle size={48} className="text-success mb-3" aria-hidden="true" />
           <h4 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
             Enquiry Submitted
           </h4>
@@ -305,10 +366,26 @@ export default function PublicEnquiryFormContainer({
           <Alert
             variant="danger"
             dismissible
-            onClose={() => setSubmitError("")}
+            onClose={() => {
+              setSubmitError("");
+              setNeedsTokenRefresh(false);
+            }}
             className="mb-3"
           >
-            {submitError}
+            <div className="d-flex flex-wrap align-items-center justify-content-between gap-2">
+              <span>{submitError}</span>
+              {needsTokenRefresh && (
+                <Button
+                  size="sm"
+                  variant="outline-danger"
+                  onClick={refreshFormToken}
+                  disabled={refreshingToken}
+                  data-testid="refresh-form-token-btn"
+                >
+                  {refreshingToken ? "Refreshing..." : "Refresh Form"}
+                </Button>
+              )}
+            </div>
           </Alert>
         )}
 

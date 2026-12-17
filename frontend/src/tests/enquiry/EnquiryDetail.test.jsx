@@ -152,4 +152,54 @@ describe("EnquiryDetail (#615 Step 7)", () => {
     expect(noteInput.disabled).toBe(true);
     expect(addNoteBtn.disabled).toBe(true);
   });
+
+  it("renders departmentName/courseName in snapshots, human-readable history, and clickable contact links", async () => {
+    mockGetEnquiry.mockResolvedValueOnce({
+      ...SAMPLE_ENQUIRY,
+      departmentName: "Social Sciences",
+      courseName: "Bachelor of Arts (B.A.)",
+      source: { channel: "NOVAA_LINK" },
+      fieldSnapshots: [
+        ...SAMPLE_ENQUIRY.fieldSnapshots,
+        { fieldId: "f2", key: "email", label: "Email Address", type: "email", value: "priya@test.com" },
+        { fieldId: "f3", key: "phone", label: "Phone Number", type: "phone", value: "9876543210" },
+        { fieldId: "f4", key: "department", label: "Department", type: "department", value: "6ae4496f083808d910231c61" },
+        { fieldId: "f5", key: "course", label: "Course Interested In", type: "course", value: "6ae449b3083808d910231cc8" },
+      ],
+      history: [
+        {
+          _id: "h1",
+          eventType: "CREATED",
+          oldValue: null,
+          newValue: { status: "NEW", channel: "NOVAA_LINK", isDuplicate: false },
+          performedByName: null,
+          createdAt: "2026-12-16T05:00:00.000Z",
+        },
+        {
+          _id: "h2",
+          eventType: "ASSIGNED",
+          oldValue: null,
+          newValue: "staff-1",
+          newValueName: "Anita Sharma",
+          performedByName: "Admin",
+          createdAt: "2026-12-16T06:00:00.000Z",
+        },
+      ],
+    });
+
+    await act(async () => {
+      root.render(renderWithAuth({ role: "ADMISSION_OFFICER" }));
+    });
+
+    expect(container.textContent).toContain("Social Sciences");
+    expect(container.textContent).toContain("Bachelor of Arts (B.A.)");
+    expect(container.textContent).not.toContain("6ae4496f083808d910231c61");
+    expect(container.textContent).not.toContain("6ae449b3083808d910231cc8");
+    expect(container.textContent).toContain("Submitted via NOVAA Link");
+    expect(container.textContent).not.toContain('"channel":"NOVAA_LINK"');
+    expect(container.textContent).toContain("Unassigned → Anita Sharma");
+    expect(container.textContent).toContain("Anita Sharma (Admission Officer)");
+    expect(container.querySelector('a[href="mailto:priya@test.com"]')).toBeTruthy();
+    expect(container.querySelector('a[href="tel:9876543210"]')).toBeTruthy();
+  });
 });
