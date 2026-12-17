@@ -131,6 +131,7 @@ const auditLogSchema = new mongoose.Schema(
         "ENQUIRY_FORM_UNPUBLISHED",
         "ENQUIRY_ASSIGNED",
         "ENQUIRY_STATUS_UPDATED",
+        "ENQUIRY_FOLLOW_UP_UPDATED",
         "ENQUIRY_NOTE_ADDED",
         "ENQUIRY_EXPORTED",
         "ENQUIRY_CONVERTED",

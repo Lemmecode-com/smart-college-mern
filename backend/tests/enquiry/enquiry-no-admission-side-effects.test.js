@@ -12,6 +12,7 @@ const CollegeEnquiry = require("../../src/models/collegeEnquiry.model");
 const Student = require("../../src/models/student.model");
 const User = require("../../src/models/user.model");
 const { ROLE } = require("../../src/utils/constants");
+const permService = require("../../src/services/permission.service");
 const {
   generateFormToken,
 } = require("../../src/services/enquirySubmission.service");
@@ -48,6 +49,7 @@ describe("Enquiry No Admission / Student Side-Effects (#615 Step 9B)", () => {
       role: ROLE.ADMISSION_OFFICER,
       college_id: college._id,
     });
+    await permService.initializeDefaultPermissions();
     dept = await createDepartment({ college_id: college._id, name: "IT" });
     course = await createCourse({
       college_id: college._id,

@@ -1,3 +1,4 @@
+const ExcelJS = require("exceljs");
 const EnquiryService = require("../services/enquiry.service");
 const AuditService = require("../services/auditLog.service");
 const ApiResponse = require("../utils/ApiResponse");
@@ -12,11 +13,21 @@ const MAX_CUSTOM_COLUMNS = 30;
 const EXPORT_SELECT =
   "enquiryNumber createdAt status fullName email phone departmentId courseId city state source nextFollowUpDate isDuplicate assignedTo fieldSnapshots";
 
-const csvEscape = (v) => {
+const BASE_EXPORT_HEADERS = [
+  "Enquiry Number", "Created At", "Status", "Name", "Email", "Phone",
+  "Department / Course", "City", "State", "Source Channel",
+  "UTM Source", "UTM Medium", "UTM Campaign", "Assigned To",
+  "Next Follow-Up", "Is Duplicate",
+];
+
+const sanitizeFormulaCell = (v) => {
   const s = v === null || v === undefined ? "" : String(v);
-  let t = s;
-  if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-  if (/[",\r\n]/.test(t)) t = '"' + t.replace(/"/g, '""') + '"';
+  return /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+};
+
+const csvEscape = (v) => {
+  const t = sanitizeFormulaCell(v);
+  if (/[",\r\n]/.test(t)) return '"' + t.replace(/"/g, '""') + '"';
   return t;
 };
 
@@ -152,6 +163,15 @@ exports.updateFollowUp = async (req, res, next) => {
       req.body,
       req.user.id
     );
+    if (result.changed) {
+      fireAudit(
+        req,
+        "ENQUIRY_FOLLOW_UP_UPDATED",
+        result.enquiry._id,
+        { nextFollowUpDate: result.oldValue },
+        { nextFollowUpDate: result.newValue }
+      );
+    }
     ApiResponse.success(res, result.enquiry, "Enquiry follow-up updated successfully");
   } catch (error) {
     next(error);
@@ -182,6 +202,40 @@ exports.addNote = async (req, res, next) => {
   }
 };
 
+const buildExportRowValues = (doc, lookups, customLabels) => {
+  const snapByLabel = new Map();
+  (doc.fieldSnapshots || []).forEach((snap) => {
+    if (snap && snap.label && !snapByLabel.has(String(snap.label))) {
+      snapByLabel.set(String(snap.label), snap.value);
+    }
+  });
+  const deptName = doc.departmentId ? lookups.deptNames.get(String(doc.departmentId)) || "" : "";
+  const courseName = doc.courseId ? lookups.courseNames.get(String(doc.courseId)) || "" : "";
+  const values = [
+    doc.enquiryNumber || "",
+    isoOrBlank(doc.createdAt),
+    doc.status || "",
+    doc.fullName || "",
+    doc.email || "",
+    doc.phone || "",
+    [deptName, courseName].filter(Boolean).join(" / "),
+    doc.city || "",
+    doc.state || "",
+    (doc.source && doc.source.channel) || "",
+    (doc.source && doc.source.utmSource) || "",
+    (doc.source && doc.source.utmMedium) || "",
+    (doc.source && doc.source.utmCampaign) || "",
+    doc.assignedTo ? lookups.assignedNames.get(String(doc.assignedTo)) || "" : "",
+    isoOrBlank(doc.nextFollowUpDate),
+    doc.isDuplicate ? "Yes" : "No",
+  ];
+  for (const label of customLabels) {
+    const v = snapByLabel.get(label);
+    values.push(v !== undefined && v !== null ? v : "");
+  }
+  return values;
+};
+
 exports.exportEnquiries = async (req, res, next) => {
   let cursor;
   try {
@@ -191,13 +245,6 @@ exports.exportEnquiries = async (req, res, next) => {
         success: false,
         code: "ENQUIRY_EXPORT_INVALID_FORMAT",
         message: "format must be csv or xlsx",
-      });
-    }
-    if (format === "xlsx") {
-      return res.status(400).json({
-        success: false,
-        code: "ENQUIRY_EXPORT_FORMAT_NOT_SUPPORTED",
-        message: "Excel export is not available on this server",
       });
     }
 
@@ -213,18 +260,6 @@ exports.exportEnquiries = async (req, res, next) => {
         message: `Export limited to ${MAX_EXPORT_ROWS} rows. Narrow your filters and try again.`,
       });
     }
-
-    const filename = `enquiries-${req.collegeCode || "college"}-${new Date().toISOString().slice(0, 10)}.csv`;
-    res.setHeader("Content-Type", "text/csv; charset=utf-8");
-    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-    res.setHeader("Cache-Control", "no-store");
-
-    const baseHeaders = [
-      "Enquiry Number", "Created At", "Status", "Name", "Email", "Phone",
-      "Department / Course", "City", "State", "Source Channel",
-      "UTM Source", "UTM Medium", "UTM Campaign", "Assigned To",
-      "Next Follow-Up", "Is Duplicate",
-    ];
 
     const customLabels = [];
     const deptIds = new Set();
@@ -245,67 +280,75 @@ exports.exportEnquiries = async (req, res, next) => {
         customLabels.push(label);
       }
     }
-    cursor.close();
+    await cursor.close();
+    cursor = null;
 
     const [depts, courses, assignees] = await Promise.all([
       deptIds.size
-        ? Department.find({ _id: { $in: [...deptIds] }, college_id }).select("name").lean()
+        ? Department.find({ _id: { $in: [...deptIds] }, college_id: collegeId }).select("name").lean()
         : [],
       courseIds.size
-        ? Course.find({ _id: { $in: [...courseIds] }, college_id }).select("name").lean()
+        ? Course.find({ _id: { $in: [...courseIds] }, college_id: collegeId }).select("name").lean()
         : [],
       assignedIds.size
-        ? User.find({ _id: { $in: [...assignedIds] }, college_id }).select("name").lean()
+        ? User.find({ _id: { $in: [...assignedIds] }, college_id: collegeId }).select("name").lean()
         : [],
     ]);
-    const deptNames = new Map(depts.map((d) => [String(d._id), d.name || ""]));
-    const courseNames = new Map(courses.map((c) => [String(c._id), c.name || ""]));
-    const assignedNames = new Map(assignees.map((u) => [String(u._id), u.name || ""]));
+    const lookups = {
+      deptNames: new Map(depts.map((d) => [String(d._id), d.name || ""])),
+      courseNames: new Map(courses.map((c) => [String(c._id), c.name || ""])),
+      assignedNames: new Map(assignees.map((u) => [String(u._id), u.name || ""])),
+    };
 
-    const allHeaders = [...baseHeaders, ...customLabels];
-    res.write(Buffer.from("\uFEFF", "utf8"));
-    res.write(csvRow(allHeaders) + "\n");
-
-    // Pass 2 (streamed): write rows
-    cursor = CollegeEnquiry.find(filter).select(EXPORT_SELECT).lean().cursor({ batchSize: 500 });
+    const allHeaders = [...BASE_EXPORT_HEADERS, ...customLabels];
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const filename = `enquiries-${req.collegeCode || "college"}-${dateStamp}.${format}`;
     let rowCount = 0;
-    for await (const doc of cursor) {
-      const snapByLabel = new Map();
-      (doc.fieldSnapshots || []).forEach((snap) => {
-        if (snap && snap.label && !snapByLabel.has(String(snap.label))) {
-          snapByLabel.set(String(snap.label), snap.value);
-        }
-      });
-      const deptName = doc.departmentId ? deptNames.get(String(doc.departmentId)) || "" : "";
-      const courseName = doc.courseId ? courseNames.get(String(doc.courseId)) || "" : "";
-      const values = [
-        doc.enquiryNumber || "",
-        isoOrBlank(doc.createdAt),
-        doc.status || "",
-        doc.fullName || "",
-        doc.email || "",
-        doc.phone || "",
-        [deptName, courseName].filter(Boolean).join(" / "),
-        doc.city || "",
-        doc.state || "",
-        (doc.source && doc.source.channel) || "",
-        (doc.source && doc.source.utmSource) || "",
-        (doc.source && doc.source.utmMedium) || "",
-        (doc.source && doc.source.utmCampaign) || "",
-        doc.assignedTo ? assignedNames.get(String(doc.assignedTo)) || "" : "",
-        isoOrBlank(doc.nextFollowUpDate),
-        doc.isDuplicate ? "Yes" : "No",
-      ];
-      for (const label of customLabels) {
-        const v = snapByLabel.get(label);
-        values.push(v !== undefined ? v : "");
-      }
-      res.write(csvRow(values) + "\n");
-      rowCount += 1;
-    }
-    cursor.close();
 
-    res.end();
+    if (format === "xlsx") {
+      const workbook = new ExcelJS.Workbook();
+      const worksheet = workbook.addWorksheet("Enquiries");
+      const headerRow = worksheet.addRow(allHeaders.map(sanitizeFormulaCell));
+      headerRow.font = { bold: true };
+      worksheet.columns = allHeaders.map((h) => ({ width: Math.max(16, Math.min(35, String(h).length + 6)) }));
+
+      cursor = CollegeEnquiry.find(filter).select(EXPORT_SELECT).lean().cursor({ batchSize: 500 });
+      for await (const doc of cursor) {
+        const values = buildExportRowValues(doc, lookups, customLabels);
+        worksheet.addRow(values.map(sanitizeFormulaCell));
+        rowCount += 1;
+      }
+      await cursor.close();
+      cursor = null;
+
+      const xlsxBuffer = await workbook.xlsx.writeBuffer();
+      res.setHeader(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      );
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.setHeader("Cache-Control", "no-store");
+      res.send(Buffer.from(xlsxBuffer));
+    } else {
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.setHeader("Cache-Control", "no-store");
+
+      res.write(Buffer.from("\uFEFF", "utf8"));
+      res.write(csvRow(allHeaders) + "\n");
+
+      // Pass 2 (streamed): write rows
+      cursor = CollegeEnquiry.find(filter).select(EXPORT_SELECT).lean().cursor({ batchSize: 500 });
+      for await (const doc of cursor) {
+        const values = buildExportRowValues(doc, lookups, customLabels);
+        res.write(csvRow(values) + "\n");
+        rowCount += 1;
+      }
+      await cursor.close();
+      cursor = null;
+
+      res.end();
+    }
 
     AuditService.logAudit({
       collegeId: req.college_id,

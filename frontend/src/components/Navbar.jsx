@@ -210,7 +210,7 @@ export default function NavbarComponent({
     }
 
     // Only supported roles have notification endpoints
-    const supportedRoles = ["COLLEGE_ADMIN", "PRINCIPAL", "TEACHER", "STUDENT", "HOD", "PARENT_GUARDIAN", "SUPER_ADMIN"];
+    const supportedRoles = ["COLLEGE_ADMIN", "ADMISSION_OFFICER", "PRINCIPAL", "TEACHER", "STUDENT", "HOD", "PARENT_GUARDIAN", "SUPER_ADMIN"];
     if (!supportedRoles.includes(user.role)) {
       return;
     }
@@ -220,7 +220,7 @@ export default function NavbarComponent({
 
       if (user.role === "SUPER_ADMIN")
         res = await api.get("/notifications/count/super-admin");
-      if (user.role === "COLLEGE_ADMIN" || user.role === "PRINCIPAL")
+      if (["COLLEGE_ADMIN", "ADMISSION_OFFICER", "PRINCIPAL"].includes(user.role))
         res = await api.get("/notifications/count/admin");
       if (user.role === "TEACHER")
         res = await api.get("/notifications/count/teacher");
@@ -280,7 +280,7 @@ export default function NavbarComponent({
        return;
      }
      // Only supported roles have notification endpoints
-      const supportedRoles = ["COLLEGE_ADMIN", "PRINCIPAL", "TEACHER", "STUDENT", "HOD", "PARENT_GUARDIAN", "SUPER_ADMIN"];
+      const supportedRoles = ["COLLEGE_ADMIN", "ADMISSION_OFFICER", "PRINCIPAL", "TEACHER", "STUDENT", "HOD", "PARENT_GUARDIAN", "SUPER_ADMIN"];
       if (!supportedRoles.includes(user.role)) {
         setNotes([]);
         return;
@@ -343,7 +343,7 @@ export default function NavbarComponent({
      setNotifOpen(false);
      if (user.role === "SUPER_ADMIN") {
        navigate("/super-admin/enquiries");
-     } else if (user.role === "COLLEGE_ADMIN") {
+     } else if (["COLLEGE_ADMIN", "ADMISSION_OFFICER", "PRINCIPAL"].includes(user.role)) {
        navigate("/notification/list");
      } else if (user.role === "TEACHER") {
        navigate("/teacher/notifications/list");

@@ -4,6 +4,8 @@ const { createCollege, createUser } = require("../helpers/factories");
 const CollegeEnquiry = require("../../src/models/collegeEnquiry.model");
 const GeneralSettings = require("../../src/models/generalSettings.model");
 const AuditLog = require("../../src/models/auditLog.model");
+const ExcelJS = require("exceljs");
+const permService = require("../../src/services/permission.service");
 const { ROLE } = require("../../src/utils/constants");
 const app = require("../../app");
 
@@ -66,6 +68,7 @@ describe("Enquiry export (#615 Step 8B)", () => {
     officerA = await createUser({ email: "officera@test.com", password: "Test@123", role: ROLE.ADMISSION_OFFICER, college_id: collegeA._id });
     principalA = await createUser({ email: "principala@test.com", password: "Test@123", role: ROLE.PRINCIPAL, college_id: collegeA._id });
     teacherA = await createUser({ email: "teachera@test.com", password: "Test@123", role: ROLE.TEACHER, college_id: collegeA._id });
+    await permService.initializeDefaultPermissions();
     agentA = await login("admina@test.com");
     agentOfficer = await login("officera@test.com");
     agentPrincipal = await login("principala@test.com");
@@ -126,11 +129,62 @@ describe("Enquiry export (#615 Step 8B)", () => {
     }
   });
 
-  it("rejects xlsx (backend is CSV-only) and invalid format", async () => {
+  it("exports filtered formula-safe Excel (.xlsx) with custom snapshot columns and rejects invalid format", async () => {
     await setPolicy(collegeA._id, "allowed");
-    await agentA.get("/api/enquiries/export?format=xlsx").expect(400);
-    const res = await agentA.get("/api/enquiries/export?format=xlsx");
-    expect(res.body.code).toBe("ENQUIRY_EXPORT_FORMAT_NOT_SUPPORTED");
+    await seed(collegeA._id, {
+      enquiryNumber: "ENQ-XLSX-A",
+      email: "=1+1",
+      phone: "+919999999999",
+      fullName: "-ExcelUser",
+    });
+    await seed(collegeB._id, { enquiryNumber: "ENQ-XLSX-B", fullName: "Other College" });
+
+    const binaryParser = (res, cb) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => cb(null, Buffer.concat(chunks)));
+    };
+
+    const res = await agentA
+      .get("/api/enquiries/export?format=xlsx")
+      .buffer(true)
+      .parse(binaryParser)
+      .expect(200);
+
+    expect(res.headers["content-type"]).toContain(
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    expect(res.headers["content-disposition"]).toContain(".xlsx");
+    expect(res.headers["cache-control"]).toContain("no-store");
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(res.body);
+    const ws = wb.getWorksheet("Enquiries");
+    expect(ws).toBeDefined();
+    expect(ws.rowCount).toBe(2);
+
+    const headerRow = ws.getRow(1).values;
+    expect(headerRow).toContain("Enquiry Number");
+    expect(headerRow).toContain("Board");
+    expect(headerRow).toContain("Parent Name");
+
+    const dataRow = ws.getRow(2).values;
+    expect(dataRow).toContain("ENQ-XLSX-A");
+    expect(dataRow).toContain("'-ExcelUser");
+    expect(dataRow).toContain("'=1+1");
+    expect(dataRow).toContain("'+919999999999");
+    expect(dataRow).toContain("CBSE");
+    expect(dataRow).not.toContain("ENQ-XLSX-B");
+    expect(dataRow).not.toContain("secret-hash-must-not-export");
+
+    const auditCount = await waitForAudit("ENQUIRY_EXPORTED");
+    expect(auditCount).toBeGreaterThan(0);
+    const log = await AuditLog.findOne({ action: "ENQUIRY_EXPORTED" }).sort({ createdAt: -1 });
+    expect(String(log.metadata.get("format"))).toBe("xlsx");
+    expect(log.metadata.get("rowCount")).toBe(1);
+
+    const invalid = await agentA.get("/api/enquiries/export?format=pdf").expect(400);
+    expect(invalid.body.code).toBe("ENQUIRY_EXPORT_INVALID_FORMAT");
   });
 
   it("prefixes formula-injection cells", async () => {

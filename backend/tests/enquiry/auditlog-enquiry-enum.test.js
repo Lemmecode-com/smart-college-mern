@@ -20,7 +20,7 @@ const buildBaseAudit = (overrides = {}) => ({
   ...overrides,
 });
 
-describe("AUD-TC-ENQUIRY — AuditLog Enquiry module enum foundation", () => {
+describe("AUD-TC-ENQUIRY â€” AuditLog Enquiry module enum foundation", () => {
   beforeAll(async () => { await connectTestDb(); });
   afterAll(async () => { await closeTestDb(); });
   beforeEach(async () => { await clearTestDb(); });
@@ -31,6 +31,7 @@ describe("AUD-TC-ENQUIRY — AuditLog Enquiry module enum foundation", () => {
     "ENQUIRY_FORM_UNPUBLISHED",
     "ENQUIRY_ASSIGNED",
     "ENQUIRY_STATUS_UPDATED",
+    "ENQUIRY_FOLLOW_UP_UPDATED",
     "ENQUIRY_NOTE_ADDED",
     "ENQUIRY_EXPORTED",
     "ENQUIRY_CONVERTED",

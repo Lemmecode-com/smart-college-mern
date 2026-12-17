@@ -1,6 +1,7 @@
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useContext } from "react";
 import { toast } from "react-toastify";
 import api from "../api/axios";
+import { AuthContext } from "../auth/AuthContext";
 import Loading from "../components/Loading";
 import ApiError from "../components/ApiError";
 import ConfirmModal from "../components/ConfirmModal";
@@ -55,6 +56,19 @@ const ROLE_CONFIG = {
     viewRoute: "/notification/view/",
     dashboardRoute: "/dashboard",
     canCreate: true,
+    showStats: false,
+  },
+  "admin-readonly": {
+    apiEndpoint: "/notifications/admin/read",
+    deleteEndpoint: null,
+    primaryNotesKey: "myNotifications",
+    primaryLabel: "My Notifications",
+    primaryIcon: FaUserTie,
+    createRoute: null,
+    editRoute: null,
+    viewRoute: "/notification/view/",
+    dashboardRoute: "/dashboard",
+    canCreate: false,
     showStats: false,
   },
   teacher: {
@@ -180,7 +194,13 @@ const CONFIG = {
 
 /* ================= MAIN COMPONENT ================= */
 export default function NotificationListPage({ role = "college-admin" }) {
-  const config = ROLE_CONFIG[role] || ROLE_CONFIG["college-admin"];
+  const { user } = useContext(AuthContext) || {};
+  const effectiveRole =
+    role === "college-admin" &&
+    (user?.role === "ADMISSION_OFFICER" || user?.role === "PRINCIPAL")
+      ? "admin-readonly"
+      : role;
+  const config = ROLE_CONFIG[effectiveRole] || ROLE_CONFIG["college-admin"];
   const navigate = useNavigate();
 
   const [primaryNotes, setPrimaryNotes] = useState([]);
@@ -222,7 +242,11 @@ export default function NotificationListPage({ role = "college-admin" }) {
           []
         ).map((note) => ({
           ...note,
-          isOwner: config.primaryNotesKey === "myNotifications",
+          isOwner: Boolean(
+            config.deleteEndpoint &&
+            config.primaryNotesKey === "myNotifications" &&
+            note.createdByRole !== "SYSTEM"
+          ),
           noteCategory: "primary",
         }));
 

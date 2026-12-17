@@ -269,4 +269,62 @@ describe("NavbarComponent — Super Admin & College Admin Notifications (#587)",
     // Verify navigation routes to /notification/list (NOT /super-admin/enquiries)
     expect(mockNavigate).toHaveBeenCalledWith("/notification/list");
   });
+
+  it("6. ADMISSION_OFFICER fetches admin count & bell enquiry alerts, navigates to actionUrl and /notification/list", async () => {
+    const admissionOfficerUser = {
+      id: "ao-1",
+      name: "Admission Officer",
+      email: "officer@college.edu",
+      role: "ADMISSION_OFFICER",
+      college_id: "col-1",
+    };
+
+    api.get.mockImplementation((url) => {
+      if (url === "/notifications/count/admin") {
+        return Promise.resolve({ data: { total: 1 } });
+      }
+      if (url === "/notifications/unread/bell") {
+        return Promise.resolve({
+          data: [
+            {
+              _id: "enq-notif-1",
+              title: "New enquiry ENQ-202612-0001",
+              message: "ENQ-202612-0001 — Prospect submitted a new enquiry.",
+              actionUrl: "/enquiries/enq-1",
+              type: "ENQUIRY",
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    await act(async () => {
+      root.render(
+        <AuthContext.Provider value={{ user: admissionOfficerUser, logout: vi.fn() }}>
+          <NavbarComponent />
+        </AuthContext.Provider>
+      );
+    });
+
+    expect(api.get).toHaveBeenCalledWith("/notifications/count/admin");
+    const badge = container.querySelector(".notification-badge");
+    expect(badge.textContent).toBe("1");
+
+    const bellBtn = container.querySelector(".notification-bell");
+    await act(async () => {
+      bellBtn.click();
+    });
+
+    expect(api.get).toHaveBeenCalledWith("/notifications/unread/bell");
+    const card = container.querySelector(".notification-card");
+    expect(card).not.toBeNull();
+    expect(card.textContent).toContain("New enquiry ENQ-202612-0001");
+
+    const viewAllBtn = container.querySelector(".dropdown-footer button");
+    await act(async () => {
+      viewAllBtn.click();
+    });
+    expect(mockNavigate).toHaveBeenCalledWith("/notification/list");
+  });
 });

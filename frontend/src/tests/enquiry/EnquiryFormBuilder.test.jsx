@@ -190,4 +190,69 @@ describe("EnquiryFormBuilder (#615 Step 3)", () => {
     expect(saveBtn.disabled).toBe(true);
     expect(publishBtn.disabled).toBe(true);
   });
+
+  it("saves duplicatePolicy, spamProtection, and field validation rules in payload", async () => {
+    await act(async () => {
+      root.render(renderBuilder({ role: "COLLEGE_ADMIN", collegeCode: "novaa01" }));
+    });
+
+    // Set Min Length on fullName
+    const minLenInput = container.querySelector('input[aria-label="Min Length for fullName"]');
+    expect(minLenInput).not.toBeNull();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value"
+      ).set;
+      setter.call(minLenInput, "3");
+      minLenInput.dispatchEvent(new Event("input", { bubbles: true }));
+      minLenInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    // Open Advanced Settings and toggle CAPTCHA + change duplicate windowDays
+    const advHeader = Array.from(container.querySelectorAll(".card-header")).find((h) =>
+      h.textContent.includes("Advanced Settings")
+    );
+    await act(async () => {
+      advHeader.click();
+    });
+
+    const windowInput = container.querySelector(
+      'input[aria-label="Duplicate detection window days"]'
+    );
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value"
+      ).set;
+      setter.call(windowInput, "14");
+      windowInput.dispatchEvent(new Event("input", { bubbles: true }));
+      windowInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    const captchaSwitch = container.querySelector("#captcha-enabled-switch");
+    await act(async () => {
+      captchaSwitch.click();
+    });
+
+    const saveBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Save Draft")
+    );
+    await act(async () => {
+      saveBtn.click();
+    });
+
+    expect(mockSaveConfig).toHaveBeenCalledTimes(1);
+    const savedPayload = mockSaveConfig.mock.calls[0][0];
+    expect(savedPayload.fields[0].validation).toEqual({ minLength: 3 });
+    expect(savedPayload.duplicatePolicy).toEqual({
+      enabled: true,
+      windowDays: 14,
+      matchOn: ["email", "phone"],
+    });
+    expect(savedPayload.spamProtection).toEqual({
+      honeypotEnabled: true,
+      captchaEnabled: true,
+    });
+  });
 });

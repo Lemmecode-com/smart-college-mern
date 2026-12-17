@@ -10,6 +10,7 @@ const EnquiryFormConfig = require("../../src/models/enquiryFormConfig.model");
 const CollegeEnquiry = require("../../src/models/collegeEnquiry.model");
 const Notification = require("../../src/models/notification.model");
 const { ROLE } = require("../../src/utils/constants");
+const permService = require("../../src/services/permission.service");
 const {
   generateFormToken,
 } = require("../../src/services/enquirySubmission.service");
@@ -75,6 +76,7 @@ describe("Enquiry Cross-Tenant Isolation (#615 Step 9B)", () => {
       role: ROLE.ADMISSION_OFFICER,
       college_id: collegeB._id,
     });
+    await permService.initializeDefaultPermissions();
 
     deptA = await createDepartment({ college_id: collegeA._id, name: "CS A" });
     courseA = await createCourse({

@@ -988,7 +988,13 @@ function AppContent({
               <Route
                 path="/notification/list"
                 element={
-                  <ProtectedRoute allowedRoles={["COLLEGE_ADMIN"]}>
+                  <ProtectedRoute
+                    allowedRoles={[
+                      "COLLEGE_ADMIN",
+                      "ADMISSION_OFFICER",
+                      "PRINCIPAL",
+                    ]}
+                  >
                     <NotificationListPage role="college-admin" />
                   </ProtectedRoute>
                 }
@@ -999,6 +1005,7 @@ function AppContent({
                   <ProtectedRoute
                     allowedRoles={[
                       "COLLEGE_ADMIN",
+                      "ADMISSION_OFFICER",
                       "TEACHER",
                       "STUDENT",
                       "SUPER_ADMIN",

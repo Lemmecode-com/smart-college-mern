@@ -39,7 +39,6 @@ import {
 import { logger } from "../../../utils/logger";
 import { toast } from "react-toastify";
 import { AuthContext } from "../../../auth/AuthContext";
-import { saveAs } from "file-saver";
 
 const STATUS_BADGE_MAP = {
   NEW: "primary",
@@ -102,8 +101,6 @@ export default function EnquiryList() {
   const userRole = auth?.user?.role;
   const EXPORT_ROLES = ["COLLEGE_ADMIN", "ADMISSION_OFFICER", "PRINCIPAL"];
   const canExport = EXPORT_ROLES.includes(userRole);
-  // Backend supports CSV only (exceljs is not a backend dependency).
-  const HAS_XLSX_BACKEND = false;
 
   const exportParams = useCallback(() => ({
     q: debouncedQuery || undefined,
@@ -132,7 +129,8 @@ export default function EnquiryList() {
       const res = await exportEnquiries(exportParams(), format);
       const blob = res.data;
       const disposition = res.headers?.["content-disposition"] || res.headers?.["Content-Disposition"];
-      let filename = `enquiries-export-${new Date().toISOString().slice(0, 10)}.csv`;
+      const defaultExt = format === "xlsx" ? "xlsx" : "csv";
+      let filename = `enquiries-export-${new Date().toISOString().slice(0, 10)}.${defaultExt}`;
       const match =
         disposition &&
         String(disposition).match(/filename\*?=(?:UTF-8''|utf-8'')?["']?([^;"]+)["']?/);
@@ -309,26 +307,24 @@ export default function EnquiryList() {
                     </>
                   )}
                 </Button>
-                {HAS_XLSX_BACKEND && (
-                  <Button
-                    variant="outline-secondary"
-                    size="sm"
-                    disabled={loading || exporting === "xlsx"}
-                    onClick={() => handleExport("xlsx")}
-                  >
-                    {exporting === "xlsx" ? (
-                      <>
-                        <FaSpinner className="spin-icon me-1" />
-                        Exporting...
-                      </>
-                    ) : (
-                      <>
-                        <FaFileExcel className="me-1" />
-                        Export Excel
-                      </>
-                    )}
-                  </Button>
-                )}
+                <Button
+                  variant="outline-secondary"
+                  size="sm"
+                  disabled={loading || exporting === "xlsx"}
+                  onClick={() => handleExport("xlsx")}
+                >
+                  {exporting === "xlsx" ? (
+                    <>
+                      <FaSpinner className="spin-icon me-1" />
+                      Exporting...
+                    </>
+                  ) : (
+                    <>
+                      <FaFileExcel className="me-1" />
+                      Export Excel
+                    </>
+                  )}
+                </Button>
               </>
             )}
           </>

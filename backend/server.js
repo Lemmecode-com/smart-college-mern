@@ -25,9 +25,11 @@ validateStorageConfig();
 
 connectDB().then(async () => {
   await seedSuperAdmin();
-  // Initialize default permissions
+  // Initialize default permissions and idempotently ensure enquiry permissions exist
   const permissionService = require("./src/services/permission.service");
+  const { upsertEnquiryPermissions } = require("./src/migrations/004-enquiry-permissions");
   await permissionService.initializeDefaultPermissions();
+  await upsertEnquiryPermissions();
   await permissionService.initializePlatformSupportFeatures();
   initializeCronJobs();
 });

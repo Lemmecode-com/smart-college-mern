@@ -5,11 +5,19 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-const { mockList, mockStats, mockStaffOptions } = vi.hoisted(() => ({
+const { mockList, mockStats, mockStaffOptions, mockExportEnquiries } = vi.hoisted(() => ({
   mockList: vi.fn(),
   mockStats: vi.fn(),
   mockStaffOptions: vi.fn(),
+  mockExportEnquiries: vi.fn(),
 }));
+
+vi.mock("../../auth/AuthContext", async () => {
+  const React = await import("react");
+  return {
+    AuthContext: React.createContext({ user: { role: "COLLEGE_ADMIN" } }),
+  };
+});
 
 vi.mock("../../api/enquiry", () => ({
   ENQUIRY_STATUSES: [
@@ -24,6 +32,7 @@ vi.mock("../../api/enquiry", () => ({
   list: (...args) => mockList(...args),
   stats: (...args) => mockStats(...args),
   staffOptions: (...args) => mockStaffOptions(...args),
+  exportEnquiries: (...args) => mockExportEnquiries(...args),
 }));
 
 import EnquiryList from "../../pages/dashboard/College-Admin/EnquiryList";
@@ -116,5 +125,37 @@ describe("EnquiryList (#615 Step 7)", () => {
         status: "FOLLOW_UP",
       })
     );
+  });
+
+  it("renders both Export CSV and Export Excel buttons and triggers xlsx export", async () => {
+    mockExportEnquiries.mockResolvedValue({
+      data: new Blob(["xlsx-bytes"]),
+      headers: { "content-disposition": 'attachment; filename="enquiries-test.xlsx"' },
+    });
+    if (!URL.createObjectURL) URL.createObjectURL = vi.fn(() => "blob:test");
+    if (!URL.revokeObjectURL) URL.revokeObjectURL = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <EnquiryList />
+        </MemoryRouter>
+      );
+    });
+
+    const csvBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Export CSV")
+    );
+    const excelBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Export Excel")
+    );
+    expect(csvBtn).toBeDefined();
+    expect(excelBtn).toBeDefined();
+
+    await act(async () => {
+      excelBtn.click();
+    });
+
+    expect(mockExportEnquiries).toHaveBeenCalledWith(expect.any(Object), "xlsx");
   });
 });

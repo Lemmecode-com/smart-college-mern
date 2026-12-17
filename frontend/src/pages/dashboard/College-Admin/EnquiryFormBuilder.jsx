@@ -125,6 +125,40 @@ const toEditableConfig = (cfg) => ({
   },
 });
 
+const LENGTH_VALIDATION_TYPES = new Set(["text", "textarea", "phone"]);
+const MAX_LENGTH_ONLY_TYPES = new Set(["email"]);
+const RANGE_VALIDATION_TYPES = new Set(["number"]);
+
+const cleanValidationForPayload = (type, validation) => {
+  if (!validation || typeof validation !== "object") return undefined;
+  const out = {};
+  if (LENGTH_VALIDATION_TYPES.has(type)) {
+    if (validation.minLength !== "" && validation.minLength !== undefined && validation.minLength !== null) {
+      const n = Number(validation.minLength);
+      if (Number.isInteger(n)) out.minLength = n;
+    }
+    if (validation.maxLength !== "" && validation.maxLength !== undefined && validation.maxLength !== null) {
+      const n = Number(validation.maxLength);
+      if (Number.isInteger(n)) out.maxLength = n;
+    }
+  } else if (MAX_LENGTH_ONLY_TYPES.has(type)) {
+    if (validation.maxLength !== "" && validation.maxLength !== undefined && validation.maxLength !== null) {
+      const n = Number(validation.maxLength);
+      if (Number.isInteger(n)) out.maxLength = n;
+    }
+  } else if (RANGE_VALIDATION_TYPES.has(type)) {
+    if (validation.min !== "" && validation.min !== undefined && validation.min !== null) {
+      const n = Number(validation.min);
+      if (Number.isFinite(n)) out.min = n;
+    }
+    if (validation.max !== "" && validation.max !== undefined && validation.max !== null) {
+      const n = Number(validation.max);
+      if (Number.isFinite(n)) out.max = n;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+};
+
 const buildSavePayload = (draft) => ({
   title: draft.title,
   description: draft.description,
@@ -146,12 +180,9 @@ const buildSavePayload = (draft) => ({
     if (f.key) {
       out.key = f.key;
     }
-    if (f.validation && typeof f.validation === "object") {
-      const cleanVal = { ...f.validation };
-      delete cleanVal.pattern;
-      if (Object.keys(cleanVal).length > 0) {
-        out.validation = cleanVal;
-      }
+    const cleanVal = cleanValidationForPayload(f.type, f.validation);
+    if (cleanVal) {
+      out.validation = cleanVal;
     }
     return out;
   }),
@@ -162,6 +193,18 @@ const buildSavePayload = (draft) => ({
     sendProspectAck: draft.notifications.sendProspectAck,
     ackSubject: draft.notifications.ackSubject,
     ackMessage: draft.notifications.ackMessage,
+  },
+  duplicatePolicy: {
+    enabled: draft.duplicatePolicy?.enabled !== false,
+    windowDays: Math.min(365, Math.max(1, Number(draft.duplicatePolicy?.windowDays) || 7)),
+    matchOn:
+      Array.isArray(draft.duplicatePolicy?.matchOn) && draft.duplicatePolicy.matchOn.length > 0
+        ? draft.duplicatePolicy.matchOn
+        : ["email", "phone"],
+  },
+  spamProtection: {
+    honeypotEnabled: draft.spamProtection?.honeypotEnabled !== false,
+    captchaEnabled: Boolean(draft.spamProtection?.captchaEnabled),
   },
 });
 
@@ -975,6 +1018,122 @@ export default function EnquiryFormBuilder() {
                         />
                       </div>
 
+                      {(LENGTH_VALIDATION_TYPES.has(field.type) ||
+                        MAX_LENGTH_ONLY_TYPES.has(field.type) ||
+                        RANGE_VALIDATION_TYPES.has(field.type)) && (
+                        <Row className="g-2 mt-2 pt-2 border-top">
+                          {LENGTH_VALIDATION_TYPES.has(field.type) && (
+                            <Col sm={6}>
+                              <Form.Label className="small text-muted mb-1">
+                                Min Length
+                              </Form.Label>
+                              <Form.Control
+                                size="sm"
+                                type="number"
+                                min={0}
+                                max={5000}
+                                placeholder="Optional"
+                                value={field.validation?.minLength ?? ""}
+                                disabled={isReadOnly}
+                                aria-label={`Min Length for ${field.key || field.label}`}
+                                onChange={(e) =>
+                                  updateFieldAt(index, {
+                                    validation: {
+                                      ...(field.validation || {}),
+                                      minLength:
+                                        e.target.value === ""
+                                          ? undefined
+                                          : Number(e.target.value),
+                                    },
+                                  })
+                                }
+                              />
+                            </Col>
+                          )}
+                          {(LENGTH_VALIDATION_TYPES.has(field.type) ||
+                            MAX_LENGTH_ONLY_TYPES.has(field.type)) && (
+                            <Col sm={6}>
+                              <Form.Label className="small text-muted mb-1">
+                                Max Length
+                              </Form.Label>
+                              <Form.Control
+                                size="sm"
+                                type="number"
+                                min={1}
+                                max={5000}
+                                placeholder="Optional"
+                                value={field.validation?.maxLength ?? ""}
+                                disabled={isReadOnly}
+                                aria-label={`Max Length for ${field.key || field.label}`}
+                                onChange={(e) =>
+                                  updateFieldAt(index, {
+                                    validation: {
+                                      ...(field.validation || {}),
+                                      maxLength:
+                                        e.target.value === ""
+                                          ? undefined
+                                          : Number(e.target.value),
+                                    },
+                                  })
+                                }
+                              />
+                            </Col>
+                          )}
+                          {RANGE_VALIDATION_TYPES.has(field.type) && (
+                            <>
+                              <Col sm={6}>
+                                <Form.Label className="small text-muted mb-1">
+                                  Min Value
+                                </Form.Label>
+                                <Form.Control
+                                  size="sm"
+                                  type="number"
+                                  placeholder="Optional"
+                                  value={field.validation?.min ?? ""}
+                                  disabled={isReadOnly}
+                                  aria-label={`Min Value for ${field.key || field.label}`}
+                                  onChange={(e) =>
+                                    updateFieldAt(index, {
+                                      validation: {
+                                        ...(field.validation || {}),
+                                        min:
+                                          e.target.value === ""
+                                            ? undefined
+                                            : Number(e.target.value),
+                                      },
+                                    })
+                                  }
+                                />
+                              </Col>
+                              <Col sm={6}>
+                                <Form.Label className="small text-muted mb-1">
+                                  Max Value
+                                </Form.Label>
+                                <Form.Control
+                                  size="sm"
+                                  type="number"
+                                  placeholder="Optional"
+                                  value={field.validation?.max ?? ""}
+                                  disabled={isReadOnly}
+                                  aria-label={`Max Value for ${field.key || field.label}`}
+                                  onChange={(e) =>
+                                    updateFieldAt(index, {
+                                      validation: {
+                                        ...(field.validation || {}),
+                                        max:
+                                          e.target.value === ""
+                                            ? undefined
+                                            : Number(e.target.value),
+                                      },
+                                    })
+                                  }
+                                />
+                              </Col>
+                            </>
+                          )}
+                        </Row>
+                      )}
+
                       {field.type === "dropdown" && (
                         <div className="mt-3 pt-2 border-top">
                           <div className="d-flex justify-content-between align-items-center mb-2">
@@ -1292,6 +1451,128 @@ export default function EnquiryFormBuilder() {
                       </Form.Group>
                     </>
                   )}
+
+                  <hr />
+                  <h6 className="fw-bold mb-2">Duplicate Detection Policy</h6>
+                  <Form.Check
+                    type="switch"
+                    id="duplicate-policy-switch"
+                    label="Flag possible duplicate submissions"
+                    checked={config.duplicatePolicy.enabled !== false}
+                    disabled={isReadOnly}
+                    onChange={(e) =>
+                      updateDraft((prev) => ({
+                        ...prev,
+                        duplicatePolicy: {
+                          ...prev.duplicatePolicy,
+                          enabled: e.target.checked,
+                        },
+                      }))
+                    }
+                    className="mb-2"
+                  />
+                  {config.duplicatePolicy.enabled !== false && (
+                    <Row className="g-2 mb-3 align-items-center">
+                      <Col sm={4}>
+                        <Form.Label className="small text-muted mb-1">
+                          Window (Days, 1–365)
+                        </Form.Label>
+                        <Form.Control
+                          size="sm"
+                          type="number"
+                          min={1}
+                          max={365}
+                          value={config.duplicatePolicy.windowDays ?? 7}
+                          disabled={isReadOnly}
+                          aria-label="Duplicate detection window days"
+                          onChange={(e) =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              duplicatePolicy: {
+                                ...prev.duplicatePolicy,
+                                windowDays: Number(e.target.value) || 1,
+                              },
+                            }))
+                          }
+                        />
+                      </Col>
+                      <Col sm={8}>
+                        <Form.Label className="small text-muted mb-1 d-block">
+                          Match Duplicates On
+                        </Form.Label>
+                        <div className="d-flex gap-3">
+                          {["email", "phone"].map((key) => {
+                            const matchOn = config.duplicatePolicy.matchOn || [
+                              "email",
+                              "phone",
+                            ];
+                            const checked = matchOn.includes(key);
+                            return (
+                              <Form.Check
+                                key={key}
+                                type="checkbox"
+                                id={`dup-match-${key}`}
+                                label={key === "email" ? "Email" : "Phone"}
+                                checked={checked}
+                                disabled={
+                                  isReadOnly || (checked && matchOn.length <= 1)
+                                }
+                                onChange={(e) => {
+                                  const next = e.target.checked
+                                    ? [...new Set([...matchOn, key])]
+                                    : matchOn.filter((m) => m !== key);
+                                  if (next.length === 0) return;
+                                  updateDraft((prev) => ({
+                                    ...prev,
+                                    duplicatePolicy: {
+                                      ...prev.duplicatePolicy,
+                                      matchOn: next,
+                                    },
+                                  }));
+                                }}
+                              />
+                            );
+                          })}
+                        </div>
+                      </Col>
+                    </Row>
+                  )}
+
+                  <hr />
+                  <h6 className="fw-bold mb-2">Spam Protection</h6>
+                  <Form.Check
+                    type="switch"
+                    id="honeypot-enabled-switch"
+                    label="Enable honeypot field trap"
+                    checked={config.spamProtection.honeypotEnabled !== false}
+                    disabled={isReadOnly}
+                    onChange={(e) =>
+                      updateDraft((prev) => ({
+                        ...prev,
+                        spamProtection: {
+                          ...prev.spamProtection,
+                          honeypotEnabled: e.target.checked,
+                        },
+                      }))
+                    }
+                    className="mb-2"
+                  />
+                  <Form.Check
+                    type="switch"
+                    id="captcha-enabled-switch"
+                    label="Enable CAPTCHA verification flag"
+                    checked={Boolean(config.spamProtection.captchaEnabled)}
+                    disabled={isReadOnly}
+                    onChange={(e) =>
+                      updateDraft((prev) => ({
+                        ...prev,
+                        spamProtection: {
+                          ...prev.spamProtection,
+                          captchaEnabled: e.target.checked,
+                        },
+                      }))
+                    }
+                  />
                 </Card.Body>
               </div>
             </Collapse>

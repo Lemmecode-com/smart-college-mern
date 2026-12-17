@@ -178,6 +178,7 @@ describe("Enquiry CRM API", () => {
     const future = day(3).toISOString();
     await agentA.patch(`/api/enquiries/${enq._id}/follow-up`).send({ nextFollowUpDate: future }).expect(200);
     expect(await EnquiryHistory.countDocuments({ enquiryId: enq._id, eventType: "FOLLOW_UP_UPDATED" })).toBe(1);
+    expect(await waitForAudit("ENQUIRY_FOLLOW_UP_UPDATED", enq._id)).toBeGreaterThan(0);
 
     const noteRes = await agentOfficer.post(`/api/enquiries/${enq._id}/notes`)
       .send({ note: "<b>Called</b> twice", followUpDate: day(5).toISOString() }).expect(201);
@@ -208,5 +209,19 @@ describe("Enquiry CRM API", () => {
     });
     await agentPrincipal.get("/api/enquiries/staff-options").expect(200);
     await agentTeacher.get("/api/enquiries/staff-options").expect(403);
+  });
+
+  it("enforces dynamic Permission records via requirePermission", async () => {
+    const enq = await seed();
+    await agentOfficer.get(`/api/enquiries/${enq._id}`).expect(200);
+
+    // Revoking enquiry:READ for ADMISSION_OFFICER blocks access immediately (403)
+    await permService.setPermission(ROLE.ADMISSION_OFFICER, "enquiry", "READ", null, false);
+    const denied = await agentOfficer.get(`/api/enquiries/${enq._id}`).expect(403);
+    expect(denied.body.error.code).toBe("FORBIDDEN_PERMISSION");
+
+    // Restoring permission restores access
+    await permService.setPermission(ROLE.ADMISSION_OFFICER, "enquiry", "READ", null, true);
+    await agentOfficer.get(`/api/enquiries/${enq._id}`).expect(200);
   });
 });
