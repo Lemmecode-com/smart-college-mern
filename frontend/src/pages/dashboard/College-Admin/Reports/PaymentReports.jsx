@@ -3772,152 +3772,197 @@ export default function PaymentReports() {
           margin-top: 1.5rem;
         }
 
-.trend-chart-container {
-  background: white;
-  border-radius: 14px;
-  border: 1px solid #edf1f3;
-  box-shadow: none;
-  padding: 1.25rem;
-  margin-top: 1rem;
-}
+        .trend-card {
+          border: 1px solid #E5EAF0;
+          border-radius: 14px;
+          box-shadow: 0 3px 14px rgba(15, 58, 74, 0.05);
+        }
 
-        .trend-header {
+        .trend-card-header {
+          padding: 1rem 1.25rem;
+          background: linear-gradient(135deg, #F8FAFB 0%, #F1F5F7 100%);
+          border-bottom: 1px solid #E5EAF0;
+          border-radius: 14px 14px 0 0;
+        }
+
+        .trend-header-content {
           display: flex;
           justify-content: space-between;
           align-items: center;
-          margin-bottom: 1.5rem;
+          gap: 1rem;
+          flex-wrap: wrap;
         }
 
-        .trend-title {
-          font-size: 1.25rem;
-          font-weight: 700;
-          color: #1a4b6d;
+        .trend-title-group {
+          display: flex;
+          flex-direction: column;
+          gap: 0.25rem;
+        }
+
+        .trend-card-title {
           margin: 0;
-        }
-
-        .year-selector {
+          font-size: 1.1rem;
+          font-weight: 700;
+          color: #0E3746;
           display: flex;
           align-items: center;
           gap: 0.5rem;
         }
 
-.year-select {
-  height: 40px;
-  padding: 0 2.2rem 0 0.8rem;
-  border: 1px solid #dce4e9;
-  border-radius: 8px;
-  background: white;
-  font-weight: 600;
-  color: #1a4b6d;
-  outline: none;
-  cursor: pointer;
-}
+        .trend-card-title .erp-card-icon {
+          color: #164E63;
+          font-size: 1.1rem;
+        }
 
-.year-select:focus {
-  border-color: #1a4b6d;
-  box-shadow: 0 0 0 3px rgba(26, 75, 109, 0.08);
-}
-        .trend-chart-placeholder {
-          height: 300px;
+        .trend-card-subtitle {
+          margin: 0;
+          font-size: 0.8rem;
+          color: #6C757D;
+          font-weight: 400;
+        }
+
+        .year-selector {
           display: flex;
           align-items: center;
+        }
+
+        .year-select {
+          height: 36px;
+          min-width: 120px;
+          padding: 0 2rem 0 0.75rem;
+          border: 1px solid #DCE4E9;
+          border-radius: 8px;
+          background: #FFFFFF;
+          font-weight: 600;
+          font-size: 0.85rem;
+          color: #1A4B6D;
+          outline: none;
+          cursor: pointer;
+          appearance: none;
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%231A4B6D' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+          background-repeat: no-repeat;
+          background-position: right 0.6rem center;
+        }
+
+        .year-select:focus {
+          border-color: #0E3746;
+          box-shadow: 0 0 0 3px rgba(14, 55, 70, 0.08);
+        }
+
+        .trend-card-body {
+          padding: 1rem 1.25rem;
+        }
+
+        .trend-chart-wrapper {
+          position: relative;
+          height: 280px;
+        }
+
+        .trend-loading {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
           justify-content: center;
-          background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
-          border-radius: 12px;
-          border: 2px dashed #dee2e6;
+          height: 280px;
+          color: #6C757D;
+          gap: 0.75rem;
         }
 
-        .trend-placeholder-text {
+        .trend-loading .spin {
+          font-size: 1.75rem;
+          opacity: 0.4;
+          color: #0E3746;
+        }
+
+        .trend-no-data {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          height: 280px;
           text-align: center;
-          color: #6c757d;
+          color: #6C757D;
+          gap: 0.75rem;
+          padding: 2rem;
         }
 
-        .trend-placeholder-icon {
-          font-size: 3rem;
-          margin-bottom: 1rem;
-          opacity: 0.5;
+        .trend-no-data .erp-card-icon {
+          font-size: 2.5rem;
+          opacity: 0.4;
         }
 
-        /* =========================================================
-   PAYMENT REPORTS - FINAL DESKTOP POLISH
-   ========================================================= */
-
-        @media (min-width: 1025px) {
-          .stats-grid {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-          }
-
-          .metrics-grid {
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-          }
+        .trend-no-data h5 {
+          margin: 0;
+          font-size: 1rem;
+          font-weight: 600;
+          color: #374151;
         }
 
-        @media (min-width: 769px) and (max-width: 1100px) {
-          .stats-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-          }
-
-          .metrics-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-          }
-
-          .visual-container {
-            grid-template-columns: 1fr;
-            gap: 2rem;
-          }
+        .trend-no-data p {
+          margin: 0;
+          font-size: 0.85rem;
         }
 
-        @media (max-width: 768px) {
-          .stats-grid {
-            grid-template-columns: 1fr;
-          }
+        /* Chart responsive container adjustments - removed forced height to let ResponsiveContainer manage it */
 
-          .metrics-grid {
-            grid-template-columns: 1fr;
-          }
-
-          .visual-container {
-            grid-template-columns: 1fr;
-          }
-
-          .trend-header {
-            flex-direction: column;
-            align-items: flex-start;
-            gap: 0.9rem;
-          }
-
-          .year-selector {
-            width: 100%;
-            justify-content: space-between;
-          }
-
-          .year-select {
-            min-width: 110px;
-          }
-        }
-          @media (max-width: 1100px) {
-          .metrics-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-          }
+        /* Summary grid */
+        .trend-summary-grid {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 0.75rem;
+          margin-top: 0.25rem;
+          padding-top: 0.5rem;
+          border-top: 1px solid #E5EAF0;
         }
 
-        @media (max-width: 768px) {
-          .metrics-grid {
-            grid-template-columns: 1fr;
-          }
+        .trend-summary-card {
+          padding: 1rem;
+          text-align: center;
+          background: #FFFFFF;
+          border: 1px solid #E5EAF0;
+          border-radius: 12px;
+          transition: box-shadow 0.2s ease, transform 0.2s ease;
+        }
 
-          .metric-card {
-            min-height: 210px;
-          }
+        .trend-summary-card:hover {
+          box-shadow: 0 4px 12px rgba(15, 58, 74, 0.08);
+          transform: translateY(-2px);
+        }
 
-          .metrics-footer {
-            flex-direction: column;
-            align-items: stretch;
-          }
+        .trend-summary-value {
+          font-family: 'Poppins', 'Inter', sans-serif;
+          font-size: 1.5rem;
+          font-weight: 700;
+          line-height: 1.3;
+          color: #0E3746;
+          overflow-wrap: anywhere;
+        }
 
-          .metrics-footer .footer-disclaimer {
-            text-align: left;
-          }
+        .trend-summary-value.growth-value {
+          color: #6C757D;
+        }
+
+        .trend-summary-value.growth-value.positive {
+          color: #16804A;
+        }
+
+        .trend-summary-value.growth-value.negative {
+          color: #C74343;
+        }
+
+        .trend-summary-label {
+          margin-top: 0.35rem;
+          font-size: 0.75rem;
+          font-weight: 500;
+          color: #6C757D;
+          line-height: 1.4;
+        }
+
+        .trend-summary-hint {
+          margin-top: 0.35rem;
+          font-size: 0.65rem;
+          color: #9CA3AF;
+          font-style: italic;
         }
 
         .erp-container .payment-header-actions {
@@ -4157,74 +4202,100 @@ export default function PaymentReports() {
           margin-top: 1rem;
         }
 
-        .erp-container .trend-header {
+        .erp-container .trend-header-content {
           align-items: center;
           gap: 1rem;
-          margin-bottom: 0.8rem;
+          flex-wrap: wrap;
         }
 
-        .erp-container .trend-title {
-          margin: 0;
-          color: #183f4d;
-          font-size: 1.05rem;
+        .erp-container .trend-card-title {
+          font-size: 1rem;
           font-weight: 700;
         }
 
-        .erp-container .year-select {
-          min-height: 38px;
-          border: 1px solid #d5e0e4;
-          border-radius: 8px;
+        .erp-container .trend-card-subtitle {
+          font-size: 0.75rem;
         }
 
-        .erp-container .trend-chart-container {
+        .erp-container .year-select {
+          min-height: 36px;
+          min-width: 110px;
+          font-size: 0.8rem;
+        }
+
+        .erp-container .trend-chart-wrapper {
           width: 100%;
           min-width: 0;
-          padding: 0.4rem 0;
         }
 
         .erp-container .trend-summary-grid {
           display: grid;
           grid-template-columns: repeat(3, minmax(0, 1fr));
-          gap: 0.8rem;
+          gap: 0.75rem;
           margin-top: 1rem;
+          padding-top: 1rem;
+          border-top: 1px solid #E5EAF0;
         }
 
         .erp-container .trend-summary-card {
           min-width: 0;
-          padding: 0.9rem;
+          padding: 0.85rem;
           text-align: center;
-          background: #f8fafb;
-          border: 1px solid #e7eef0;
+          background: #FFFFFF;
+          border: 1px solid #E5EAF0;
           border-radius: 10px;
         }
 
         .erp-container .trend-summary-value {
           overflow-wrap: anywhere;
-          color: #0f5360;
-          font-size: 1.25rem;
+          color: #0E3746;
+          font-size: 1.35rem;
           font-weight: 700;
           line-height: 1.3;
         }
 
-        .erp-container .trend-summary-value.positive {
-          color: #16804a;
+        .erp-container .trend-summary-value.growth-value {
+          color: #6C757D;
         }
 
-        .erp-container .trend-summary-value.negative {
-          color: #c74343;
+        .erp-container .trend-summary-value.growth-value.positive {
+          color: #16804A;
+        }
+
+        .erp-container .trend-summary-value.growth-value.negative {
+          color: #C74343;
         }
 
         .erp-container .trend-summary-label {
-          margin-top: 0.25rem;
-          color: #617680;
-          font-size: 0.82rem;
+          margin-top: 0.3rem;
+          font-size: 0.7rem;
+          font-weight: 500;
+          color: #6C757D;
+          line-height: 1.4;
         }
 
-        .erp-container .no-data {
-          padding: 2rem !important;
-          background: #f8fafb;
-          border: 1px dashed #d7e2e6;
-          border-radius: 12px;
+        .erp-container .trend-summary-hint {
+          margin-top: 0.3rem;
+          font-size: 0.6rem;
+          color: #9CA3AF;
+          font-style: italic;
+        }
+
+        .erp-container .trend-no-data {
+          padding: 2rem;
+          height: 240px;
+        }
+
+        .erp-container .trend-no-data .erp-card-icon {
+          font-size: 2rem;
+        }
+
+        .erp-container .trend-no-data h5 {
+          font-size: 0.9rem;
+        }
+
+        .erp-container .trend-no-data p {
+          font-size: 0.8rem;
         }
 
         @media (max-width: 900px) {
@@ -4291,55 +4362,49 @@ export default function PaymentReports() {
             gap: 0.6rem;
           }
 
-          .erp-container .trend-chart-container {
+          .erp-container .trend-chart-wrapper {
             margin-left: -0.5rem;
             width: calc(100% + 1rem);
+          }
+
+          .erp-container .trend-header-content {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 0.75rem;
+            width: 100%;
+            
+          }
+
+          .erp-container .year-select {
+            width: 100%;
+            min-width: auto;
+
           }
         }
       `}</style>
 
       {/* TREND ANALYSIS SECTION */}
       <div className="trend-analysis-section animate-fade-in">
-        <div className="erp-card">
-          <div className="erp-card-header">
-            <h3>
-              <FaChartLine className="erp-card-icon" />
-              Payment Collection Trends
-            </h3>
-            <p className="erp-card-subtitle">
-              Monthly payment collection analysis and trends
-            </p>
-          </div>
-          <div className="erp-card-body">
-            <div className="trend-header">
-              <div>
-                <h4 className="trend-title">Monthly Collection Trends</h4>
-                <p style={{ margin: '0.25rem 0 0 0', color: '#6c757d', fontSize: '0.875rem' }}>
-                  Track payment collection patterns over time
+        <div className="erp-card trend-card">
+          <div className="erp-card-header trend-card-header">
+            <div className="trend-header-content">
+              <div className="trend-title-group">
+                <h3 className="trend-card-title">
+                  <FaChartLine className="erp-card-icon" />
+                  Payment Collection Trends
+                </h3>
+                <p className="trend-card-subtitle">
+                  Monthly payment collection analysis and trends
                 </p>
               </div>
               <div className="year-selector">
-                <label style={{ fontWeight: '600', color: '#1a4b6d' }}>Year:</label>
                 <select
                   className="year-select"
                   value={selectedYear}
                   onChange={(e) => {
-                    e.preventDefault();
                     const year = parseInt(e.target.value);
                     if (year !== selectedYear) {
                       setSelectedYear(year);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      e.stopPropagation();
-                    }
-                  }}
-                  onKeyPress={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      e.stopPropagation();
                     }
                   }}
                 >
@@ -4351,50 +4416,64 @@ export default function PaymentReports() {
                 </select>
               </div>
             </div>
-
-            {trendLoading ? (
-              <div style={{ height: 300, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <div style={{ textAlign: 'center', color: '#6c757d' }}>
-                  <FaSyncAlt style={{ fontSize: '2rem', marginBottom: '1rem', opacity: 0.5 }} className="spin" />
+          </div>
+          <div className="erp-card-body trend-card-body">
+            <div className="trend-chart-wrapper">
+              {trendLoading ? (
+                <div className="trend-loading">
+                  <FaSyncAlt className="spin" />
                   <p>Loading trend data...</p>
                 </div>
-              </div>
-            ) : trendData?.trends && trendData.trends.length > 0 ? (
-              <div className="trend-chart-container">
-                <ResponsiveContainer key={selectedYear} width="100%" height={300}>
-                  <BarChart data={trendData.trends}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e9ecef" />
+              ) : trendData?.trends && trendData.trends.length > 0 ? (
+                <ResponsiveContainer key={selectedYear} width="100%" height="100%">
+                  <BarChart
+                    data={trendData.trends}
+                    margin={{ top: 5, right: 5, bottom: 14, left: 30 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E5EAF0" vertical={false} />
                     <XAxis
                       dataKey="monthName"
-                      tick={{ fontSize: 12, fill: '#6c757d' }}
+                      tick={{ fontSize: 11, fill: '#6C757D', fontWeight: 500 }}
+                      tickMargin={8}
+                      axisLine={{ stroke: '#E5EAF0' }}
+                      interval={0}
                     />
                     <YAxis
-                      tickFormatter={(value) => `₹${(value / 1000)}k`}
-                      tick={{ fontSize: 12, fill: '#6c757d' }}
+                      tickFormatter={(value) => `₹${(value / 1000).toFixed(value >= 1000 ? 0 : 1)}k`}
+                      tick={{ fontSize: 11, fill: '#6C757D' }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickMargin={6}
+                      width={45}
                     />
                     <Tooltip
                       formatter={(value) => [`₹${value.toLocaleString()}`, 'Collected']}
                       labelFormatter={(label) => `Month: ${label}`}
-                      contentStyle={{ borderRadius: 8, border: '1px solid #e9ecef' }}
+                      contentStyle={{
+                        borderRadius: 8,
+                        border: '1px solid #E5EAF0',
+                        background: '#FFFFFF',
+                        boxShadow: '0 4px 12px rgba(15, 58, 74, 0.1)',
+                      }}
                     />
                     <Bar
                       dataKey="totalCollected"
-                      fill="#1a4b6d"
+                      fill="#0E3746"
                       radius={[4, 4, 0, 0]}
+                      maxBarSize={40}
                       name="Collection"
                     />
                   </BarChart>
                 </ResponsiveContainer>
-              </div>
-            ) : (
-              <div className="no-data" style={{ padding: '3rem', textAlign: 'center', color: '#6c757d' }}>
-                <FaInfoCircle style={{ fontSize: '3rem', marginBottom: '1rem', opacity: 0.5 }} />
-                <h5>No payment data available</h5>
-                <p>No payment data found for the selected year.</p>
-              </div>
-            )}
+              ) : (
+                <div className="trend-no-data">
+                  <FaInfoCircle />
+                  <h5>No payment data available</h5>
+                  <p>No payment data found for the selected year.</p>
+                </div>
+              )}
+            </div>
 
-            {/* Computed statistics from actual payment data */}
             {trendData && (
               <div className="trend-summary-grid">
                 <div className="trend-summary-card best-month">
@@ -4410,10 +4489,17 @@ export default function PaymentReports() {
                   <div className="trend-summary-label">Peak Collection Month</div>
                 </div>
                 <div className="trend-summary-card growth">
-                  <div className={`trend-summary-value ${trendData?.yoyGrowth !== undefined && trendData.yoyGrowth >= 0 ? "positive" : "negative"}`}>
-                    {trendData.yoyGrowth !== undefined ? `${trendData.yoyGrowth >= 0 ? '+' : ''}${trendData.yoyGrowth}%` : 'N/A'}
+                  <div className="trend-summary-value growth-value">
+                    {trendData.previousYearTotal === 0 || trendData.previousYearTotal === undefined
+                      ? 'N/A'
+                      : trendData.yoyGrowth !== undefined
+                        ? `${trendData.yoyGrowth >= 0 ? '+' : ''}${trendData.yoyGrowth}%`
+                        : 'N/A'}
                   </div>
                   <div className="trend-summary-label">Growth vs Last Year</div>
+                  {trendData.previousYearTotal === 0 || trendData.previousYearTotal === undefined ? (
+                    <div className="trend-summary-hint">Previous year data unavailable</div>
+                  ) : null}
                 </div>
               </div>
             )}

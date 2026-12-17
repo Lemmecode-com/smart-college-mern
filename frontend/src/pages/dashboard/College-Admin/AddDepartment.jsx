@@ -424,13 +424,15 @@ export default function AddDepartment() {
                     <small className="form-text text-muted mt-1">
                       {isAutoCode ? (
                         <>
-                          <FaMagic className="me-1 blink-slow" /> 
-                          Auto-generated from department name. 
-                          {formData.name && formData.code && (
-                            <span className="ms-1">
-                              Current: <strong className="text-primary">{formData.code}</strong>
-                            </span>
-                          )}
+                          <FaMagic className="me-1 blink-slow" />
+                          <span>
+                            Auto-generated from department name.
+                            {formData.name && formData.code && (
+                              <span className="ms-1">
+                                Current: <strong className="text-primary">{formData.code}</strong>
+                              </span>
+                            )}
+                          </span>
                         </>
                       ) : (
                         <>
@@ -845,17 +847,62 @@ export default function AddDepartment() {
 
         .programs-helper-text {
           display: flex;
-          align-items: flex-start;
-          gap: 0.5rem;
+          align-items: center;
+          gap: 0.2rem;
           color: #64748b;
           font-size: 0.875rem;
-          margin-bottom: 1rem;
+          line-height: 1.5;
+          margin-bottom: 0.5rem;
           padding: 0.5rem 0;
         }
-        .programs-helper-text .fa-info-circle {
-          margin-top: 0.125rem;
+        .programs-helper-text svg {
+          align-self: flex-start;
+          margin-top: calc((1.5em - 14px) / 2);
+          margin-right: 0;
           flex-shrink: 0;
-          color: #94a3b8;
+        }
+
+        .department-form-page .card-body > .section-group:first-child .form-text {
+          display: flex;
+          align-items: center;
+          gap: 0.2rem;
+          line-height: 1.5;
+        }
+        .department-form-page .card-body > .section-group:first-child .row > .col-md-6:first-child .form-text svg {
+          align-self: flex-start;
+          margin-top: calc((1.5em - 12px) / 2);
+          margin-right: 0;
+          flex-shrink: 0;
+        }
+        .department-form-page .card-body > .section-group:first-child .row > .col-md-6:last-child .form-text svg {
+          align-self: flex-start;
+          margin-top: calc((1.5em - 14px) / 2);
+          margin-right: 0;
+          flex-shrink: 0;
+        }
+        .department-form-page .card-body > .section-group:nth-child(2) .form-text {
+          display: flex;
+          align-items: center;
+          gap: 0.2rem;
+          line-height: 1.5;
+        }
+        .department-form-page .card-body > .section-group:nth-child(2) .form-text svg {
+          align-self: flex-start;
+          margin-top: calc((1.5em - 12px) / 2);
+          margin-right: 0;
+          flex-shrink: 0;
+        }
+        .department-form-page .card-body > .section-group:nth-child(4) .form-text {
+          display: flex;
+          align-items: center;
+          gap: 0.2rem;
+          line-height: 1.5;
+        }
+        .department-form-page .card-body > .section-group:nth-child(4) .form-text svg {
+          align-self: flex-start;
+          margin-top: calc((1.5em - 12px) / 2);
+          margin-right: 0;
+          flex-shrink: 0;
         }
 
         .programs-error {

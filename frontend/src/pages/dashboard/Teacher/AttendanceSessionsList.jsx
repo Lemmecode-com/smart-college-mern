@@ -46,6 +46,7 @@ const fadeInVariants = {
 };
 
 const ITEMS_PER_PAGE = 10;
+const SESSIONS_FETCH_LIMIT = 500;
 
 export default function AttendanceSessionsList() {
   const [sessions, setSessions] = useState([]);
@@ -63,7 +64,7 @@ export default function AttendanceSessionsList() {
   const fetchSessions = async () => {
     try {
       setLoading(true);
-      const res = await api.get("/attendance/sessions", { params: { limit: 500 } });
+      const res = await api.get("/attendance/sessions", { params: { limit: SESSIONS_FETCH_LIMIT } });
       setSessions(res.data || []);
     } catch (err) {
       setError("Failed to load attendance sessions. Please try again.");

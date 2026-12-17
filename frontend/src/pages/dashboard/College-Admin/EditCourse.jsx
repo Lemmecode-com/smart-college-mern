@@ -16,6 +16,19 @@ import {
   FaUsers,
 } from "react-icons/fa";
 
+const PROGRAM_LEVEL_OPTIONS = [
+  { value: "UG", label: "UG" },
+  { value: "PG", label: "PG" },
+  { value: "DIPLOMA", label: "DIPLOMA" },
+  { value: "PHD", label: "PHD" },
+];
+
+// Department programsOffered uses UG/PG/Diploma/PhD; course programLevel uses uppercase enum
+const normalizeProgramLevels = (levels) =>
+  (Array.isArray(levels) ? levels : [])
+    .map((level) => String(level).trim().toUpperCase())
+    .filter(Boolean);
+
 export default function EditCourse() {
   const { user } = useContext(AuthContext);
   const { id } = useParams();
@@ -57,7 +70,16 @@ export default function EditCourse() {
     try {
       const res = await api.get(`/courses/${id}`);
       const loadedCourse = res.data.course;
-      setFormData(loadedCourse);
+      // Clear the level locally (not saved) when the department no longer offers it
+      const offeredLevels = normalizeProgramLevels(
+        loadedCourse?.department_id?.programsOffered
+      );
+      setFormData(
+        offeredLevels.length &&
+          !offeredLevels.includes(String(loadedCourse?.programLevel).toUpperCase())
+          ? { ...loadedCourse, programLevel: "" }
+          : loadedCourse
+      );
       setOriginalCourse({
         maxStudents: loadedCourse?.maxStudents,
         status: loadedCourse?.status,
@@ -96,6 +118,11 @@ export default function EditCourse() {
   };
 
   /* ================= UPDATE ================= */
+  const offeredProgramLevels = normalizeProgramLevels(
+    formData?.department_id?.programsOffered
+  );
+  const isProgramLevelRestricted = offeredProgramLevels.length > 0;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -108,6 +135,17 @@ export default function EditCourse() {
       maxStudentsNum <= 0
     ) {
       setError("Maximum Students must be greater than 0");
+      setSaving(false);
+      return;
+    }
+
+    if (
+      isProgramLevelRestricted &&
+      !offeredProgramLevels.includes(String(formData.programLevel).toUpperCase())
+    ) {
+      setError(
+        `Program level "${String(formData.programLevel || "—").toUpperCase()}" is not offered by the "${formData.department_id?.name || "selected"}" department. Offered program levels: ${offeredProgramLevels.join(", ")}. Please select a valid program level.`
+      );
       setSaving(false);
       return;
     }
@@ -303,8 +341,20 @@ if (loading) {
             <Select label="Status" name="status" value={formData.status} onChange={handleChange}
               options={["ACTIVE", "INACTIVE"]} />
 
-            <Select label="Program Level" name="programLevel" value={formData.programLevel} onChange={handleChange}
-              options={["UG", "PG", "DIPLOMA", "PHD"]} />
+            <Select label="Program Level" name="programLevel" value={formData.programLevel || ""} onChange={handleChange}
+              options={[
+                { value: "", label: "Select program level", disabled: true },
+                ...PROGRAM_LEVEL_OPTIONS.map((option) => {
+                  const isNotOffered =
+                    isProgramLevelRestricted &&
+                    !offeredProgramLevels.includes(option.value);
+                  return {
+                    ...option,
+                    label: isNotOffered ? `${option.label} — Not offered` : option.label,
+                    disabled: isNotOffered,
+                  };
+                }),
+              ]} />
 
             <div className="ec-field">
               <label className="ec-label">Program Duration (Semesters)</label>
@@ -686,9 +736,15 @@ function Select({ label, options, ...props }) {
     <div className="ec-field">
       <label className="ec-label">{label}</label>
       <select className="ec-select" {...props}>
-        {options.map((opt) => (
-          <option key={opt}>{opt}</option>
-        ))}
+        {options.map((opt) =>
+          typeof opt === "string" ? (
+            <option key={opt}>{opt}</option>
+          ) : (
+            <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+              {opt.label}
+            </option>
+          )
+        )}
       </select>
     </div>
   );

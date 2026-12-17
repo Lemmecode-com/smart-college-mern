@@ -51,12 +51,14 @@ export default function SearchableSelect({
   const [asyncOptions, setAsyncOptions] = useState([]);
   const [loading, setLoading] = useState(false);
   const dropdownRef = useRef(null);
+  const triggerRef = useRef(null);
   const searchInputRef = useRef(null);
   const [dropdownPosition, setDropdownPosition] = useState({
     top: 0,
     left: 0,
     width: 0,
   });
+  const [isVisible, setIsVisible] = useState(true);
 
   const isAsync = typeof fetchOptions === "function";
   const activeOptions = isAsync ? asyncOptions : (propOptions || []);
@@ -84,34 +86,109 @@ export default function SearchableSelect({
     }
   }, [isOpen, searchQuery, fetchOptions, isAsync]);
 
+  // Align the portal dropdown under the trigger whenever it opens, and
+  // re-measure it so its rect reflects the trigger, not the stale portal root.
   useEffect(() => {
-    if (isOpen && dropdownRef.current) {
-      const rect = dropdownRef.current.getBoundingClientRect();
+    if (!isOpen) return;
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    setDropdownPosition({
+      top: rect.bottom + 4,
+      left: rect.left,
+      width: rect.width,
+    });
+  }, [isOpen]);
+
+  // Keep the dropdown anchored to the trigger while scrolling or resizing.
+  // Tracks the page scroll container and any nested scroll container that
+  // moves content (e.g. overflow-y: auto/hidden), and re-measures on resize.
+  useEffect(() => {
+    if (!isOpen) return undefined;
+
+    const updatePosition = () => {
+      const trigger = triggerRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+
+      // Trigger fully out of the viewport: drop the floating panel instead
+      // of leaving it detached at a stale position.
+      if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) {
+        setIsVisible(false);
+        return;
+      }
+      setIsVisible(true);
       setDropdownPosition({
         top: rect.bottom + 4,
         left: rect.left,
         width: rect.width,
       });
+    };
+
+    // rAF-throttled to avoid layout thrashing on high-frequency scroll.
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        updatePosition();
+      });
+    };
+
+    // Collect the page scroll container(s) plus any nested scrollable
+    // ancestors so scrolling inside a panel still repositions the menu.
+    const scrollContainers = [window];
+    let node = document.body;
+    while (node && node !== document.documentElement) {
+      if (node.scrollHeight > node.clientHeight + 1) {
+        const style = window.getComputedStyle(node);
+        if (style.overflowY === "auto" || style.overflowY === "scroll" || style.overflowY === "hidden") {
+          scrollContainers.push(node);
+        }
+      }
+      node = node.parentElement;
     }
+
+    const listeners = [];
+    for (const target of scrollContainers) {
+      target.addEventListener("scroll", schedule, { passive: true, capture: true });
+      listeners.push([target, schedule]);
+    }
+    window.addEventListener("resize", schedule);
+    window.addEventListener("orientationchange", schedule);
+
+    updatePosition();
+
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      for (const [target, fn] of listeners) {
+        target.removeEventListener("scroll", fn, { capture: true });
+      }
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("orientationchange", schedule);
+    };
   }, [isOpen]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-        setIsOpen(false);
-      }
-    };
+      const target = event.target;
+      if (!(target instanceof Node)) return;
 
-    const handleScroll = () => {
+      // Trigger and its clear button toggle/keep the dropdown open themselves.
+      if (triggerRef.current && triggerRef.current.contains(target)) return;
+
+      // The list is portaled to <body>, so the wrapper ref cannot contain it.
+      // Match the portaled dropdown explicitly by its marker attribute.
+      const clickedDropdown = target.closest("[data-searchable-dropdown]");
+      if (clickedDropdown) return;
+
       setIsOpen(false);
     };
 
     document.addEventListener("mousedown", handleClickOutside);
-    window.addEventListener("scroll", handleScroll, { passive: true });
 
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
-      window.removeEventListener("scroll", handleScroll);
     };
   }, []);
 
@@ -144,8 +221,9 @@ export default function SearchableSelect({
 
   const dropdownMenu = (
     <AnimatePresence>
-      {isOpen && (
+      {isOpen && isVisible && (
         <MotionDiv
+          data-searchable-dropdown="true"
           variants={dropdownVariants}
           initial="hidden"
           animate="visible"
@@ -358,10 +436,12 @@ export default function SearchableSelect({
         position: "relative",
         width: "100%",
         maxWidth: "100%",
+        overflow: "visible",
         ...style,
       }}
     >
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
         onClick={() => {
@@ -437,9 +517,9 @@ export default function SearchableSelect({
         />
       </button>
 
-{typeof window !== "undefined"
-         ? createPortal(dropdownMenu, document.body)
-         : null}
+{typeof window !== "undefined" && isOpen
+          ? createPortal(dropdownMenu, document.body)
+          : null}
      </div>
    );
  }

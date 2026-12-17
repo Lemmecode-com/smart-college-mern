@@ -123,6 +123,8 @@ const AUTH_ERROR_CODES = new Set([
   "UNAUTHORIZED",
 ]);
 
+const AUDIT_LOGS_PAGE_SIZE = 10;
+
 export default function AuditLogs() {
   const { user } = useContext(AuthContext);
   const navigate = useNavigate();
@@ -163,7 +165,7 @@ export default function AuditLogs() {
 
       const params = new URLSearchParams({
         page: currentPage,
-        limit: 10,
+        limit: AUDIT_LOGS_PAGE_SIZE,
       });
 
       if (filters.action) params.append("action", filters.action);

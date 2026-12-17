@@ -14,6 +14,26 @@ const {
   getCourseOccupiedSeatsCount,
 } = require("../services/departmentIntake.service");
 
+// Department programsOffered uses UG/PG/Diploma/PhD; course programLevel uses uppercase enum
+const normalizeProgramLevels = (levels) =>
+  (Array.isArray(levels) ? levels : [])
+    .map((level) => String(level).trim().toUpperCase())
+    .filter(Boolean);
+
+const assertProgramLevelOffered = (department, programLevel) => {
+  const offeredLevels = normalizeProgramLevels(department?.programsOffered);
+  // Departments without a configured program list keep the previous behaviour
+  if (!offeredLevels.length || !programLevel) return;
+  const level = String(programLevel).trim().toUpperCase();
+  if (!offeredLevels.includes(level)) {
+    throw new AppError(
+      `Program level "${level}" is not offered by the "${department.name}" department. Offered program levels: ${offeredLevels.join(", ")}.`,
+      400,
+      "PROGRAM_LEVEL_NOT_OFFERED"
+    );
+  }
+};
+
 /**
  * CREATE Course
  */
@@ -49,6 +69,8 @@ exports.createCourse = async (req, res, next) => {
   if (department.status === "INACTIVE" || department.isActive === false) {
     throw new AppError("Cannot create a course under an inactive department", 400, "DEPARTMENT_INACTIVE");
   }
+
+  assertProgramLevelOffered(department, programLevel);
 
   // ✅ Validate duration
   if (!durationSemesters || durationSemesters < 1 || durationSemesters > 8) {
@@ -219,7 +241,7 @@ exports.getCourseById = async (req, res, next) => {
     const course = await Course.findOne({
       _id: req.params.id,
       college_id: req.college_id
-    }).populate("department_id", "name code type sanctionedStudentIntake status isActive");
+    }).populate("department_id", "name code type programsOffered sanctionedStudentIntake status isActive");
     
     console.log('[getCourseById] Found course:', course ? course.name : 'NULL');
 
@@ -350,6 +372,15 @@ exports.updateCourse = async (req, res, next) => {
 
     if (willBeActive && (departmentChanged || !wasActive) && (targetDepartment.status === "INACTIVE" || targetDepartment.isActive === false)) {
       throw new AppError("Cannot assign or activate a course under an inactive department", 400, "DEPARTMENT_INACTIVE");
+    }
+
+    // Validate the program level when it (or the department) is being changed —
+    // unrelated edits to pre-existing courses stay untouched.
+    if (req.body.programLevel !== undefined || departmentChanged) {
+      assertProgramLevelOffered(
+        targetDepartment,
+        req.body.programLevel !== undefined ? req.body.programLevel : existingCourse.programLevel
+      );
     }
 
     if (nextMaxStudents < existingCourse.maxStudents) {
