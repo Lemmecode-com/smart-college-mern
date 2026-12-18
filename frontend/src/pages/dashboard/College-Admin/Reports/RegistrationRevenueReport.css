@@ -16,7 +16,96 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.6rem;
+  gap: 0.75rem;
+}
+
+/* Registration Revenue Report — Export Buttons (PDF / Excel) */
+.reg-revenue-header-actions .export-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.reg-revenue-header-actions .btn-export {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 7px !important;
+  height: 42px !important;
+  min-height: 42px !important;
+  padding: 0 14px !important;
+  border: 1px solid #DCE5E9 !important;
+  border-radius: 9px !important;
+  background: #ffffff !important;
+  color: #0E3746 !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+  cursor: pointer !important;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.reg-revenue-header-actions .btn-export svg {
+  width: 17px !important;
+  height: 17px !important;
+  flex-shrink: 0;
+}
+
+.reg-revenue-header-actions .btn-export-pdf {
+  color: #0E3746 !important;
+}
+
+.reg-revenue-header-actions .btn-export-pdf svg {
+  color: #DC2626 !important;
+}
+
+.reg-revenue-header-actions .btn-export-excel {
+  color: #0E3746 !important;
+}
+
+.reg-revenue-header-actions .btn-export-excel svg {
+  color: #16A34A !important;
+}
+
+.reg-revenue-header-actions .btn-export:hover:not(:disabled) {
+  background: #F0F7FA !important;
+  border-color: #B8CBD4 !important;
+}
+
+.reg-revenue-header-actions .btn-export-pdf:hover:not(:disabled) {
+  background: #FDF2F2 !important;
+  border-color: #FCA5A5 !important;
+}
+
+.reg-revenue-header-actions .btn-export-excel:hover:not(:disabled) {
+  background: #F0FDF4 !important;
+  border-color: #86EFAC !important;
+}
+
+.reg-revenue-header-actions .btn-export:focus-visible {
+  outline: 2px solid #3DB5E6 !important;
+  outline-offset: 2px !important;
+}
+
+.reg-revenue-header-actions .btn-export:disabled,
+.reg-revenue-header-actions .btn-export.exporting {
+  opacity: 0.55 !important;
+  cursor: not-allowed !important;
+  background: #F8FAFC !important;
+  border-color: #E2E8F0 !important;
+  color: #94A3B8 !important;
+}
+
+.reg-revenue-header-actions .btn-export:disabled svg,
+.reg-revenue-header-actions .btn-export.exporting svg {
+  color: #94A3B8 !important;
+}
+
+/* Override the injecting spinner color when exporting */
+.reg-revenue-header-actions .btn-export.exporting .spin-icon {
+  color: #94A3B8 !important;
 }
 
 .reg-revenue-refresh-btn {
