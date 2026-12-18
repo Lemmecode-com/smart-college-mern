@@ -10,7 +10,7 @@ import {
   conflictingSubjectKeys,
   dateKey,
   toMinutes,
-} from "../../../utils/examScheduleOverlap";
+} from "../utils/examScheduleOverlap";
 
 const STATUS = {
   SCHEDULED: "SCHEDULED",
