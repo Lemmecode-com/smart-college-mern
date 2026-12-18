@@ -6,6 +6,11 @@ import {
   FaTimesCircle,
   FaSearch,
 } from "react-icons/fa";
+import {
+  conflictingSubjectKeys,
+  dateKey,
+  toMinutes,
+} from "../../../utils/examScheduleOverlap";
 
 const STATUS = {
   SCHEDULED: "SCHEDULED",
@@ -14,24 +19,7 @@ const STATUS = {
   INVALID_RANGE: "INVALID_RANGE",
 };
 
-const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-const toMinutes = (value) => {
-  if (!value || typeof value !== "string") return null;
-  const match = TIME_REGEX.exec(value);
-  if (!match) return null;
-  return Number(match[1]) * 60 + Number(match[2]);
-};
-
-const toDateInputValue = (value) => {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const yyyy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const dd = String(date.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
-};
+const toDateInputValue = (value) => dateKey(value) || "";
 
 const computeRowStatus = (entry) => {
   if (!entry) return;
@@ -138,6 +126,8 @@ function ExamTimetableTable({
     }
     return { scheduled, unscheduled, total: rows.length };
   }, [rows]);
+
+  const conflictKeys = useMemo(() => conflictingSubjectKeys(rows), [rows]);
 
     const filteredRows = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
@@ -278,6 +268,7 @@ function ExamTimetableTable({
                 readOnly={readOnly}
                 onRowChange={onRowChange}
                 validationErrors={validationErrors}
+                isConflict={conflictKeys.has(String(row.subject))}
                 statusPill={statusPill}
                 subjectTypePill={subjectTypePill}
               />
@@ -294,6 +285,7 @@ function ExamTimetableTable({
             readOnly={readOnly}
             onRowChange={onRowChange}
             validationErrors={validationErrors}
+            isConflict={conflictKeys.has(String(row.subject))}
             statusPill={statusPill}
             subjectTypePill={subjectTypePill}
           />
@@ -308,6 +300,7 @@ function ScheduleRow({
   readOnly,
   onRowChange,
   validationErrors,
+  isConflict,
   statusPill,
   subjectTypePill,
 }) {
@@ -316,7 +309,10 @@ function ScheduleRow({
   const invalidDate = !row.examDate;
   const invalidTime = !row.startTime || !row.endTime;
   const invalidRange = status === STATUS.INVALID_RANGE;
-  const rowValidation = validationErrors?.get?.(row.subject) || null;
+  const rowValidation =
+    validationErrors?.get?.(String(row.subject)) ??
+    validationErrors?.get?.(row.subject) ??
+    null;
   const showError =
     !readOnly && (invalidDate || invalidTime || invalidRange || rowValidation);
   const startError = rowValidation?.startTime;
@@ -333,12 +329,21 @@ function ScheduleRow({
   };
 
   return (
-    <tr className={showError ? "has-error" : ""}>
+    <tr className={showError ? "has-error" : isConflict ? "has-conflict" : ""}>
       <td>
         <div style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
           <span className="exam-schedule-subject-name" title={row.subjectName}>
             {row.subjectName || "Subject"}
           </span>
+          {isConflict && (
+            <span
+              className="exam-schedule-pill danger"
+              style={{ fontSize: "0.68rem", padding: "0.12rem 0.4rem", fontWeight: 700, marginLeft: "0.3rem" }}
+              title="Overlaps with another exam on the same date"
+            >
+              CONFLICT
+            </span>
+          )}
           {row.category === "BACKLOG" && (
             <span
               className="exam-schedule-pill warning"
@@ -453,6 +458,7 @@ function ScheduleCard({
   readOnly,
   onRowChange,
   validationErrors,
+  isConflict,
   statusPill,
   subjectTypePill,
 }) {
@@ -461,7 +467,10 @@ function ScheduleCard({
   const invalidDate = !row.examDate;
   const invalidTime = !row.startTime || !row.endTime;
   const invalidRange = status === STATUS.INVALID_RANGE;
-  const rowValidation = validationErrors?.get?.(row.subject) || null;
+  const rowValidation =
+    validationErrors?.get?.(String(row.subject)) ??
+    validationErrors?.get?.(row.subject) ??
+    null;
   const startError = rowValidation?.startTime;
   const endError = rowValidation?.endTime;
   const handle = (field) => (e) => {
@@ -482,6 +491,15 @@ function ScheduleCard({
           <span className="exam-schedule-subject-name">
             {row.subjectName || "Subject"}
           </span>
+          {isConflict && (
+            <span
+              className="exam-schedule-pill danger"
+              style={{ fontSize: "0.68rem", padding: "0.12rem 0.4rem", fontWeight: 700, marginLeft: "0.3rem" }}
+              title="Overlaps with another exam on the same date"
+            >
+              CONFLICT
+            </span>
+          )}
           {row.category === "BACKLOG" && (
             <span
               className="exam-schedule-pill warning"

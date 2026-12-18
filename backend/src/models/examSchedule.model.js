@@ -11,8 +11,10 @@ const mongoose = require("mongoose");
  *   - PUBLISHED:  read-only in this step; requires every Exam subject to have
  *                 examDate, startTime and endTime assigned at publish time.
  *
- * Note: This step intentionally does NOT include student/teacher/room conflict
- * detection. Those will be added in a later step.
+ * Note: Within-schedule time-overlap validation is enforced by the
+ * ExamSchedule controller (SCHEDULE_TIME_OVERLAP). Cross-cutting
+ * student/teacher/room conflict detection is intentionally not included here;
+ * those will be added in a later step.
  */
 
 const examScheduleSubjectSchema = new mongoose.Schema(

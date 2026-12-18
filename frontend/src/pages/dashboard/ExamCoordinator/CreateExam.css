@@ -1021,6 +1021,7 @@ select.create-exam-field-input:disabled {
 
 .exam-schedule-table tbody tr:last-child td { border-bottom: none; }
 .exam-schedule-table tbody tr.has-error td { background: rgba(229, 72, 77, 0.03); }
+.exam-schedule-table tbody tr.has-conflict td { background: rgba(229, 72, 77, 0.06); }
 
 .exam-schedule-table.is-readonly .exam-schedule-field {
   background: var(--edx-slate-100);
@@ -1526,9 +1527,12 @@ select.exam-schedule-field {
   border-color: #e1e7ec;
 }
 
-/* Error row */
+/* Error & conflict rows */
 .exam-timetable-page .exam-schedule-table tbody tr.has-error td {
   background: #fffafa;
+}
+.exam-timetable-page .exam-schedule-table tbody tr.has-conflict td {
+  background: #fff5f5;
 }
 
 /* Horizontal scroll */

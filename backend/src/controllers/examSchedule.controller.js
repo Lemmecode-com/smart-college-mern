@@ -174,8 +174,108 @@ const validateScheduleSubjects = (incomingSubjects, examSubjects) => {
 };
 
 /**
- * Ensure the exam exists and belongs to the authenticated user's college.
+ * Overlap detection for entries within a single exam schedule.
+ *
+ * Two entries on the same examDate overlap iff s1 < e2 && s2 < e1, where
+ * times are HH:mm converted to minutes. Ranges are half-open, so back-to-back
+ * slots (10:00-11:00 and 11:00-12:00) are allowed. Entries missing a date,
+ * start time, or end time are skipped.
+ *
+ * @param {Array} entries - validated schedule entries with subject/examDate/startTime/endTime
+ * @returns {Array} array of { a, b, date, overlapStart, overlapEnd }
  */
+const dateKey = (examDate) => {
+  if (!examDate) return null;
+  const d = examDate instanceof Date ? examDate : new Date(examDate);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString().slice(0, 10);
+};
+
+const findOverlappingSchedules = (entries) => {
+  const conflicts = [];
+  const byDate = new Map();
+
+  for (const entry of entries || []) {
+    if (!entry) continue;
+    const { examDate, startTime, endTime } = entry;
+    if (!examDate || !startTime || !endTime) continue;
+
+    const start = toMinutes(startTime);
+    const end = toMinutes(endTime);
+    if (start === null || end === null || start >= end) continue;
+
+    const key = dateKey(examDate);
+    if (!key) continue;
+
+    if (!byDate.has(key)) byDate.set(key, []);
+    byDate.get(key).push(entry);
+  }
+
+  for (const [, dayEntries] of byDate) {
+    for (let i = 0; i < dayEntries.length; i++) {
+      const a = dayEntries[i];
+      const startA = toMinutes(a.startTime);
+      const endA = toMinutes(a.endTime);
+      for (let j = i + 1; j < dayEntries.length; j++) {
+        const b = dayEntries[j];
+        const startB = toMinutes(b.startTime);
+        const endB = toMinutes(b.endTime);
+
+        if (startA < endB && startB < endA) {
+          const overlapStart = Math.max(startA, startB);
+          const overlapEnd = Math.min(endA, endB);
+          conflicts.push({
+            a,
+            b,
+            date: a.examDate,
+            overlapStart,
+            overlapEnd,
+          });
+        }
+      }
+    }
+  }
+
+  return conflicts;
+};
+
+/**
+ * Throw a 409 SCHEDULE_TIME_OVERLAP error if any schedule entries overlap.
+ * Looks up subject names so the message names both clashing subjects.
+ */
+const validateNoTimeOverlap = async (entries) => {
+  const conflicts = findOverlappingSchedules(entries);
+  if (conflicts.length === 0) return;
+
+  const first = conflicts[0];
+  const idA = String(first.a.subject?._id || first.a.subject);
+  const idB = String(first.b.subject?._id || first.b.subject);
+  const [subA, subB] = await Promise.all([
+    Subject.findById(idA).select("name"),
+    Subject.findById(idB).select("name"),
+  ]);
+  const nameA = subA?.name || idA;
+  const nameB = subB?.name || idB;
+  const date = dateKey(first.date) || new Date(first.date).toISOString().slice(0, 10);
+  const startLabel =
+    first.overlapStart !== null
+      ? `${String(Math.floor(first.overlapStart / 60)).padStart(2, "0")}:${String(
+          first.overlapStart % 60,
+        ).padStart(2, "0")}`
+      : "—";
+  const endLabel =
+    first.overlapEnd !== null
+      ? `${String(Math.floor(first.overlapEnd / 60)).padStart(2, "0")}:${String(
+          first.overlapEnd % 60,
+        ).padStart(2, "0")}`
+      : "—";
+
+  throw new AppError(
+    `Exam schedule time overlap: "${nameA}" and "${nameB}" on ${date} (${startLabel}–${endLabel})`,
+    409,
+    "SCHEDULE_TIME_OVERLAP",
+  );
+};
 const getExamForCollege = async (examId, collegeId) => {
   const exam = await Exam.findOne({ _id: examId, college_id: collegeId });
   if (!exam) {
@@ -263,6 +363,9 @@ exports.createExamSchedule = async (req, res, next) => {
       validatedSubjects.map((s) => s.subject),
       req.college_id,
     );
+
+    // Reject overlapping time slots within this schedule.
+    await validateNoTimeOverlap(validatedSubjects);
 
     const schedule = await ExamSchedule.create({
       exam_id,
@@ -373,6 +476,8 @@ exports.updateExamSchedule = async (req, res, next) => {
         validatedSubjects.map((s) => s.subject),
         req.college_id,
       );
+      // Reject overlapping time slots within this schedule.
+      await validateNoTimeOverlap(validatedSubjects);
       schedule.subjects = validatedSubjects;
     }
 
@@ -476,6 +581,9 @@ exports.publishExamSchedule = async (req, res, next) => {
         "SCHEDULE_INCOMPLETE",
       );
     }
+
+    // Reject overlapping time slots before publishing.
+    await validateNoTimeOverlap(schedule.subjects);
 
     const previousStatus = schedule.status;
     schedule.status = "PUBLISHED";

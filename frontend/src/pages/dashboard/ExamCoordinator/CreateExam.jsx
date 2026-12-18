@@ -19,6 +19,12 @@ import ConfirmModal from "../../../components/ConfirmModal";
 import ExamTimetableTable from "../../../components/ExamTimetableTable";
 import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
+import {
+  findOverlappingSchedules,
+  conflictingSubjectKeys,
+  clearRowAndOverlapErrors,
+  toMinutes,
+} from "../../../utils/examScheduleOverlap";
 
 import {
   FaBookOpen,
@@ -40,6 +46,7 @@ import {
   FaBullhorn,
   FaUniversity,
 } from "react-icons/fa";
+// eslint-disable-next-line no-unused-vars
 import { motion, AnimatePresence } from "framer-motion";
 
 import "./CreateExam.css";
@@ -134,15 +141,6 @@ const buildRowsFromSelectedSubjects = (
    (previously imported from ExamSchedulePage.jsx — now local
    so this file has no dependency on that page)
    ========================================================= */
-const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-const toMinutes = (value) => {
-  if (!value || typeof value !== "string") return null;
-  const match = TIME_REGEX.exec(value);
-  if (!match) return null;
-  return Number(match[1]) * 60 + Number(match[2]);
-};
-
 const STATUS = {
   SCHEDULED: "SCHEDULED",
   MISSING_DATE: "MISSING_DATE",
@@ -212,7 +210,29 @@ const validateRowsForSave = (rows) => {
     }
   });
 
-  if (rowErrors.size > 0) {
+  // Cross-row overlap check: reject same-date overlapping time slots.
+  const conflicts = findOverlappingSchedules(rows);
+  if (conflicts.length > 0) {
+    const conflictKeys = conflictingSubjectKeys(rows);
+    for (const key of conflictKeys) {
+      rowErrors.set(key, {
+        startTime: "Time slot overlaps with another exam on the same date.",
+        endTime: "Time slot overlaps with another exam on the same date.",
+        message: "Time slot overlaps with another exam on the same date.",
+        isOverlap: true,
+      });
+    }
+    const first = conflicts[0];
+    const aName = first.a.subjectName || String(first.a.subject);
+    const bName = first.b.subjectName || String(first.b.subject);
+    errors.push({
+      title: "Overlapping exam times",
+      message: `"${aName}" and "${bName}" overlap on the same date.`,
+      rowErrors,
+    });
+  }
+
+  if (rowErrors.size > 0 && errors.length === 0) {
     const list = Array.from(rowErrors.values());
     const first = list[0];
     errors.push({
@@ -316,7 +336,6 @@ export default function CreateExam() {
   /* ================= PUBLISHED / DUPLICATE PREVENTION STATE ================= */
   const [existingExams, setExistingExams] = useState([]);
   const [isPublished, setIsPublished] = useState(false);
-  const [createdExamId, setCreatedExamId] = useState(null);
   const createdExamIdRef = useRef(null);
   const submittingRef = useRef(false);
 
@@ -594,15 +613,12 @@ export default function CreateExam() {
     if (!subjectKey) return;
     setScheduleRows((prev) =>
       prev.map((row) =>
-        row.subject === subjectKey ? { ...row, [field]: value } : row,
+        String(row.subject) === String(subjectKey)
+          ? { ...row, [field]: value }
+          : row,
       ),
     );
-    setRowValidationErrors((prev) => {
-      if (!prev.has(subjectKey)) return prev;
-      const next = new Map(prev);
-      next.delete(subjectKey);
-      return next;
-    });
+    setRowValidationErrors((prev) => clearRowAndOverlapErrors(prev, subjectKey));
   };
 
   const validateForm = () => {
@@ -726,7 +742,6 @@ export default function CreateExam() {
           throw new Error("Failed to get exam ID after creation");
         }
         createdExamIdRef.current = currentExamId;
-        setCreatedExamId(currentExamId);
       } else {
         await updateExam(currentExamId, {
           name: formData.name.trim(),
@@ -760,10 +775,7 @@ export default function CreateExam() {
       try {
         await createExamSchedule(currentExamId, schedulePayload);
       } catch (schedErr) {
-        if (
-          schedErr?.response?.status === 409 ||
-          schedErr?.response?.data?.code === "SCHEDULE_ALREADY_EXISTS"
-        ) {
+        if (schedErr?.response?.data?.code === "SCHEDULE_ALREADY_EXISTS") {
           await updateExamSchedule(currentExamId, schedulePayload);
         } else {
           throw schedErr;
@@ -814,7 +826,14 @@ export default function CreateExam() {
       const { statusCode, errorCode, message } = extractApiError(err);
       logger.error("Error in exam creation workflow:", statusCode, errorCode);
 
-      if (
+      if (errorCode === "SCHEDULE_TIME_OVERLAP") {
+        toast.error(message || "Exam time slots overlap. Please fix the schedule.");
+        if (mode === "PUBLISH") {
+          setPublishError({ message, errorCode });
+        } else {
+          setError(message);
+        }
+      } else if (
         errorCode === "TIMETABLE_ALREADY_PUBLISHED" ||
         message?.toLowerCase().includes("already published")
       ) {
@@ -873,6 +892,19 @@ export default function CreateExam() {
       toast.error(msg);
       return;
     }
+
+    const rowErrors = validateRowsForSave(scheduleRows);
+    if (rowErrors.length > 0) {
+      const first = rowErrors[0];
+      setRowValidationErrors(first.rowErrors);
+      setPublishError({
+        message: first.message,
+        errorCode: "SCHEDULE_TIME_OVERLAP",
+      });
+      toast.error(first.message);
+      return;
+    }
+    setRowValidationErrors(new Map());
 
     setPublishError(null);
     setShowPublishConfirm(true);

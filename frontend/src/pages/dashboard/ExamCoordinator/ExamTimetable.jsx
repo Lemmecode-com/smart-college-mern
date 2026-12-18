@@ -25,9 +25,14 @@ import ConfirmModal from "../../../components/ConfirmModal";
 import ExamTimetableTable from "../../../components/ExamTimetableTable";
 import Loading from "../../../components/Loading";
 import { logger } from "../../../utils/logger";
+import {
+  findOverlappingSchedules,
+  conflictingSubjectKeys,
+  clearRowAndOverlapErrors,
+  toMinutes,
+} from "../../../utils/examScheduleOverlap";
 import "./CreateExam.css";
 
-const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
 const AUTH_ERROR_CODES = new Set([
   "TOKEN_MISSING",
   "TOKEN_EXPIRED",
@@ -357,7 +362,7 @@ const validateRowsForSave = (rows) => {
     const hasStart = Boolean(row.startTime);
     const hasEnd = Boolean(row.endTime);
     if ((hasStart && !hasEnd) || (!hasStart && hasEnd)) {
-      errors.set(row.subject, {
+      errors.set(String(row.subject), {
         startTime: hasStart ? undefined : "Start time is required.",
         endTime: hasEnd ? undefined : "End time is required.",
         message: "Start and end time are both required.",
@@ -366,18 +371,14 @@ const validateRowsForSave = (rows) => {
     }
 
     if (hasStart && hasEnd) {
-      const start = TIME_REGEX.exec(row.startTime);
-      const end = TIME_REGEX.exec(row.endTime);
-      const startMinutes = start
-        ? Number(start[1]) * 60 + Number(start[2])
-        : null;
-      const endMinutes = end ? Number(end[1]) * 60 + Number(end[2]) : null;
+      const startMinutes = toMinutes(row.startTime);
+      const endMinutes = toMinutes(row.endTime);
       if (
         startMinutes !== null &&
         endMinutes !== null &&
         startMinutes >= endMinutes
       ) {
-        errors.set(row.subject, {
+        errors.set(String(row.subject), {
           startTime: "Start time must be earlier than end time.",
           endTime: "End time must be later than start time.",
           message: "Start time must be earlier than end time.",
@@ -385,6 +386,29 @@ const validateRowsForSave = (rows) => {
       }
     }
   });
+
+  // Cross-row overlap check: reject same-date overlapping time slots.
+  const conflicts = findOverlappingSchedules(rows);
+  if (conflicts.length > 0) {
+    const conflictKeys = conflictingSubjectKeys(rows);
+    for (const key of conflictKeys) {
+      errors.set(key, {
+        startTime: "Time slot overlaps with another exam on the same date.",
+        endTime: "Time slot overlaps with another exam on the same date.",
+        message: "Time slot overlaps with another exam on the same date.",
+        isOverlap: true,
+      });
+    }
+    const first = conflicts[0];
+    const aName = first.a.subjectName || String(first.a.subject);
+    const bName = first.b.subjectName || String(first.b.subject);
+    errors.set("__overlap__", {
+      startTime: undefined,
+      endTime: undefined,
+      message: `"${aName}" and "${bName}" overlap on the same date.`,
+      isOverlap: true,
+    });
+  }
 
   return errors;
 };
@@ -484,21 +508,26 @@ export default function ExamTimetable() {
           : row,
       ),
     );
-    setValidationErrors((currentErrors) => {
-      if (!currentErrors.has(subjectId)) return currentErrors;
-      const next = new Map(currentErrors);
-      next.delete(subjectId);
-      return next;
-    });
+    setValidationErrors((currentErrors) =>
+      clearRowAndOverlapErrors(currentErrors, subjectId),
+    );
   };
 
-  const handleSaveDraft = async () => {
+  const validateAndReportRows = () => {
     const rowErrors = validateRowsForSave(rows);
     if (rowErrors.size > 0) {
       setValidationErrors(rowErrors);
-      toast.error(Array.from(rowErrors.values())[0].message);
-      return;
+      toast.error(
+        rowErrors.get("__overlap__")?.message ||
+          Array.from(rowErrors.values())[0].message,
+      );
+      return false;
     }
+    return true;
+  };
+
+  const handleSaveDraft = async () => {
+    if (!validateAndReportRows()) return;
 
     setSaving(true);
     try {
@@ -528,6 +557,11 @@ export default function ExamTimetable() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handlePublishClick = () => {
+    if (!validateAndReportRows()) return;
+    setShowPublishConfirm(true);
   };
 
   const handlePublish = async () => {
@@ -765,7 +799,7 @@ export default function ExamTimetable() {
                 <button
                   type="button"
                   className="btn-edx-publish"
-                  onClick={() => setShowPublishConfirm(true)}
+                  onClick={handlePublishClick}
                   disabled={saving}
                 >
                   <FaCheckCircle />
