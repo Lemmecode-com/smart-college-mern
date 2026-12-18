@@ -14,6 +14,8 @@ const userSchema = new mongoose.Schema({
   email: {
     type: String,
     unique: true,
+    trim: true,
+    lowercase: true,
     validate: {
       validator: validateEmail,
       message: emailValidatorMessage,

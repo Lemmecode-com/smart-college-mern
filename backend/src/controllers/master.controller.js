@@ -20,21 +20,25 @@ const AuditService = require("../services/auditLog.service");
 const { getStorageProvider } = require("../services/storage");
 const DocumentService = require("../services/document.service");
 const { processCollegeLogo } = require("../utils/logoProcessor");
+const normalizeEmail = require("../utils/normalizeEmail");
 
 exports.createCollege = async (req, res, next) => {
   try {
     const {
       collegeName,
       collegeCode,
-      collegeEmail,
+      collegeEmail: rawCollegeEmail,
       contactNumber,
       address,
       establishedYear,
       adminName,
-      adminEmail,
+      adminEmail: rawAdminEmail,
       adminPassword,
       inquiryId,
     } = req.body;
+
+    const collegeEmail = normalizeEmail(rawCollegeEmail);
+    const adminEmail = normalizeEmail(rawAdminEmail);
 
     // 1️⃣ Check college code uniqueness
     const exists = await College.findOne({ code: collegeCode });

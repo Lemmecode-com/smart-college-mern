@@ -12,6 +12,7 @@ const {
   validateAge,
   ageValidatorMessage,
 } = require("../../utils/validators");
+const normalizeEmail = require("../../utils/normalizeEmail");
 
 const handleValidationErrors = (req, res, next) => {
   const errors = validationResult(req);
@@ -55,7 +56,7 @@ exports.validateStaffCreation = [
     .trim()
     .notEmpty().withMessage("Email is required")
     .isEmail().withMessage("Invalid email format")
-    .normalizeEmail(),
+    .customSanitizer(normalizeEmail),
 
   body("role")
     .notEmpty().withMessage("Role is required")
@@ -174,7 +175,7 @@ exports.validateLogin = [
     .trim()
     .notEmpty().withMessage("Email is required")
     .isEmail().withMessage("Invalid email format")
-    .normalizeEmail(),
+    .customSanitizer(normalizeEmail),
 
   body("password")
     .notEmpty().withMessage("Password is required"),
@@ -187,7 +188,7 @@ exports.validatePasswordReset = [
     .trim()
     .notEmpty().withMessage("Email is required")
     .isEmail().withMessage("Invalid email format")
-    .normalizeEmail(),
+    .customSanitizer(normalizeEmail),
 
   handleValidationErrors,
 ];
@@ -197,7 +198,7 @@ exports.validateVerifyOTP = [
     .trim()
     .notEmpty().withMessage("Email is required")
     .isEmail().withMessage("Invalid email format")
-    .normalizeEmail(),
+    .customSanitizer(normalizeEmail),
 
   body("otp")
     .notEmpty().withMessage("OTP is required")

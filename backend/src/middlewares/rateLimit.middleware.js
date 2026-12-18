@@ -4,6 +4,7 @@ const {
   REGISTRATION_RESUME_LINK_MESSAGE,
   hashRegistrationResumeEmail,
 } = require("../utils/registrationResume.utils");
+const normalizeEmail = require("../utils/normalizeEmail");
 
 // Use environment variables for configuration (defaults for production)
 const WINDOW_MS = parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 5 * 60 * 1000; // 5 minutes default
@@ -115,14 +116,14 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
   skipSuccessfulRequests: false,
   keyGenerator: (req) => {
-    const email = req.body?.email?.trim().toLowerCase();
+    const email = normalizeEmail(req.body?.email);
     if (email) {
       return `email:${email}`;
     }
     return `ip:${normalizeIp(req)}`;
   },
   handler: (req, res, next) => {
-    const email = req.body?.email?.trim().toLowerCase();
+    const email = normalizeEmail(req.body?.email);
     const identifier = email || req.ip;
     const identifierType = email ? "email" : "ip";
     const options = req.rateLimit;

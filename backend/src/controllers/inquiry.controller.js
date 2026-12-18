@@ -3,6 +3,7 @@ const ApiResponse = require("../utils/ApiResponse");
 const { validateEmail } = require("../utils/validators");
 const emailService = require("../services/email.service");
 const logger = require("../utils/logger");
+const normalizeEmail = require("../utils/normalizeEmail");
 
 /**
  * 📩 Submit a new inquiry from the Landing Page Contact Form
@@ -40,7 +41,7 @@ exports.createInquiry = async (req, res) => {
     const inquiry = new Inquiry({
       firstName: firstName.trim(),
       lastName: lastName.trim(),
-      email: email.trim().toLowerCase(),
+      email: normalizeEmail(email),
       phone: phone ? String(phone).trim() : "",
       institutionName: institutionName.trim(),
       role: sanitizedRole,

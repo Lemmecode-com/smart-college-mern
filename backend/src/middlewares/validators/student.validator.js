@@ -9,6 +9,7 @@
 
 const { body, param, query, validationResult } = require('express-validator');
 const { validatePassword, passwordValidationMessage, validateIndianMobile, mobileValidatorMessage, validateIndianPincode, pincodeValidatorMessage } = require('../../utils/validators');
+const normalizeEmail = require('../../utils/normalizeEmail');
 
 const validateMobileCustom = (field, optional = false) => {
   const rule = body(field)
@@ -83,7 +84,7 @@ exports.validateStudentRegistration = [
     .trim()
     .notEmpty().withMessage('Email is required')
     .isEmail().withMessage('Please provide a valid email address')
-    .normalizeEmail(),
+    .customSanitizer(normalizeEmail),
 
   body('password')
     .notEmpty().withMessage('Password is required')

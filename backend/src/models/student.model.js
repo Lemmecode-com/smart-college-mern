@@ -63,6 +63,8 @@ const studentSchema = new mongoose.Schema(
     email: {
       type: String,
       required: true,
+      trim: true,
+      lowercase: true,
       validate: {
         validator: validateEmail,
         message: emailValidatorMessage
@@ -175,10 +177,10 @@ const studentSchema = new mongoose.Schema(
     // 👨‍👩‍👧 Parent/Guardian Details
     fatherName: String,
     fatherMobile: String,
-    fatherEmail: String,
+    fatherEmail: { type: String, trim: true, lowercase: true },
     motherName: String,
     motherMobile: String,
-    motherEmail: String,
+    motherEmail: { type: String, trim: true, lowercase: true },
 
     // 📚 10th (SSC) Academic Details
     sscSchoolName: String,

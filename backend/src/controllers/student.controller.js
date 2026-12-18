@@ -54,6 +54,7 @@ const {
 const { expandAllowedFormats } = require("../utils/fileValidation");
 const DocumentService = require("../services/document.service");
 const Document = require("../models/document.model");
+const normalizeEmail = require("../utils/normalizeEmail");
 
 async function logRegistrationResumeRequested({ req, college, email, ineligible = false }) {
   try {
@@ -288,7 +289,7 @@ exports.registerStudent = async (req, res, next) => {
     }
 
     // 3️⃣ Prevent duplicate email BEFORE touching storage, or resend a resume link for pending payment
-    const normalizedEmail = String(email || "").trim().toLowerCase();
+    const normalizedEmail = normalizeEmail(email);
     const existingUser = await User.findOne({ email: normalizedEmail }).select("_id");
     const exists = await Student.findOne({
       email: normalizedEmail,
@@ -561,7 +562,7 @@ exports.registerStudent = async (req, res, next) => {
     // ✅ 4️⃣ Create User FIRST (with password hashing)
     const user = await User.create({
       name: fullName,
-      email,
+      email: normalizedEmail,
       password, // User model will hash this automatically
       role: "STUDENT",
       college_id: college._id,
@@ -574,7 +575,7 @@ exports.registerStudent = async (req, res, next) => {
        registeredStud = await Student.create({
          user_id: user._id, // ← Link to User
          fullName,
-         email,
+         email: normalizedEmail,
          mobileNumber,
          gender,
          dateOfBirth,
@@ -600,10 +601,10 @@ exports.registerStudent = async (req, res, next) => {
          // Parent/Guardian Details
          fatherName,
          fatherMobile,
-         fatherEmail,
+         fatherEmail: fatherEmail ? normalizeEmail(fatherEmail) : fatherEmail,
          motherName,
          motherMobile,
-         motherEmail,
+         motherEmail: motherEmail ? normalizeEmail(motherEmail) : motherEmail,
          // 10th (SSC) Academic Details
          sscSchoolName,
          sscBoard,

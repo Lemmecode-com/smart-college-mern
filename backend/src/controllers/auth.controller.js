@@ -13,6 +13,7 @@ const PasswordReset = require("../models/passwordReset.model");
 const AuthSession = require("../models/authSession.model");
 const GeneralSettings = require("../models/generalSettings.model");
 const AppError = require("../utils/AppError");
+const normalizeEmail = require("../utils/normalizeEmail");
 const {
   validatePassword,
   passwordValidationMessage,
@@ -297,7 +298,8 @@ const authenticateUserRecord = async ({ user, password, email, req, res, linkedS
  */
 exports.login = async (req, res, next) => {
   try {
-    const { email, password } = req.body;
+    const { email: rawEmail, password } = req.body;
+    const email = normalizeEmail(rawEmail);
 
     // 1️⃣ SUPER / COLLEGE ADMIN / STAFF / LINKED STUDENT USER
     const user = await User.findOne({ email });
@@ -598,7 +600,7 @@ exports.refreshToken = async (req, res, next) => {
  */
 exports.requestPasswordReset = async (req, res, next) => {
   try {
-    const { email } = req.body;
+    const email = normalizeEmail(req.body.email);
 
     if (!email) {
       throw new AppError("Email is required", 400, "MISSING_EMAIL");
@@ -670,7 +672,8 @@ exports.requestPasswordReset = async (req, res, next) => {
  */
 exports.verifyOTPAndResetPassword = async (req, res, next) => {
   try {
-    const { email, otp, newPassword } = req.body;
+    const { email: rawEmail, otp, newPassword } = req.body;
+    const email = normalizeEmail(rawEmail);
 
     if (!email || !otp || !newPassword) {
       throw new AppError(

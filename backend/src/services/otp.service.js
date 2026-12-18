@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const PasswordReset = require("../models/passwordReset.model");
 const User = require("../models/user.model");
 const { sendOTPEmail } = require("./email.service");
+const normalizeEmail = require("../utils/normalizeEmail");
 
 /**
  * OTP SERVICE
@@ -30,8 +31,9 @@ exports.generateOTP = () => {
  * @param {string} [collegeId] - Optional college ID (used when email is not yet in User collection)
  * @returns {Promise<{success: boolean, message: string, otp?: string}>}
  */
-exports.createAndSendOTP = async (email, userType = "User", collegeId) => {
+exports.createAndSendOTP = async (rawEmail, userType = "User", collegeId) => {
   try {
+    const email = normalizeEmail(rawEmail);
     // Lookup user to get collegeId (if not provided explicitly)
     const user = await User.findOne({ email }).select("college_id role").lean();
     const resolvedCollegeId = collegeId || user?.college_id;
@@ -87,8 +89,9 @@ exports.createAndSendOTP = async (email, userType = "User", collegeId) => {
  * @param {string} otp - OTP to verify
  * @returns {Promise<{valid: boolean, message: string, record?: object}>}
  */
-exports.verifyOTP = async (email, otp) => {
+exports.verifyOTP = async (rawEmail, otp) => {
   try {
+    const email = normalizeEmail(rawEmail);
     const record = await PasswordReset.findOne({
       email,
       expiresAt: { $gt: new Date() },
@@ -186,8 +189,9 @@ exports.markOTPAsUsed = async (otpId) => {
  * @param {string} email - User's email
  * @returns {Promise<{allowed: boolean, message: string}>}
  */
-exports.checkRateLimit = async (email) => {
+exports.checkRateLimit = async (rawEmail) => {
   try {
+    const email = normalizeEmail(rawEmail);
     const windowDurationMs =
       process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test"
         ? 60 * 1000

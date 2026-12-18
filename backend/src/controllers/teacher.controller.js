@@ -20,6 +20,7 @@ const {
   getTeacherReassignmentData: fetchReassignmentData,
 } = require("../services/teacherReassignment.service");
 const teacherCreationService = require("../services/teacherCreation.service");
+const normalizeEmail = require("../utils/normalizeEmail");
 
 const generateTempPassword = (length = 10) => {
   const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*";
@@ -106,7 +107,7 @@ exports.createTeacher = async (req, res, next) => {
   try {
     const {
       name,
-      email,
+      email: rawEmail,
       designation,
       qualification,
       experienceYears,
@@ -125,6 +126,7 @@ exports.createTeacher = async (req, res, next) => {
       mobileNumber,
       joiningDate,
     } = req.body;
+    const email = normalizeEmail(rawEmail);
 
     /* ================= Normalize courses ================= */
     const finalCourses =
@@ -730,7 +732,7 @@ exports.updateTeacher = async (req, res, next) => {
     if (
       updateData.email &&
       existingTeacher.email &&
-      updateData.email.toLowerCase().trim() !== existingTeacher.email.toLowerCase().trim()
+      normalizeEmail(updateData.email) !== normalizeEmail(existingTeacher.email)
     ) {
       return res.status(400).json({
         message:

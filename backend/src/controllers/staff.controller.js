@@ -23,6 +23,7 @@ const { sendStaffCredentialsEmail, sendEmailChangedNotification } = require("../
 const { validateAge, ageValidatorMessage } = require("../utils/validators");
 const teacherCreationService = require("../services/teacherCreation.service");
 const teacherSubjectAssignmentService = require("../services/teacherSubjectAssignment.service");
+const normalizeEmail = require("../utils/normalizeEmail");
 
 /**
  * Generate a random temporary password
@@ -45,7 +46,7 @@ const generateTempPassword = (length = 10) => {
       // Only COLLEGE_ADMIN can access this endpoint (enforced by middleware)
       const {
         name,
-        email,
+        email: rawEmail,
         role,
         departmentId,
         // Teaching assignment fields (optional, for HOD)
@@ -73,6 +74,7 @@ const generateTempPassword = (length = 10) => {
       } = req.body;
 
      // Validate required fields
+     const email = normalizeEmail(rawEmail);
      if (!name || !email || !role) {
        return next(new AppError("Name, email, and role are required", 400, "MISSING_FIELDS"));
      }

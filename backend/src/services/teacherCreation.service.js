@@ -73,6 +73,7 @@ const { getStorageProvider } = require("../services/storage");
 const DocumentService = require("../services/document.service");
 const { sendStaffCredentialsEmail } = require("./email.service");
 const { validateAge, ageValidatorMessage, validateJoiningDate, joiningDateValidatorMessage } = require("../utils/validators");
+const normalizeEmail = require("../utils/normalizeEmail");
 
 const DOCUMENT_TYPE_LABELS = {
   aadhaarCard: "Aadhaar Card",
@@ -240,7 +241,7 @@ exports.createTeacher = async (options) => {
     collegeId,
     userId,
     name,
-    email,
+    email: rawEmail,
     role,
     departmentId,
     courses = [],
@@ -265,6 +266,7 @@ exports.createTeacher = async (options) => {
     session,
   } = options;
 
+  const email = normalizeEmail(rawEmail);
   const finalCourses = courses.length > 0 ? courses : [];
 
   const department = await Department.findOne({

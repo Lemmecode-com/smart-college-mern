@@ -10,6 +10,7 @@ const logger = require("../utils/logger");
 const { createAndSendOTP, verifyOTP, checkRateLimit } = require("./otp.service");
 const { sendEmailChangedNotification } = require("./email.service");
 const securityAuditService = require("./securityAudit.service");
+const normalizeEmail = require("../utils/normalizeEmail");
 
 const ROLES_WITH_TEACHER_MODEL = ["TEACHER", "HOD"];
 
@@ -62,14 +63,14 @@ exports.requestEmailChange = async (req, res, next) => {
     const { email: newEmail, currentPassword } = req.body;
     const authUser = req.user; // from JWT — never trust client userId
 
-    const normalizedNewEmail = newEmail.toLowerCase().trim();
+    const normalizedNewEmail = normalizeEmail(newEmail);
 
     const userContext = await resolveUserContext(authUser.id, authUser.role, authUser.college_id);
     if (!userContext || !userContext.user) {
       return res.status(404).json({ message: "User not found", code: "USER_NOT_FOUND" });
     }
 
-    const currentEmail = userContext.user.email.toLowerCase().trim();
+    const currentEmail = normalizeEmail(userContext.user.email);
 
     if (normalizedNewEmail === currentEmail) {
       return res.status(400).json({
@@ -175,7 +176,7 @@ exports.verifyEmailChange = async (req, res, next) => {
     const { email: newEmail, otp } = req.body;
     const authUser = req.user; // from JWT — never trust client userId
 
-    const normalizedNewEmail = newEmail.toLowerCase().trim();
+    const normalizedNewEmail = normalizeEmail(newEmail);
 
     const userContext = await resolveUserContext(authUser.id, authUser.role, authUser.college_id);
     if (!userContext || !userContext.user) {

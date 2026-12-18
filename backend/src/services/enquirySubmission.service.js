@@ -11,6 +11,7 @@ const SecurityAudit = require("../models/securityAudit.model");
 const AppError = require("../utils/AppError");
 const logger = require("../utils/logger");
 const { validateEmail } = require("../utils/validators");
+const normalizeEmail = require("../utils/normalizeEmail");
 const { sanitizeText } = require("../constants/enquiryFieldLibrary");
 const { notifyNewEnquiry } = require("./enquiryNotification.service");
 const {
@@ -441,7 +442,7 @@ const validateSubmittedFields = async (enabledFields, body, collegeId) => {
       }
 
       case "email": {
-        const lower = cleaned.toLowerCase();
+        const lower = normalizeEmail(cleaned);
         const maxLen = field.validation?.maxLength ?? 254;
         if (lower.length > maxLen) {
           fieldErrors[field.key] = `Must not exceed ${maxLen} characters`;
