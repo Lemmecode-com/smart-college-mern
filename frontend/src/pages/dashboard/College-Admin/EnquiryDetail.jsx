@@ -79,6 +79,16 @@ const formatDateInputValue = (value) => (value ? toLocalIsoDate(value) : "");
 
 const formatStatusLabel = (s) => (s ? String(s).replace(/_/g, " ") : "—");
 
+const formatMatchReason = (matchedOn) => {
+  if (!Array.isArray(matchedOn) || matchedOn.length === 0) return "";
+  const hasEmail = matchedOn.includes("email");
+  const hasPhone = matchedOn.includes("phone");
+  if (hasEmail && hasPhone) return "Both";
+  if (hasPhone) return "Phone";
+  if (hasEmail) return "Email";
+  return "";
+};
+
 const formatSnapshotValue = (snap, enquiry) => {
   if (snap.type === "department" && enquiry?.departmentName) {
     return enquiry.departmentName;
@@ -425,24 +435,45 @@ export default function EnquiryDetail() {
         </Alert>
       )}
 
-      {enquiry.isDuplicate && (
-        <Alert variant="warning" className="mb-3 border-0 shadow-sm">
-          <FaExclamationTriangle className="me-2" />
-          This enquiry was flagged as a possible duplicate of an earlier
-          submission.
-          {enquiry.duplicateOfId && (
-            <>
-              {" "}
-              <Link
-                to={`/enquiries/${enquiry.duplicateOfId}`}
-                className="fw-bold text-decoration-underline"
-              >
-                View original enquiry
-              </Link>
-            </>
-          )}
-        </Alert>
-      )}
+      {enquiry.isDuplicate && (() => {
+        const matchReason = formatMatchReason(enquiry.duplicateMatchedOn);
+        return (
+          <Alert variant="warning" className="mb-3 border-0 shadow-sm">
+            <FaExclamationTriangle className="me-2" />
+            {enquiry.duplicateOf ? (
+              <>
+                This enquiry was flagged as a possible duplicate of{" "}
+                <Link
+                  to={`/enquiries/${enquiry.duplicateOf._id || enquiry.duplicateOfId}`}
+                  className="fw-bold text-decoration-underline"
+                >
+                  {enquiry.duplicateOf.enquiryNumber || "View original enquiry"}
+                </Link>
+                {enquiry.duplicateOf.status && (
+                  <> ({formatStatusLabel(enquiry.duplicateOf.status)})</>
+                )}
+                {matchReason && <> · Matched on {matchReason}</>}.
+              </>
+            ) : (
+              <>
+                This enquiry was flagged as a possible duplicate of an earlier
+                submission.
+                {enquiry.duplicateOfId && (
+                  <>
+                    {" "}
+                    <Link
+                      to={`/enquiries/${enquiry.duplicateOfId}`}
+                      className="fw-bold text-decoration-underline"
+                    >
+                      View original enquiry
+                    </Link>
+                  </>
+                )}
+              </>
+            )}
+          </Alert>
+        );
+      })()}
 
       {actionSuccess && (
         <Alert

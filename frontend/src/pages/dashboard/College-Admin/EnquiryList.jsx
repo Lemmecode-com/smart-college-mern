@@ -102,6 +102,16 @@ const formatDate = (value) => {
 
 const formatStatusLabel = (s) => (s ? s.replace(/_/g, " ") : "—");
 
+const formatMatchReason = (matchedOn) => {
+  if (!Array.isArray(matchedOn) || matchedOn.length === 0) return "";
+  const hasEmail = matchedOn.includes("email");
+  const hasPhone = matchedOn.includes("phone");
+  if (hasEmail && hasPhone) return "Both";
+  if (hasPhone) return "Phone";
+  if (hasEmail) return "Email";
+  return "";
+};
+
 const getInitials = (name) => {
   const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
@@ -119,7 +129,12 @@ export default function EnquiryList() {
     limit: 20,
     pages: 1,
   });
-  const [kpiStats, setKpiStats] = useState({ total: 0, byStatus: {} });
+  const [kpiStats, setKpiStats] = useState({
+    total: 0,
+    duplicateCount: 0,
+    uniqueCount: 0,
+    byStatus: {},
+  });
   const [staffList, setStaffList] = useState([]);
 
   const [searchInput, setSearchInput] = useState("");
@@ -566,6 +581,21 @@ export default function EnquiryList() {
               <div className="fs-4 fw-bold" style={{ color: "#0f3a4a", lineHeight: 1.1 }}>
                 {kpiStats.total ?? 0}
               </div>
+              {(() => {
+                const dupCount = kpiStats.duplicateCount ?? 0;
+                const uniqCount =
+                  kpiStats.uniqueCount ??
+                  Math.max(0, (kpiStats.total ?? 0) - dupCount);
+                return (
+                  <div
+                    className="text-muted mt-1"
+                    style={{ fontSize: "0.68rem", lineHeight: 1.2 }}
+                    data-testid="kpi-total-sublabel"
+                  >
+                    {dupCount} {dupCount === 1 ? "duplicate" : "duplicates"} · {uniqCount} unique
+                  </div>
+                );
+              })()}
             </Card.Body>
           </Card>
         </div>
@@ -677,7 +707,7 @@ export default function EnquiryList() {
                   setPage(1);
                 }}
               >
-                Duplicates
+                {`Duplicates (${kpiStats.duplicateCount ?? 0})`}
               </button>
               <button
                 type="button"
@@ -1044,6 +1074,7 @@ export default function EnquiryList() {
                       <tr
                         key={item._id}
                         tabIndex={0}
+                        className={item.isDuplicate ? "enq-row-duplicate" : undefined}
                         style={{ cursor: "pointer" }}
                         onClick={() => navigate(`/enquiries/${item._id}`)}
                         onKeyDown={handleRowKeyDown(item._id)}
@@ -1072,12 +1103,31 @@ export default function EnquiryList() {
                             <div>
                               <div className="fw-semibold text-dark d-flex align-items-center gap-2 flex-wrap">
                                 <span>{item.fullName || "Unnamed Prospect"}</span>
-                                {item.isDuplicate && (
-                                  <Badge bg="warning" text="dark" pill>
-                                    <FaExclamationTriangle className="me-1" aria-hidden="true" />
-                                    Duplicate
-                                  </Badge>
-                                )}
+                                {item.isDuplicate && (() => {
+                                  const matchReason = formatMatchReason(item.duplicateMatchedOn);
+                                  if (item.duplicateOfId && item.duplicateOfEnquiryNumber) {
+                                    return (
+                                      <Link
+                                        to={`/enquiries/${item.duplicateOfId}`}
+                                        className="badge rounded-pill text-bg-warning text-dark text-decoration-none d-inline-flex align-items-center enq-dup-pill-link"
+                                        onClick={(e) => e.stopPropagation()}
+                                        title={`View original enquiry ${item.duplicateOfEnquiryNumber}`}
+                                      >
+                                        <FaExclamationTriangle className="me-1" aria-hidden="true" />
+                                        <span>
+                                          Dup of {item.duplicateOfEnquiryNumber}
+                                          {matchReason ? ` • ${matchReason}` : ""}
+                                        </span>
+                                      </Link>
+                                    );
+                                  }
+                                  return (
+                                    <Badge bg="warning" text="dark" pill>
+                                      <FaExclamationTriangle className="me-1" aria-hidden="true" />
+                                      Duplicate
+                                    </Badge>
+                                  );
+                                })()}
                               </div>
                               {(item.email || item.phone) && (
                                 <div className="small text-muted d-flex flex-wrap gap-1 align-items-center">

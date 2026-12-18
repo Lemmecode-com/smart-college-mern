@@ -12,6 +12,7 @@ const AppError = require("../utils/AppError");
 const logger = require("../utils/logger");
 const { validateEmail } = require("../utils/validators");
 const normalizeEmail = require("../utils/normalizeEmail");
+const normalizePhone = require("../utils/normalizePhone");
 const { sanitizeText } = require("../constants/enquiryFieldLibrary");
 const { notifyNewEnquiry } = require("./enquiryNotification.service");
 const {
@@ -708,6 +709,7 @@ const submitPublicEnquiry = async (collegeCode, body, reqMeta = {}) => {
     fullName: "",
     email: "",
     phone: "",
+    phoneNormalized: "",
     departmentId: null,
     courseId: null,
     city: "",
@@ -735,9 +737,14 @@ const submitPublicEnquiry = async (collegeCode, body, reqMeta = {}) => {
 
     if (field.source === "LIBRARY") {
       switch (field.key) {
-        case "fullName":
         case "email":
+          canonical.email = normalizeEmail(value);
+          break;
         case "phone":
+          canonical.phone = value;
+          canonical.phoneNormalized = normalizePhone(value);
+          break;
+        case "fullName":
         case "city":
         case "state":
         case "qualification":
@@ -765,6 +772,7 @@ const submitPublicEnquiry = async (collegeCode, body, reqMeta = {}) => {
   // 3g. Duplicate detection (accept & flag, scoped to same college)
   let isDuplicate = false;
   let duplicateOfId = null;
+  let duplicateMatchedOn = [];
   if (config.duplicatePolicy?.enabled !== false) {
     const windowDays = Math.min(
       365,
@@ -774,28 +782,48 @@ const submitPublicEnquiry = async (collegeCode, body, reqMeta = {}) => {
       ? config.duplicatePolicy.matchOn
       : ["email", "phone"];
 
+    const normalizedEmail = canonical.email ? normalizeEmail(canonical.email) : "";
+    const normalizedPhone = canonical.phoneNormalized || normalizePhone(canonical.phone);
+
     const orClauses = [];
-    if (matchOn.includes("email") && canonical.email) {
-      orClauses.push({ email: canonical.email });
+    if (matchOn.includes("email") && normalizedEmail) {
+      orClauses.push({ email: normalizedEmail });
     }
-    if (matchOn.includes("phone") && canonical.phone) {
-      orClauses.push({ phone: canonical.phone });
+    if (matchOn.includes("phone") && normalizedPhone) {
+      orClauses.push({ phoneNormalized: normalizedPhone });
     }
 
     if (orClauses.length > 0) {
       const cutoff = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
       const existing = await CollegeEnquiry.findOne({
         college_id: college._id,
+        status: { $ne: "INVALID" },
         createdAt: { $gte: cutoff },
         $or: orClauses,
       })
         .sort({ createdAt: 1 })
-        .select("_id")
+        .select("_id email phoneNormalized")
         .lean();
 
       if (existing) {
         isDuplicate = true;
         duplicateOfId = existing._id;
+        if (
+          matchOn.includes("email") &&
+          normalizedEmail &&
+          existing.email &&
+          normalizeEmail(existing.email) === normalizedEmail
+        ) {
+          duplicateMatchedOn.push("email");
+        }
+        if (
+          matchOn.includes("phone") &&
+          normalizedPhone &&
+          existing.phoneNormalized &&
+          existing.phoneNormalized === normalizedPhone
+        ) {
+          duplicateMatchedOn.push("phone");
+        }
       }
     }
   }
@@ -829,6 +857,7 @@ const submitPublicEnquiry = async (collegeCode, body, reqMeta = {}) => {
         source,
         isDuplicate,
         duplicateOfId,
+        duplicateMatchedOn,
         ipHash,
         userAgent,
       });

@@ -11,14 +11,24 @@ const User = require("../models/user.model");
 const MAX_EXPORT_ROWS = 5000;
 const MAX_CUSTOM_COLUMNS = 30;
 const EXPORT_SELECT =
-  "enquiryNumber createdAt status fullName email phone departmentId courseId city state source nextFollowUpDate isDuplicate assignedTo fieldSnapshots";
+  "enquiryNumber createdAt status fullName email phone departmentId courseId city state source nextFollowUpDate isDuplicate duplicateOfId duplicateMatchedOn assignedTo fieldSnapshots";
 
 const BASE_EXPORT_HEADERS = [
   "Enquiry Number", "Created At", "Status", "Name", "Email", "Phone",
   "Department / Course", "City", "State", "Source Channel",
   "UTM Source", "UTM Medium", "UTM Campaign", "Assigned To",
-  "Next Follow-Up", "Is Duplicate",
+  "Next Follow-Up", "Is Duplicate", "Duplicate Of", "Match Reason",
 ];
+
+const formatMatchReasonExport = (matchedOn) => {
+  if (!Array.isArray(matchedOn) || matchedOn.length === 0) return "";
+  const hasEmail = matchedOn.includes("email");
+  const hasPhone = matchedOn.includes("phone");
+  if (hasEmail && hasPhone) return "Email & Phone";
+  if (hasEmail) return "Email";
+  if (hasPhone) return "Phone";
+  return "";
+};
 
 const sanitizeFormulaCell = (v) => {
   const s = v === null || v === undefined ? "" : String(v);
@@ -228,6 +238,8 @@ const buildExportRowValues = (doc, lookups, customLabels) => {
     doc.assignedTo ? lookups.assignedNames.get(String(doc.assignedTo)) || "" : "",
     isoOrBlank(doc.nextFollowUpDate),
     doc.isDuplicate ? "Yes" : "No",
+    doc.duplicateOfId ? lookups.dupOfNumbers.get(String(doc.duplicateOfId)) || "" : "",
+    formatMatchReasonExport(doc.duplicateMatchedOn),
   ];
   for (const label of customLabels) {
     const v = snapByLabel.get(label);
@@ -265,6 +277,7 @@ exports.exportEnquiries = async (req, res, next) => {
     const deptIds = new Set();
     const courseIds = new Set();
     const assignedIds = new Set();
+    const dupOfIds = new Set();
 
     // Pass 1 (streamed): discover custom field labels (cap 30) + reference ids
     cursor = CollegeEnquiry.find(filter).select(EXPORT_SELECT).lean().cursor({ batchSize: 500 });
@@ -272,6 +285,7 @@ exports.exportEnquiries = async (req, res, next) => {
       if (doc.departmentId) deptIds.add(String(doc.departmentId));
       if (doc.courseId) courseIds.add(String(doc.courseId));
       if (doc.assignedTo) assignedIds.add(String(doc.assignedTo));
+      if (doc.duplicateOfId) dupOfIds.add(String(doc.duplicateOfId));
       const snaps = doc.fieldSnapshots || [];
       for (const snap of snaps) {
         const label = snap && snap.label ? String(snap.label) : "";
@@ -283,7 +297,7 @@ exports.exportEnquiries = async (req, res, next) => {
     await cursor.close();
     cursor = null;
 
-    const [depts, courses, assignees] = await Promise.all([
+    const [depts, courses, assignees, dupOfDocs] = await Promise.all([
       deptIds.size
         ? Department.find({ _id: { $in: [...deptIds] }, college_id: collegeId }).select("name").lean()
         : [],
@@ -293,11 +307,15 @@ exports.exportEnquiries = async (req, res, next) => {
       assignedIds.size
         ? User.find({ _id: { $in: [...assignedIds] }, college_id: collegeId }).select("name").lean()
         : [],
+      dupOfIds.size
+        ? CollegeEnquiry.find({ _id: { $in: [...dupOfIds] }, college_id: collegeId }).select("enquiryNumber").lean()
+        : [],
     ]);
     const lookups = {
       deptNames: new Map(depts.map((d) => [String(d._id), d.name || ""])),
       courseNames: new Map(courses.map((c) => [String(c._id), c.name || ""])),
       assignedNames: new Map(assignees.map((u) => [String(u._id), u.name || ""])),
+      dupOfNumbers: new Map(dupOfDocs.map((e) => [String(e._id), e.enquiryNumber || ""])),
     };
 
     const allHeaders = [...BASE_EXPORT_HEADERS, ...customLabels];

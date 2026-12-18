@@ -53,8 +53,16 @@ export const list = async (params = {}) => {
 export const stats = async () => {
   const res = await api.get("/enquiries/stats");
   const payload = res.data || {};
+  const total = payload.total ?? 0;
+  const duplicateCount = payload.duplicateCount ?? 0;
+  const uniqueCount =
+    payload.uniqueCount !== undefined
+      ? payload.uniqueCount
+      : Math.max(0, total - duplicateCount);
   return {
-    total: payload.total ?? 0,
+    total,
+    duplicateCount,
+    uniqueCount,
     byStatus: payload.byStatus || payload.counts || {},
   };
 };

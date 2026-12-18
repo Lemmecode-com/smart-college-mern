@@ -125,16 +125,41 @@ const enrichAssigned = async (collegeId, items) => {
 };
 
 const enrichListMetadata = async (collegeId, items) => {
-  const [userNames, deptNames, courseNames] = await Promise.all([
+  const dupOfIds = [
+    ...new Set(
+      items
+        .map((i) => i.duplicateOfId)
+        .filter(Boolean)
+        .map(String)
+    ),
+  ].filter((id) => mongoose.Types.ObjectId.isValid(id));
+
+  const [userNames, deptNames, courseNames, dupOfDocs] = await Promise.all([
     namesById(collegeId, items.map((i) => i.assignedTo), User),
     namesById(collegeId, items.map((i) => i.departmentId), Department),
     namesById(collegeId, items.map((i) => i.courseId), Course),
+    dupOfIds.length
+      ? CollegeEnquiry.find({ _id: { $in: dupOfIds }, college_id: collegeId })
+          .select("enquiryNumber")
+          .lean()
+      : Promise.resolve([]),
   ]);
+
+  const dupOfNumberById = new Map(
+    dupOfDocs.map((d) => [String(d._id), d.enquiryNumber || null])
+  );
+
   return items.map((i) => ({
     ...i,
     assignedToName: i.assignedTo ? userNames.get(String(i.assignedTo)) || null : null,
     departmentName: i.departmentId ? deptNames.get(String(i.departmentId)) || null : null,
     courseName: i.courseId ? courseNames.get(String(i.courseId)) || null : null,
+    duplicateOfEnquiryNumber: i.duplicateOfId
+      ? dupOfNumberById.get(String(i.duplicateOfId)) || null
+      : null,
+    duplicateMatchedOn: Array.isArray(i.duplicateMatchedOn)
+      ? i.duplicateMatchedOn
+      : [],
   }));
 };
 
@@ -268,16 +293,28 @@ const getStats = async (collegeId) => {
       : new mongoose.Types.ObjectId(collegeId);
   const rows = await CollegeEnquiry.aggregate([
     { $match: { college_id: collegeObjectId } },
-    { $group: { _id: "$status", count: { $sum: 1 } } },
+    {
+      $group: {
+        _id: { status: "$status", isDuplicate: "$isDuplicate" },
+        count: { $sum: 1 },
+      },
+    },
   ]);
   const byStatus = {};
   ENQUIRY_STATUSES.forEach((s) => { byStatus[s] = 0; });
   let total = 0;
+  let duplicateCount = 0;
   rows.forEach((r) => {
-    if (ENQUIRY_STATUSES.includes(r._id)) byStatus[r._id] = r.count;
+    const status = r._id && r._id.status;
+    const isDup = Boolean(r._id && r._id.isDuplicate);
+    if (ENQUIRY_STATUSES.includes(status)) {
+      byStatus[status] = (byStatus[status] || 0) + r.count;
+    }
+    if (isDup) duplicateCount += r.count;
     total += r.count;
   });
-  return { total, byStatus, counts: byStatus };
+  const uniqueCount = Math.max(0, total - duplicateCount);
+  return { total, duplicateCount, uniqueCount, byStatus, counts: byStatus };
 };
 
 const getStaffOptions = async (collegeId) => {
@@ -311,7 +348,7 @@ const getEnquiryDetail = async (collegeId, id) => {
     .flatMap((h) => [h.oldValue, h.newValue])
     .filter((v) => typeof v === "string" || (v && mongoose.Types.ObjectId.isValid(v)));
 
-  const [assignedNames, authorNames, performerNames, deptNames, courseNames, historyUserNames] =
+  const [assignedNames, authorNames, performerNames, deptNames, courseNames, historyUserNames, duplicateOfDoc] =
     await Promise.all([
       namesById(collegeId, [enquiry.assignedTo]),
       namesById(collegeId, notesRaw.map((n) => n.authorId)),
@@ -319,6 +356,11 @@ const getEnquiryDetail = async (collegeId, id) => {
       namesById(collegeId, [enquiry.departmentId], Department),
       namesById(collegeId, [enquiry.courseId], Course),
       namesById(collegeId, assignedHistoryUserIds, User),
+      enquiry.duplicateOfId && mongoose.Types.ObjectId.isValid(enquiry.duplicateOfId)
+        ? CollegeEnquiry.findOne({ _id: enquiry.duplicateOfId, college_id: collegeId })
+            .select("_id enquiryNumber fullName status createdAt")
+            .lean()
+        : Promise.resolve(null),
     ]);
 
   const notes = notesRaw.map((n) => ({
@@ -346,6 +388,18 @@ const getEnquiryDetail = async (collegeId, id) => {
       : null,
     courseName: enquiry.courseId
       ? courseNames.get(String(enquiry.courseId)) || null
+      : null,
+    duplicateMatchedOn: Array.isArray(enquiry.duplicateMatchedOn)
+      ? enquiry.duplicateMatchedOn
+      : [],
+    duplicateOf: duplicateOfDoc
+      ? {
+          _id: duplicateOfDoc._id,
+          enquiryNumber: duplicateOfDoc.enquiryNumber || "",
+          fullName: duplicateOfDoc.fullName || "",
+          status: duplicateOfDoc.status || "",
+          createdAt: duplicateOfDoc.createdAt || null,
+        }
       : null,
     notes,
     history,

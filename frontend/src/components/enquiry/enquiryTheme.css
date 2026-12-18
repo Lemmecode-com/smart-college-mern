@@ -274,6 +274,28 @@
   background-color: #f4fafc !important;
 }
 
+.enq-table tbody tr.enq-row-duplicate {
+  background-color: #fffbeb;
+}
+
+.enq-table tbody tr.enq-row-duplicate:hover {
+  background-color: #fef3c7 !important;
+}
+
+.enq-table tbody tr.enq-row-duplicate > td:first-child {
+  box-shadow: inset 4px 0 0 #f59e0b;
+}
+
+.enq-dup-pill-link {
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+
+.enq-dup-pill-link:hover,
+.enq-dup-pill-link:focus-visible {
+  filter: brightness(0.95);
+  text-decoration: underline !important;
+}
+
 .enq-table tbody tr[tabindex]:focus-visible {
   outline: 2px solid #0f3a4a;
   outline-offset: -2px;
@@ -318,6 +340,15 @@
     padding: 0.5rem 0.85rem;
     margin-bottom: 0.75rem;
     box-shadow: 0 1px 3px rgba(15, 58, 74, 0.05);
+  }
+
+  .enq-table tbody tr.enq-row-duplicate {
+    background: #fffbeb;
+    border-left: 4px solid #f59e0b;
+  }
+
+  .enq-table tbody tr.enq-row-duplicate > td:first-child {
+    box-shadow: none;
   }
 
   .enq-table tbody tr:last-child {

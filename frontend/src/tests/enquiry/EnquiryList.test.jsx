@@ -62,6 +62,8 @@ describe("EnquiryList (#615 Step 7)", () => {
 
     mockStats.mockResolvedValue({
       total: 12,
+      duplicateCount: 2,
+      uniqueCount: 10,
       byStatus: {
         NEW: 5,
         CONTACTED: 3,
@@ -289,9 +291,10 @@ describe("EnquiryList (#615 Step 7)", () => {
     });
 
     // Quick chip: Duplicates
-    const dupChip = Array.from(container.querySelectorAll("button")).find(
-      (b) => b.textContent.trim() === "Duplicates"
+    const dupChip = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.trim().startsWith("Duplicates")
     );
+    expect(dupChip.textContent.trim()).toBe("Duplicates (2)");
     await act(async () => {
       dupChip.click();
     });
@@ -351,5 +354,84 @@ describe("EnquiryList (#615 Step 7)", () => {
       b.textContent.includes("Form Builder")
     );
     expect(fbBtn).toBeUndefined();
+  });
+
+  it("renders duplicate chip count, TOTAL sub-label, extended Dup pill with match reason, and legacy fallback", async () => {
+    mockStats.mockResolvedValue({
+      total: 5,
+      duplicateCount: 2,
+      uniqueCount: 3,
+      byStatus: { NEW: 5, CONTACTED: 0, FOLLOW_UP: 0, CONVERTED: 0, NOT_INTERESTED: 0, INVALID: 0 },
+    });
+    mockList.mockResolvedValue({
+      enquiries: [
+        {
+          _id: "dup-phone",
+          enquiryNumber: "ENQ-202612-0002",
+          fullName: "Phone Dup",
+          status: "NEW",
+          isDuplicate: true,
+          duplicateOfId: "orig-1",
+          duplicateOfEnquiryNumber: "ENQ-202612-0001",
+          duplicateMatchedOn: ["phone"],
+          source: { channel: "NOVAA_LINK" },
+          createdAt: "2026-12-17T05:00:00.000Z",
+        },
+        {
+          _id: "dup-both",
+          enquiryNumber: "ENQ-202612-0003",
+          fullName: "Both Dup",
+          status: "NEW",
+          isDuplicate: true,
+          duplicateOfId: "orig-1",
+          duplicateOfEnquiryNumber: "ENQ-202612-0001",
+          duplicateMatchedOn: ["email", "phone"],
+          source: { channel: "NOVAA_LINK" },
+          createdAt: "2026-12-17T06:00:00.000Z",
+        },
+        {
+          _id: "dup-legacy",
+          enquiryNumber: "ENQ-202612-0004",
+          fullName: "Legacy Dup",
+          status: "NEW",
+          isDuplicate: true,
+          duplicateOfId: "orig-0",
+          source: { channel: "NOVAA_LINK" },
+          createdAt: "2026-12-17T07:00:00.000Z",
+        },
+      ],
+      pagination: { total: 3, page: 1, limit: 20, pages: 1 },
+    });
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <EnquiryList />
+        </MemoryRouter>
+      );
+    });
+
+    expect(container.querySelector('[data-testid="kpi-total-sublabel"]').textContent).toBe(
+      "2 duplicates · 3 unique"
+    );
+    const dupChip = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Duplicates")
+    );
+    expect(dupChip.textContent.trim()).toBe("Duplicates (2)");
+
+    const phoneRow = container.querySelector('[data-testid="enquiry-row-dup-phone"]');
+    expect(phoneRow.className).toContain("enq-row-duplicate");
+    const phonePill = phoneRow.querySelector('a[href="/enquiries/orig-1"]');
+    expect(phonePill).toBeTruthy();
+    expect(phonePill.textContent).toContain("Dup of ENQ-202612-0001 • Phone");
+
+    const bothRow = container.querySelector('[data-testid="enquiry-row-dup-both"]');
+    const bothPill = bothRow.querySelector('a[href="/enquiries/orig-1"]');
+    expect(bothPill.textContent).toContain("Dup of ENQ-202612-0001 • Both");
+
+    // Legacy record without duplicateOfEnquiryNumber falls back to "Duplicate" badge
+    const legacyRow = container.querySelector('[data-testid="enquiry-row-dup-legacy"]');
+    expect(legacyRow.textContent).toContain("Duplicate");
+    expect(legacyRow.textContent).not.toContain("Dup of");
   });
 });

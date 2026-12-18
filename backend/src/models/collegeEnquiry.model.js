@@ -3,6 +3,7 @@ const {
   ENQUIRY_STATUSES,
   ENQUIRY_CHANNELS,
   ENQUIRY_FIELD_TYPES,
+  DUPLICATE_MATCH_OPTIONS,
 } = require("../constants/enquiry.constants");
 
 const fieldSnapshotSchema = new mongoose.Schema(
@@ -47,6 +48,7 @@ const collegeEnquirySchema = new mongoose.Schema(
     fullName: { type: String, trim: true, default: "" },
     email: { type: String, lowercase: true, trim: true, default: "" },
     phone: { type: String, trim: true, default: "" },
+    phoneNormalized: { type: String, trim: true, default: "" },
     departmentId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Department",
@@ -91,6 +93,11 @@ const collegeEnquirySchema = new mongoose.Schema(
       ref: "CollegeEnquiry",
       default: null,
     },
+    duplicateMatchedOn: {
+      type: [String],
+      enum: DUPLICATE_MATCH_OPTIONS,
+      default: [],
+    },
     convertedStudentId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Student",
@@ -115,6 +122,7 @@ collegeEnquirySchema.index({ college_id: 1, status: 1, createdAt: -1 });
 collegeEnquirySchema.index({ college_id: 1, assignedTo: 1, nextFollowUpDate: 1 });
 collegeEnquirySchema.index({ college_id: 1, email: 1, createdAt: -1 });
 collegeEnquirySchema.index({ college_id: 1, phone: 1, createdAt: -1 });
+collegeEnquirySchema.index({ college_id: 1, phoneNormalized: 1, createdAt: -1 });
 collegeEnquirySchema.index({ college_id: 1, "source.channel": 1, createdAt: -1 });
 
 module.exports = mongoose.model("CollegeEnquiry", collegeEnquirySchema);

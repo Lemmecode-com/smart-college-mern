@@ -202,4 +202,28 @@ describe("EnquiryDetail (#615 Step 7)", () => {
     expect(container.querySelector('a[href="mailto:priya@test.com"]')).toBeTruthy();
     expect(container.querySelector('a[href="tel:9876543210"]')).toBeTruthy();
   });
+
+  it("shows original enquiry number, status, match reason, and link in duplicate alert when duplicateOf is present", async () => {
+    mockGetEnquiry.mockResolvedValueOnce({
+      ...SAMPLE_ENQUIRY,
+      duplicateMatchedOn: ["email", "phone"],
+      duplicateOf: {
+        _id: "enq-0",
+        enquiryNumber: "ENQ-202612-0000",
+        fullName: "Priya Verma",
+        status: "FOLLOW_UP",
+        createdAt: "2026-12-15T05:00:00.000Z",
+      },
+    });
+
+    await act(async () => {
+      root.render(renderWithAuth({ role: "ADMISSION_OFFICER" }));
+    });
+
+    const origLink = container.querySelector('a[href="/enquiries/enq-0"]');
+    expect(origLink).toBeTruthy();
+    expect(origLink.textContent).toBe("ENQ-202612-0000");
+    expect(container.textContent).toContain("FOLLOW UP");
+    expect(container.textContent).toContain("Matched on Both");
+  });
 });
