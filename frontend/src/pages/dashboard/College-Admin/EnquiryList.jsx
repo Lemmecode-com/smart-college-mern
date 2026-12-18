@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useContext } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, Link, useSearchParams, useLocation } from "react-router-dom";
 import {
   Container,
   Row,
@@ -19,8 +19,6 @@ import {
   FaSearch,
   FaSyncAlt,
   FaFilter,
-  FaCalendarAlt,
-  FaUserTie,
   FaExclamationTriangle,
   FaFileCsv,
   FaFileExcel,
@@ -44,7 +42,6 @@ import {
   staffOptions as fetchStaffOptions,
   exportEnquiries,
   updateStatus as updateEnquiryStatus,
-  assign as assignEnquiry,
   ENQUIRY_STATUSES,
   ENQUIRY_CHANNELS,
 } from "../../../api/enquiry";
@@ -102,6 +99,16 @@ const formatDate = (value) => {
 
 const formatStatusLabel = (s) => (s ? s.replace(/_/g, " ") : "—");
 
+const formatStudentName = (name) => {
+  const trimmed = String(name || "").trim().replace(/\s+/g, " ");
+  if (!trimmed) return "Unnamed Student";
+  return trimmed.replace(
+    /\b([a-zA-Z])([a-zA-Z]*)/g,
+    (_, first, rest) =>
+      first.toUpperCase() + (rest === rest.toUpperCase() ? rest.toLowerCase() : rest)
+  );
+};
+
 const formatMatchReason = (matchedOn) => {
   if (!Array.isArray(matchedOn) || matchedOn.length === 0) return "";
   const hasEmail = matchedOn.includes("email");
@@ -119,14 +126,24 @@ const getInitials = (name) => {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 };
 
+const VALID_PAGE_SIZES = [10, 20, 50, 100];
+
 export default function EnquiryList() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const initialQuery = searchParams.get("q") || "";
+  const initialLimitRaw = Number(searchParams.get("limit"));
+  const initialLimit = VALID_PAGE_SIZES.includes(initialLimitRaw) ? initialLimitRaw : 10;
+  const initialPageRaw = Number(searchParams.get("page"));
+  const initialPage = Number.isInteger(initialPageRaw) && initialPageRaw >= 1 ? initialPageRaw : 1;
 
   const [enquiries, setEnquiries] = useState([]);
   const [pagination, setPagination] = useState({
     total: 0,
-    page: 1,
-    limit: 20,
+    page: initialPage,
+    limit: initialLimit,
     pages: 1,
   });
   const [kpiStats, setKpiStats] = useState({
@@ -137,19 +154,25 @@ export default function EnquiryList() {
   });
   const [staffList, setStaffList] = useState([]);
 
-  const [searchInput, setSearchInput] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [sourceFilter, setSourceFilter] = useState("");
-  const [assigneeFilter, setAssigneeFilter] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [followUpDue, setFollowUpDue] = useState(false);
-  const [duplicatesOnly, setDuplicatesOnly] = useState(false);
-  const [showMoreFilters, setShowMoreFilters] = useState(false);
-  const [sortBy, setSortBy] = useState("-createdAt");
-  const [pageSize, setPageSize] = useState(20);
-  const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState(initialQuery);
+  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery.trim());
+  const [statusFilter, setStatusFilter] = useState(searchParams.get("status") || "");
+  const [sourceFilter, setSourceFilter] = useState(searchParams.get("sourceChannel") || "");
+  const [assigneeFilter, setAssigneeFilter] = useState(searchParams.get("assignedTo") || "");
+  const [dateFrom, setDateFrom] = useState(searchParams.get("dateFrom") || "");
+  const [dateTo, setDateTo] = useState(searchParams.get("dateTo") || "");
+  const [followUpDue, setFollowUpDue] = useState(searchParams.get("followUpDue") === "true");
+  const [duplicatesOnly, setDuplicatesOnly] = useState(searchParams.get("isDuplicate") === "true");
+  const [showMoreFilters, setShowMoreFilters] = useState(
+    Boolean(
+      searchParams.get("sourceChannel") ||
+        searchParams.get("dateFrom") ||
+        searchParams.get("dateTo")
+    )
+  );
+  const [sortBy, setSortBy] = useState(searchParams.get("sort") || "-createdAt");
+  const [pageSize, setPageSize] = useState(initialLimit);
+  const [page, setPage] = useState(initialPage);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -158,7 +181,11 @@ export default function EnquiryList() {
 
   const auth = useContext(AuthContext);
   const userRole = auth?.user?.role;
-  const currentUserId = auth?.user?._id || auth?.user?.id || "";
+  const currentUserId =
+    auth?.user?.realId || auth?.user?._id || auth?.user?.id || "";
+  const canFilterMyEnquiries =
+    Boolean(currentUserId) &&
+    ["COLLEGE_ADMIN", "ADMISSION_OFFICER"].includes(userRole);
   const EXPORT_ROLES = ["COLLEGE_ADMIN", "ADMISSION_OFFICER", "PRINCIPAL"];
   const canExport = EXPORT_ROLES.includes(userRole);
   const canEditFormBuilder =
@@ -239,11 +266,49 @@ export default function EnquiryList() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      setDebouncedQuery(searchInput.trim());
-      setPage(1);
+      const trimmed = searchInput.trim();
+      setDebouncedQuery((prev) => {
+        if (prev !== trimmed) {
+          setPage(1);
+        }
+        return trimmed;
+      });
     }, 400);
     return () => clearTimeout(timer);
   }, [searchInput]);
+
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (debouncedQuery) next.set("q", debouncedQuery);
+    if (statusFilter) next.set("status", statusFilter);
+    if (sourceFilter) next.set("sourceChannel", sourceFilter);
+    if (assigneeFilter) next.set("assignedTo", assigneeFilter);
+    if (dateFrom) next.set("dateFrom", dateFrom);
+    if (dateTo) next.set("dateTo", dateTo);
+    if (followUpDue) next.set("followUpDue", "true");
+    if (duplicatesOnly) next.set("isDuplicate", "true");
+    if (sortBy && sortBy !== "-createdAt") next.set("sort", sortBy);
+    if (pageSize !== 10) next.set("limit", String(pageSize));
+    if (page > 1) next.set("page", String(page));
+
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [
+    debouncedQuery,
+    statusFilter,
+    sourceFilter,
+    assigneeFilter,
+    dateFrom,
+    dateTo,
+    followUpDue,
+    duplicatesOnly,
+    sortBy,
+    pageSize,
+    page,
+    searchParams,
+    setSearchParams,
+  ]);
 
   const loadMetadata = useCallback(async () => {
     try {
@@ -289,6 +354,9 @@ export default function EnquiryList() {
       const result = await fetchEnquiriesList(params);
       setEnquiries(result.enquiries);
       setPagination(result.pagination);
+      if (result.pagination?.pages > 0 && page > result.pagination.pages) {
+        setPage(result.pagination.pages);
+      }
     } catch (err) {
       logger.error("Failed to load enquiries", err);
       setError({
@@ -377,36 +445,6 @@ export default function EnquiryList() {
     }
   };
 
-  const handleQuickAssignChange = async (item, nextStaffId) => {
-    if (!canWriteCRM) return;
-    setRowBusyId(item._id);
-    try {
-      const updated = await assignEnquiry(item._id, nextStaffId || null);
-      const matched = staffList.find((s) => String(s.id) === String(nextStaffId));
-      setEnquiries((prev) =>
-        prev.map((row) =>
-          row._id === item._id
-            ? {
-                ...row,
-                assignedTo: nextStaffId || null,
-                assignedToName:
-                  updated?.assignedToName ?? (matched ? matched.name : null),
-              }
-            : row
-        )
-      );
-      toast.success(
-        nextStaffId
-          ? `Assigned to ${matched?.name || "staff"}`
-          : "Enquiry unassigned"
-      );
-    } catch (err) {
-      toast.error(err?.response?.data?.message || "Failed to update assignee");
-    } finally {
-      setRowBusyId(null);
-    }
-  };
-
   const handleRefresh = () => {
     loadMetadata();
     loadEnquiries();
@@ -443,7 +481,7 @@ export default function EnquiryList() {
     if (e.target.closest("a, button")) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      navigate(`/enquiries/${id}`);
+      navigate(`/enquiries/${id}`, { state: { fromSearch: location.search } });
     }
   };
 
@@ -722,7 +760,7 @@ export default function EnquiryList() {
               >
                 Unassigned
               </button>
-              {currentUserId && (
+              {canFilterMyEnquiries && (
                 <button
                   type="button"
                   className={`enq-chip-btn ${assigneeFilter === currentUserId ? "is-active" : ""}`}
@@ -943,6 +981,7 @@ export default function EnquiryList() {
                 }}
                 aria-label="Enquiries per page"
               >
+                <option value={10}>10</option>
                 <option value={20}>20</option>
                 <option value={50}>50</option>
                 <option value={100}>100</option>
@@ -1016,14 +1055,14 @@ export default function EnquiryList() {
                         type="button"
                         className="enq-sort-btn"
                         onClick={() => handleSortToggle("fullName")}
-                        aria-label="Sort by Prospect"
+                        aria-label="Sort by Student Name"
                       >
-                        <span>Prospect</span>
+                        <span>Student Name</span>
                         {renderSortIcon("fullName")}
                       </button>
                     </th>
-                    <th scope="col">Department / Course</th>
-                    <th scope="col">Assignee</th>
+                    <th scope="col">Department</th>
+                    <th scope="col">Course</th>
                     <th scope="col">
                       <button
                         type="button"
@@ -1033,17 +1072,6 @@ export default function EnquiryList() {
                       >
                         <span>Status</span>
                         {renderSortIcon("status")}
-                      </button>
-                    </th>
-                    <th scope="col">
-                      <button
-                        type="button"
-                        className="enq-sort-btn"
-                        onClick={() => handleSortToggle("nextFollowUpDate")}
-                        aria-label="Sort by Next Follow-up"
-                      >
-                        <span>Next Follow-up</span>
-                        {renderSortIcon("nextFollowUpDate")}
                       </button>
                     </th>
                     <th scope="col">Action</th>
@@ -1061,13 +1089,6 @@ export default function EnquiryList() {
                       item.department_id?.name ||
                       item.departmentId?.name ||
                       "";
-                    const courseDeptText = [deptLabel, courseLabel]
-                      .filter(Boolean)
-                      .join(" / ");
-                    const sourceLabel =
-                      CHANNEL_LABELS[item.source?.channel] ||
-                      item.source?.channel ||
-                      "NOVAA Link";
                     const isRowBusy = rowBusyId === item._id;
 
                     return (
@@ -1076,7 +1097,11 @@ export default function EnquiryList() {
                         tabIndex={0}
                         className={item.isDuplicate ? "enq-row-duplicate" : undefined}
                         style={{ cursor: "pointer" }}
-                        onClick={() => navigate(`/enquiries/${item._id}`)}
+                        onClick={() =>
+                          navigate(`/enquiries/${item._id}`, {
+                            state: { fromSearch: location.search },
+                          })
+                        }
                         onKeyDown={handleRowKeyDown(item._id)}
                         data-testid={`enquiry-row-${item._id}`}
                       >
@@ -1084,6 +1109,7 @@ export default function EnquiryList() {
                           <div>
                             <Link
                               to={`/enquiries/${item._id}`}
+                              state={{ fromSearch: location.search }}
                               className="enq-number-pill text-decoration-none"
                               onClick={(e) => e.stopPropagation()}
                               aria-label={`Open enquiry ${item.enquiryNumber}`}
@@ -1091,24 +1117,25 @@ export default function EnquiryList() {
                               {item.enquiryNumber}
                             </Link>
                             <div className="small text-muted mt-1" style={{ fontSize: "0.74rem" }}>
-                              {formatDate(item.createdAt)} • {sourceLabel}
+                              {formatDate(item.createdAt)}
                             </div>
                           </div>
                         </td>
-                        <td data-label="Prospect">
+                        <td data-label="Student Name">
                           <div className="d-flex align-items-center gap-2">
                             <span className="enq-avatar" aria-hidden="true">
-                              {getInitials(item.fullName)}
+                              {getInitials(formatStudentName(item.fullName))}
                             </span>
                             <div>
                               <div className="fw-semibold text-dark d-flex align-items-center gap-2 flex-wrap">
-                                <span>{item.fullName || "Unnamed Prospect"}</span>
+                                <span>{formatStudentName(item.fullName)}</span>
                                 {item.isDuplicate && (() => {
                                   const matchReason = formatMatchReason(item.duplicateMatchedOn);
                                   if (item.duplicateOfId && item.duplicateOfEnquiryNumber) {
                                     return (
                                       <Link
                                         to={`/enquiries/${item.duplicateOfId}`}
+                                        state={{ fromSearch: location.search }}
                                         className="badge rounded-pill text-bg-warning text-dark text-decoration-none d-inline-flex align-items-center enq-dup-pill-link"
                                         onClick={(e) => e.stopPropagation()}
                                         title={`View original enquiry ${item.duplicateOfEnquiryNumber}`}
@@ -1129,58 +1156,26 @@ export default function EnquiryList() {
                                   );
                                 })()}
                               </div>
-                              {(item.email || item.phone) && (
-                                <div className="small text-muted d-flex flex-wrap gap-1 align-items-center">
-                                  {item.email && <span>{item.email}</span>}
-                                  {item.email && item.phone && <span aria-hidden="true">•</span>}
-                                  {item.phone && (
-                                    <a
-                                      href={`tel:${item.phone}`}
-                                      className="text-muted text-decoration-none"
-                                      onClick={(e) => e.stopPropagation()}
-                                      title={`Call ${item.phone}`}
-                                    >
-                                      {item.phone}
-                                    </a>
-                                  )}
+                              {item.phone && (
+                                <div className="small text-muted">
+                                  <a
+                                    href={`tel:${item.phone}`}
+                                    className="text-muted text-decoration-none"
+                                    onClick={(e) => e.stopPropagation()}
+                                    title={`Call ${item.phone}`}
+                                  >
+                                    {item.phone}
+                                  </a>
                                 </div>
                               )}
                             </div>
                           </div>
                         </td>
-                        <td data-label="Department / Course" className="small text-muted">
-                          {courseDeptText || "—"}
+                        <td data-label="Department" className="small text-muted">
+                          {deptLabel || "—"}
                         </td>
-                        <td
-                          data-label="Assignee"
-                          className="small"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {canWriteCRM && staffList.length > 0 ? (
-                            <Form.Select
-                              size="sm"
-                              value={item.assignedTo || ""}
-                              disabled={isRowBusy}
-                              aria-label={`Quick assign for ${item.enquiryNumber}`}
-                              onChange={(e) =>
-                                handleQuickAssignChange(item, e.target.value)
-                              }
-                            >
-                              <option value="">Unassigned</option>
-                              {staffList.map((st) => (
-                                <option key={st.id} value={st.id}>
-                                  {st.name || st.id}
-                                </option>
-                              ))}
-                            </Form.Select>
-                          ) : item.assignedToName ? (
-                            <span className="fw-medium text-dark">
-                              <FaUserTie className="me-1 text-muted" aria-hidden="true" />
-                              {item.assignedToName}
-                            </span>
-                          ) : (
-                            <span className="text-muted fst-italic">Unassigned</span>
-                          )}
+                        <td data-label="Course" className="small text-muted">
+                          {courseLabel || "—"}
                         </td>
                         <td
                           data-label="Status"
@@ -1208,22 +1203,13 @@ export default function EnquiryList() {
                             </span>
                           )}
                         </td>
-                        <td data-label="Next Follow-up" className="small">
-                          {item.nextFollowUpDate ? (
-                            <span className="fw-medium text-dark">
-                              <FaCalendarAlt className="me-1 text-muted" aria-hidden="true" />
-                              {formatDate(item.nextFollowUpDate)}
-                            </span>
-                          ) : (
-                            <span className="text-muted">—</span>
-                          )}
-                        </td>
                         <td
                           data-label="Action"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <Link
                             to={`/enquiries/${item._id}`}
+                            state={{ fromSearch: location.search }}
                             className="btn btn-sm enq-btn-outline-teal d-inline-flex align-items-center gap-1"
                             aria-label={`View ${item.enquiryNumber}`}
                           >
@@ -1239,13 +1225,25 @@ export default function EnquiryList() {
           )}
         </Card.Body>
 
-        {!loading && pagination.pages > 1 && (
-          <Card.Footer className="bg-white border-top py-3 px-4">
-            <Pagination
-              page={pagination.page || page}
-              totalPages={pagination.pages || 1}
-              setPage={setPage}
-            />
+        {!loading && enquiries.length > 0 && (
+          <Card.Footer className="bg-white border-top py-3 px-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <span className="small text-muted fw-medium" data-testid="enquiry-pagination-summary">
+              {(() => {
+                const currentPage = pagination.page || page;
+                const currentLimit = pagination.limit || pageSize;
+                const total = pagination.total ?? enquiries.length;
+                const from = (currentPage - 1) * currentLimit + 1;
+                const to = Math.min(currentPage * currentLimit, total);
+                return `Showing ${from} to ${to} of ${total} ${total === 1 ? "enquiry" : "enquiries"}`;
+              })()}
+            </span>
+            {pagination.pages > 1 && (
+              <Pagination
+                page={pagination.page || page}
+                totalPages={pagination.pages || 1}
+                setPage={setPage}
+              />
+            )}
           </Card.Footer>
         )}
       </Card>

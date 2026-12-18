@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Card, Alert, Button, Placeholder } from "react-bootstrap";
-import { FaCheckCircle, FaExclamationCircle } from "react-icons/fa";
+import {
+  FaCheckCircle,
+  FaExclamationCircle,
+  FaCopy,
+  FaCheck,
+} from "react-icons/fa";
 import DynamicEnquiryForm from "./DynamicEnquiryForm";
 import { validateEnquiryFields } from "./enquiryValidation";
 import "./enquiryTheme.css";
@@ -104,6 +109,18 @@ export default function PublicEnquiryFormContainer({
   const submitLockRef = useRef(false);
 
   const [submittedResult, setSubmittedResult] = useState(null);
+  const [copiedRef, setCopiedRef] = useState(false);
+  const containerRef = useRef(null);
+  const formLoadedAtRef = useRef(Date.now());
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const loadForm = useCallback(async () => {
     if (!collegeCode) {
@@ -117,6 +134,7 @@ export default function PublicEnquiryFormContainer({
     try {
       const data = await getPublicForm(collegeCode);
       setFormData(data);
+      formLoadedAtRef.current = Date.now();
       onFormLoaded?.({
         collegeName: data?.collegeName || "",
       });
@@ -165,6 +183,7 @@ export default function PublicEnquiryFormContainer({
     try {
       const data = await getPublicForm(collegeCode);
       setFormData(data);
+      formLoadedAtRef.current = Date.now();
       setNeedsTokenRefresh(false);
       setSubmitError("");
     } catch {
@@ -216,6 +235,10 @@ export default function PublicEnquiryFormContainer({
 
       const result = await submitPublicEnquiry(collegeCode, payload);
       setSubmittedResult(result);
+      containerRef.current?.scrollIntoView?.({
+        behavior: "smooth",
+        block: "start",
+      });
     } catch (err) {
       const status = err?.response?.status;
       const code = err?.response?.data?.code;
@@ -230,6 +253,10 @@ export default function PublicEnquiryFormContainer({
         setSubmitError("Please review the highlighted fields below.");
       } else if (status === 429 || code === "RATE_LIMIT_EXCEEDED") {
         setSubmitError("Too many attempts, please try again later.");
+        containerRef.current?.scrollIntoView?.({
+          behavior: "smooth",
+          block: "start",
+        });
       } else if (
         status === 403 ||
         status === 404 ||
@@ -240,15 +267,26 @@ export default function PublicEnquiryFormContainer({
       } else if (status === 400 || code === "ENQUIRY_SPAM_SUSPECTED") {
         const serverMessage =
           err?.response?.data?.message || err?.response?.data?.error?.message;
+        const submittedFast = Date.now() - formLoadedAtRef.current < 3500;
         setSubmitError(
           serverMessage ||
-            "Your form session could not be verified or has expired. Please refresh the form token and try submitting again."
+            (submittedFast
+              ? "Submitted too quickly. Please wait a moment and try again, or refresh the form below."
+              : "Your form session could not be verified or has expired. Please refresh the form token and try submitting again.")
         );
         setNeedsTokenRefresh(true);
+        containerRef.current?.scrollIntoView?.({
+          behavior: "smooth",
+          block: "start",
+        });
       } else {
         setSubmitError(
           "We could not submit your enquiry right now. Please refresh the page and try again."
         );
+        containerRef.current?.scrollIntoView?.({
+          behavior: "smooth",
+          block: "start",
+        });
       }
     } finally {
       submitLockRef.current = false;
@@ -317,9 +355,34 @@ export default function PublicEnquiryFormContainer({
     );
   }
 
+  const handleCopyReference = async () => {
+    const refNumber = submittedResult?.enquiryNumber;
+    if (!refNumber) return;
+    try {
+      await navigator.clipboard?.writeText(refNumber);
+    } catch {
+      // Clipboard write may be unavailable in restricted contexts
+    }
+    setCopiedRef(true);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedRef(false), 2000);
+  };
+
+  const handleSubmitAnother = () => {
+    setSubmittedResult(null);
+    setValues({});
+    setHoneypotValue("");
+    setFieldErrors({});
+    setSubmitError("");
+    setNeedsTokenRefresh(false);
+    setCopiedRef(false);
+    loadForm();
+  };
+
   if (submittedResult) {
     return (
       <Card
+        ref={containerRef}
         className="enq-public-card text-center"
         data-testid="enquiry-success"
         role="status"
@@ -346,21 +409,55 @@ export default function PublicEnquiryFormContainer({
               <span className="small text-muted d-block fw-semibold">
                 Reference Number
               </span>
-              <strong
-                className="fs-5 font-monospace"
-                style={{ color: "#0f3a4a" }}
-              >
-                {submittedResult.enquiryNumber}
-              </strong>
+              <div className="d-flex align-items-center justify-content-center gap-2 mt-1">
+                <strong
+                  className="fs-5 font-monospace"
+                  style={{ color: "#0f3a4a" }}
+                >
+                  {submittedResult.enquiryNumber}
+                </strong>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={copiedRef ? "success" : "outline-secondary"}
+                  className="d-inline-flex align-items-center gap-1 py-1 px-2"
+                  onClick={handleCopyReference}
+                  aria-label="Copy reference number"
+                  data-testid="copy-ref-btn"
+                >
+                  {copiedRef ? (
+                    <>
+                      <FaCheck size={11} aria-hidden="true" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <FaCopy size={11} aria-hidden="true" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
           )}
+          <div className="mt-4">
+            <Button
+              type="button"
+              variant="outline-secondary"
+              size="sm"
+              onClick={handleSubmitAnother}
+              data-testid="submit-another-btn"
+            >
+              Submit another enquiry
+            </Button>
+          </div>
         </Card.Body>
       </Card>
     );
   }
 
   return (
-    <Card className="enq-public-card">
+    <Card ref={containerRef} className="enq-public-card">
       <Card.Body className="p-3 p-md-4">
         {submitError && (
           <Alert

@@ -31,6 +31,7 @@ import {
   FaBell,
   FaCogs,
   FaEnvelope,
+  FaEnvelopeOpenText,
   FaCalendarAlt,
   FaSyncAlt,
   FaBarcode,
@@ -190,6 +191,14 @@ const QUICK_ACTIONS = [
     description: "Review applications",
     path: "/students/approve",
     ariaLabel: "Review and approve students",
+  },
+  {
+    id: "enquiries",
+    icon: FaEnvelopeOpenText,
+    label: "Student Enquiries",
+    description: "Review admission leads",
+    path: "/enquiries",
+    ariaLabel: "View and manage student admission enquiries",
   },
   {
     id: "staff",

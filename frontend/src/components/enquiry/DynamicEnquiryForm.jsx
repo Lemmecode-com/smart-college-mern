@@ -31,8 +31,20 @@ export default function DynamicEnquiryForm({
 }) {
   const [courses, setCourses] = useState([]);
   const [coursesLoading, setCoursesLoading] = useState(false);
+  const [coursesError, setCoursesError] = useState(false);
+  const [hasLoadedCourses, setHasLoadedCourses] = useState(false);
+  const [coursesRetryTick, setCoursesRetryTick] = useState(0);
   const [localErrors, setLocalErrors] = useState({});
   const formRef = useRef(null);
+  const prevExternalErrorKeysRef = useRef("");
+
+  const todayIso = useMemo(() => {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const dd = String(now.getDate()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}`;
+  }, []);
 
   const enabledFields = useMemo(
     () =>
@@ -54,18 +66,26 @@ export default function DynamicEnquiryForm({
     let active = true;
     if (!hasCourseField || !loadCourses || !selectedDepartmentId) {
       setCourses([]);
+      setCoursesError(false);
+      setHasLoadedCourses(false);
       return undefined;
     }
 
     setCoursesLoading(true);
+    setCoursesError(false);
     Promise.resolve(loadCourses(selectedDepartmentId))
       .then((list) => {
         if (active) {
           setCourses(Array.isArray(list) ? list : []);
+          setHasLoadedCourses(true);
         }
       })
       .catch(() => {
-        if (active) setCourses([]);
+        if (active) {
+          setCourses([]);
+          setCoursesError(true);
+          setHasLoadedCourses(false);
+        }
       })
       .finally(() => {
         if (active) setCoursesLoading(false);
@@ -74,7 +94,20 @@ export default function DynamicEnquiryForm({
     return () => {
       active = false;
     };
-  }, [hasCourseField, loadCourses, selectedDepartmentId]);
+  }, [hasCourseField, loadCourses, selectedDepartmentId, coursesRetryTick]);
+
+  useEffect(() => {
+    const externalKeys = Object.keys(errors || {}).filter((k) => Boolean(errors[k]));
+    const signature = externalKeys.join("|");
+    if (externalKeys.length > 0 && signature !== prevExternalErrorKeysRef.current) {
+      const firstOrderedField = enabledFields.find((f) => Boolean(errors[f.key]));
+      const targetKey = firstOrderedField?.key || externalKeys[0];
+      const firstInvalid = formRef.current?.querySelector(`[name="${targetKey}"]`);
+      firstInvalid?.focus();
+      firstInvalid?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    }
+    prevExternalErrorKeysRef.current = signature;
+  }, [errors, enabledFields]);
 
   const mergedErrors = { ...localErrors, ...(errors || {}) };
 
@@ -92,6 +125,18 @@ export default function DynamicEnquiryForm({
     }
   };
 
+  const handleFieldBlur = (field) => {
+    if (previewMode) return;
+    const rawVal = values[field.key];
+    if (rawVal === undefined || rawVal === null || String(rawVal).trim() === "") {
+      return;
+    }
+    const check = validateEnquiryFields([field], values);
+    if (check[field.key]) {
+      setLocalErrors((prev) => ({ ...prev, [field.key]: check[field.key] }));
+    }
+  };
+
   const handleFormSubmit = (e) => {
     e.preventDefault();
     const nextErrors = validateEnquiryFields(enabledFields, values);
@@ -102,6 +147,7 @@ export default function DynamicEnquiryForm({
         `[name="${errorKeys[0]}"]`
       );
       firstInvalid?.focus();
+      firstInvalid?.scrollIntoView?.({ block: "center", behavior: "smooth" });
       return;
     }
     if (onSubmit) {
@@ -126,15 +172,29 @@ export default function DynamicEnquiryForm({
     };
 
     switch (field.type) {
-      case "textarea":
+      case "textarea": {
+        const textareaMaxLen = field.validation?.maxLength ?? 2000;
+        const currentLen = String(val).length;
         return (
-          <Form.Control
-            {...commonProps}
-            as="textarea"
-            rows={3}
-            onChange={(e) => handleFieldChange(field, e.target.value)}
-          />
+          <>
+            <Form.Control
+              {...commonProps}
+              as="textarea"
+              rows={3}
+              maxLength={textareaMaxLen}
+              onChange={(e) => handleFieldChange(field, e.target.value)}
+              onBlur={() => handleFieldBlur(field)}
+            />
+            <div
+              className="text-muted text-end mt-1"
+              style={{ fontSize: "0.75rem" }}
+              data-testid={`char-counter-${field.key}`}
+            >
+              {currentLen} / {textareaMaxLen}
+            </div>
+          </>
         );
+      }
 
       case "number":
         return (
@@ -144,6 +204,7 @@ export default function DynamicEnquiryForm({
             min={field.validation?.min}
             max={field.validation?.max}
             onChange={(e) => handleFieldChange(field, e.target.value)}
+            onBlur={() => handleFieldBlur(field)}
           />
         );
 
@@ -152,7 +213,9 @@ export default function DynamicEnquiryForm({
           <Form.Control
             {...commonProps}
             type="email"
+            maxLength={field.validation?.maxLength ?? 254}
             onChange={(e) => handleFieldChange(field, e.target.value)}
+            onBlur={() => handleFieldBlur(field)}
           />
         );
 
@@ -160,8 +223,12 @@ export default function DynamicEnquiryForm({
         return (
           <Form.Control
             {...commonProps}
+            placeholder={field.placeholder || "e.g. +91 98765 43210"}
             type="tel"
+            inputMode="tel"
+            maxLength={field.validation?.maxLength ?? 25}
             onChange={(e) => handleFieldChange(field, e.target.value)}
+            onBlur={() => handleFieldBlur(field)}
           />
         );
 
@@ -170,7 +237,10 @@ export default function DynamicEnquiryForm({
           <Form.Control
             {...commonProps}
             type="date"
+            min={field.key === "dateOfBirth" ? "1900-01-01" : undefined}
+            max={field.key === "dateOfBirth" ? todayIso : undefined}
             onChange={(e) => handleFieldChange(field, e.target.value)}
+            onBlur={() => handleFieldBlur(field)}
           />
         );
 
@@ -212,38 +282,64 @@ export default function DynamicEnquiryForm({
           </Form.Select>
         );
 
-      case "course":
-        return (
-          <Form.Select
-            {...commonProps}
-            disabled={
-              disabled ||
-              submitting ||
-              coursesLoading ||
-              Boolean(departmentField && !selectedDepartmentId && !previewMode)
-            }
-            onChange={(e) => handleFieldChange(field, e.target.value)}
-          >
-            <option value="">
-              {coursesLoading
-                ? "Loading courses..."
-                : departmentField && !selectedDepartmentId && !previewMode
-                  ? "Select a department first"
-                  : field.placeholder || "Select course"}
-            </option>
-            {previewMode && courses.length === 0 ? (
-              <option value="" disabled>
-                Courses loaded dynamically
-              </option>
-            ) : (
-              courses.map((c) => (
-                <option key={c._id || c.id} value={c._id || c.id}>
-                  {c.name}
-                </option>
-              ))
-            )}
-          </Form.Select>
+      case "course": {
+        const needsDepartment = Boolean(
+          departmentField && !selectedDepartmentId && !previewMode
         );
+        const coursePlaceholder = coursesLoading
+          ? "Loading courses..."
+          : coursesError
+            ? "Could not load courses"
+            : needsDepartment
+              ? "Select a department first"
+              : hasLoadedCourses && !previewMode && courses.length === 0
+                ? "No active courses available for this department"
+                : field.placeholder || "Select course";
+        return (
+          <>
+            <Form.Select
+              {...commonProps}
+              aria-busy={coursesLoading}
+              disabled={
+                disabled ||
+                submitting ||
+                coursesLoading ||
+                coursesError ||
+                needsDepartment
+              }
+              onChange={(e) => handleFieldChange(field, e.target.value)}
+            >
+              <option value="">{coursePlaceholder}</option>
+              {previewMode && courses.length === 0 ? (
+                <option value="" disabled>
+                  Courses loaded dynamically
+                </option>
+              ) : (
+                courses.map((c) => (
+                  <option key={c._id || c.id} value={c._id || c.id}>
+                    {c.name}
+                  </option>
+                ))
+              )}
+            </Form.Select>
+            {coursesError && !coursesLoading && selectedDepartmentId && (
+              <div className="small text-danger mt-1 d-flex align-items-center gap-2">
+                <span>Could not load courses.</span>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="p-0"
+                  onClick={() => setCoursesRetryTick((t) => t + 1)}
+                  data-testid="retry-courses-btn"
+                >
+                  Retry
+                </Button>
+              </div>
+            )}
+          </>
+        );
+      }
 
       case "text":
       default:
@@ -251,7 +347,9 @@ export default function DynamicEnquiryForm({
           <Form.Control
             {...commonProps}
             type="text"
+            maxLength={field.validation?.maxLength ?? 500}
             onChange={(e) => handleFieldChange(field, e.target.value)}
+            onBlur={() => handleFieldBlur(field)}
           />
         );
     }

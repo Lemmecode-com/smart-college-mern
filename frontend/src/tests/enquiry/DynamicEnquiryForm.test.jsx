@@ -189,4 +189,110 @@ describe("DynamicEnquiryForm (#615 Step 3)", () => {
     expect(fullNameInput.getAttribute("aria-describedby")).toBe("enquiry-error-fullName");
     expect(document.activeElement).toBe(fullNameInput);
   });
+
+  it("applies maxLength, textarea char counter, dateOfBirth min/max, tel inputMode, and non-empty onBlur validation", async () => {
+    const dobFields = [
+      { fieldId: "f1", key: "fullName", type: "text", label: "Full Name", required: true, enabled: true, order: 0 },
+      { fieldId: "f2", key: "email", type: "email", label: "Email Address", required: true, enabled: true, order: 1 },
+      { fieldId: "f3", key: "phone", type: "phone", label: "Phone", required: false, enabled: true, order: 2 },
+      { fieldId: "f4", key: "dateOfBirth", type: "date", label: "DOB", required: false, enabled: true, order: 3 },
+      {
+        fieldId: "f5",
+        key: "message",
+        type: "textarea",
+        label: "Message",
+        required: false,
+        enabled: true,
+        order: 4,
+        validation: { maxLength: 300 },
+      },
+    ];
+
+    function BlurHarness() {
+      const [values, setValues] = useState({ email: "bad-email", message: "Hello" });
+      return (
+        <DynamicEnquiryForm
+          fields={dobFields}
+          values={values}
+          onChange={(k, v) => setValues((prev) => ({ ...prev, [k]: v }))}
+          onSubmit={vi.fn()}
+        />
+      );
+    }
+
+    await act(async () => {
+      root.render(<BlurHarness />);
+    });
+
+    const fullName = container.querySelector('input[name="fullName"]');
+    const email = container.querySelector('input[name="email"]');
+    const phone = container.querySelector('input[name="phone"]');
+    const dob = container.querySelector('input[name="dateOfBirth"]');
+    const msg = container.querySelector('textarea[name="message"]');
+
+    expect(fullName.getAttribute("maxlength")).toBe("500");
+    expect(email.getAttribute("maxlength")).toBe("254");
+    expect(phone.getAttribute("inputmode")).toBe("tel");
+    expect(phone.getAttribute("placeholder")).toBe("e.g. +91 98765 43210");
+    expect(dob.getAttribute("min")).toBe("1900-01-01");
+    expect(dob.getAttribute("max")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(msg.getAttribute("maxlength")).toBe("300");
+    expect(container.querySelector('[data-testid="char-counter-message"]').textContent).toBe("5 / 300");
+
+    // Non-empty blur on invalid email shows error immediately
+    await act(async () => {
+      email.focus();
+      email.blur();
+      email.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(container.textContent).toContain("Please enter a valid email address");
+  });
+
+  it("shows empty courses state, load failure retry button, and focuses first server error field", async () => {
+    const loadCourses = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Network error"))
+      .mockResolvedValueOnce([]);
+
+    function CourseHarness({ errors = {} }) {
+      const [values, setValues] = useState({ departmentId: "dept-1", email: "" });
+      return (
+        <DynamicEnquiryForm
+          fields={[
+            { fieldId: "f1", key: "departmentId", type: "department", label: "Department", required: false, enabled: true, order: 0 },
+            { fieldId: "f2", key: "courseId", type: "course", label: "Course", required: false, enabled: true, order: 1 },
+            { fieldId: "f3", key: "email", type: "email", label: "Email", required: true, enabled: true, order: 2 },
+          ]}
+          departments={[{ _id: "dept-1", name: "Science" }]}
+          loadCourses={loadCourses}
+          values={values}
+          errors={errors}
+          onChange={(k, v) => setValues((prev) => ({ ...prev, [k]: v }))}
+          onSubmit={vi.fn()}
+        />
+      );
+    }
+
+    await act(async () => {
+      root.render(<CourseHarness />);
+    });
+
+    expect(container.textContent).toContain("Could not load courses");
+    const retryBtn = container.querySelector('[data-testid="retry-courses-btn"]');
+    expect(retryBtn).toBeTruthy();
+
+    await act(async () => {
+      retryBtn.click();
+    });
+
+    expect(loadCourses).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain("No active courses available for this department");
+
+    // External errors prop (server 422) focuses first matching field
+    await act(async () => {
+      root.render(<CourseHarness errors={{ email: "Invalid server email" }} />);
+    });
+
+    expect(document.activeElement).toBe(container.querySelector('input[name="email"]'));
+  });
 });

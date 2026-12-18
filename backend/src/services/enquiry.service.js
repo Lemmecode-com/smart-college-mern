@@ -174,6 +174,7 @@ const buildListFilter = (collegeId, query = {}) => {
       { fullName: rx },
       { email: rx },
       { phone: rx },
+      { phoneNormalized: rx },
       { enquiryNumber: rx },
     ];
   }
@@ -207,7 +208,10 @@ const buildListFilter = (collegeId, query = {}) => {
   let dateFrom = null;
   let dateTo = null;
   if (query.dateFrom) {
-    dateFrom = new Date(query.dateFrom);
+    const rawFrom = String(query.dateFrom);
+    dateFrom = /^\d{4}-\d{2}-\d{2}$/.test(rawFrom)
+      ? new Date(`${rawFrom}T00:00:00.000`)
+      : new Date(query.dateFrom);
     if (Number.isNaN(dateFrom.getTime())) throw new AppError("Invalid dateFrom", 400, "VALIDATION_ERROR");
   }
   if (query.dateTo) {

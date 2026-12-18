@@ -49,6 +49,7 @@ vi.mock("../../api/enquiry", () => ({
 
 import { AuthContext } from "../../auth/AuthContext";
 import EnquiryList from "../../pages/dashboard/College-Admin/EnquiryList";
+import { navigationConfig } from "../../components/Sidebar/config/navigation.config";
 
 describe("EnquiryList (#615 Step 7)", () => {
   let container;
@@ -119,9 +120,24 @@ describe("EnquiryList (#615 Step 7)", () => {
     expect(container.querySelector('[data-testid="kpi-NEW"]').textContent).toContain("5");
     expect(container.textContent).toContain("ENQ-202612-0001");
     expect(container.textContent).toContain("Rohan Mehta");
-    expect(container.textContent).toContain("Computer Science / BTech CS");
-    expect(container.textContent).toContain("Department / Course");
-    expect(container.textContent).toContain("Anita Sharma");
+    const headerTexts = Array.from(container.querySelectorAll("thead th")).map((th) =>
+      th.textContent.trim()
+    );
+    expect(headerTexts).toContain("Student Name");
+    expect(headerTexts).toContain("Department");
+    expect(headerTexts).toContain("Course");
+    expect(headerTexts).not.toContain("Department / Course");
+    expect(container.querySelector('td[data-label="Department"]').textContent).toBe(
+      "Computer Science"
+    );
+    expect(container.querySelector('td[data-label="Course"]').textContent).toBe("BTech CS");
+    expect(headerTexts).not.toContain("Prospect");
+    expect(headerTexts).not.toContain("Assignee");
+    expect(headerTexts).not.toContain("Next Follow-up");
+    const tbodyText = container.querySelector("tbody").textContent;
+    expect(tbodyText).not.toContain("NOVAA Link");
+    expect(tbodyText).not.toContain("rohan@test.com");
+    expect(tbodyText).toContain("9876543210");
     expect(container.textContent).toContain("Duplicate");
   });
 
@@ -278,7 +294,8 @@ describe("EnquiryList (#615 Step 7)", () => {
     expect(row.getAttribute("tabindex")).toBe("0");
     const link = row.querySelector('a[href="/enquiries/enq-1"]');
     expect(link).toBeTruthy();
-    expect(row.querySelector('td[data-label="Department / Course"]')).toBeTruthy();
+    expect(row.querySelector('td[data-label="Department"]')).toBeTruthy();
+    expect(row.querySelector('td[data-label="Course"]')).toBeTruthy();
   });
 
   it("supports quick filter chips, column sorting, page size, inline status/assign, and role-scoped Form Builder button", async () => {
@@ -302,10 +319,10 @@ describe("EnquiryList (#615 Step 7)", () => {
       expect.objectContaining({ isDuplicate: "true", page: 1 })
     );
 
-    // Sort by Prospect
-    const sortProspectBtn = container.querySelector('button[aria-label="Sort by Prospect"]');
+    // Sort by Student Name
+    const sortNameBtn = container.querySelector('button[aria-label="Sort by Student Name"]');
     await act(async () => {
-      sortProspectBtn.click();
+      sortNameBtn.click();
     });
     expect(mockList).toHaveBeenLastCalledWith(
       expect.objectContaining({ sort: "-fullName", page: 1 })
@@ -329,13 +346,10 @@ describe("EnquiryList (#615 Step 7)", () => {
     });
     expect(mockUpdateStatus).toHaveBeenCalledWith("enq-1", "CONTACTED");
 
-    // Inline Quick Assign update
-    const quickAssign = container.querySelector('select[aria-label="Quick assign for ENQ-202612-0001"]');
-    await act(async () => {
-      quickAssign.value = "staff-1";
-      quickAssign.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(mockAssign).toHaveBeenCalledWith("enq-1", "staff-1");
+    // Inline Quick Assign and Next Follow-up columns removed from list table (kept on view page)
+    expect(container.querySelector('select[aria-label="Quick assign for ENQ-202612-0001"]')).toBeNull();
+    expect(container.querySelector('td[data-label="Assignee"]')).toBeNull();
+    expect(container.querySelector('td[data-label="Next Follow-up"]')).toBeNull();
 
     // Readable Staff role label in More Filters
     expect(container.textContent).toContain("Anita Sharma (Admission Officer)");
@@ -392,7 +406,7 @@ describe("EnquiryList (#615 Step 7)", () => {
         {
           _id: "dup-legacy",
           enquiryNumber: "ENQ-202612-0004",
-          fullName: "Legacy Dup",
+          fullName: "arjun  PAWAR",
           status: "NEW",
           isDuplicate: true,
           duplicateOfId: "orig-0",
@@ -429,9 +443,153 @@ describe("EnquiryList (#615 Step 7)", () => {
     const bothPill = bothRow.querySelector('a[href="/enquiries/orig-1"]');
     expect(bothPill.textContent).toContain("Dup of ENQ-202612-0001 • Both");
 
-    // Legacy record without duplicateOfEnquiryNumber falls back to "Duplicate" badge
+    // Legacy record without duplicateOfEnquiryNumber falls back to "Duplicate" badge and formats name cleanly
     const legacyRow = container.querySelector('[data-testid="enquiry-row-dup-legacy"]');
+    expect(legacyRow.textContent).toContain("Arjun Pawar");
     expect(legacyRow.textContent).toContain("Duplicate");
     expect(legacyRow.textContent).not.toContain("Dup of");
+  });
+
+  it("uses auth user realId (not opaque id) for My Enquiries filter and hides it for Principal", async () => {
+    const mongoId = "69d76d91053bd05a5d42a77c";
+    await act(async () => {
+      root.render(
+        <AuthContext.Provider
+          value={{
+            user: {
+              id: "opaque_token_user_hash",
+              realId: mongoId,
+              role: "COLLEGE_ADMIN",
+            },
+            hasPermission: () => false,
+          }}
+        >
+          <MemoryRouter>
+            <EnquiryList />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      );
+    });
+
+    const myBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent.trim() === "My Enquiries"
+    );
+    expect(myBtn).toBeTruthy();
+
+    await act(async () => {
+      myBtn.click();
+    });
+    expect(mockList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ assignedTo: mongoId, page: 1 })
+    );
+
+    // Principal cannot be assigned enquiries, so My Enquiries chip is hidden
+    await act(async () => {
+      root.render(
+        <AuthContext.Provider
+          value={{
+            user: {
+              id: "opaque_principal",
+              realId: mongoId,
+              role: "PRINCIPAL",
+            },
+            hasPermission: () => false,
+          }}
+        >
+          <MemoryRouter>
+            <EnquiryList />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      );
+    });
+    const myBtnPrincipal = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent.trim() === "My Enquiries"
+    );
+    expect(myBtnPrincipal).toBeUndefined();
+  });
+
+  it("exposes Enquiries sidebar section on PRINCIPAL navigation and not ACCOUNTANT", () => {
+    const principalEnq = navigationConfig.PRINCIPAL.sections.find(
+      (s) => s.id === "principal-enquiries"
+    );
+    expect(principalEnq).toBeDefined();
+    expect(principalEnq.items.some((i) => i.path === "/enquiries")).toBe(true);
+
+    const accountantEnq = navigationConfig.ACCOUNTANT.sections.find(
+      (s) => s.id === "principal-enquiries"
+    );
+    expect(accountantEnq).toBeUndefined();
+  });
+
+  it("renders Showing summary and existing Pagination controls when total pages > 1", async () => {
+    mockList.mockResolvedValue({
+      enquiries: [
+        {
+          _id: "enq-p1",
+          enquiryNumber: "ENQ-202612-0010",
+          fullName: "Page One Student",
+          phone: "9876543210",
+          status: "NEW",
+          isDuplicate: false,
+          source: { channel: "NOVAA_LINK" },
+          createdAt: "2026-12-16T05:00:00.000Z",
+        },
+      ],
+      pagination: { total: 25, page: 1, limit: 10, pages: 3 },
+    });
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <EnquiryList />
+        </MemoryRouter>
+      );
+    });
+
+    expect(mockList).toHaveBeenCalledWith(expect.objectContaining({ page: 1, limit: 10 }));
+    expect(container.querySelector('[data-testid="enquiry-pagination-summary"]').textContent).toBe(
+      "Showing 1 to 10 of 25 enquiries"
+    );
+
+    const nav = container.querySelector('[aria-label="Pagination"]');
+    expect(nav).toBeTruthy();
+    expect(nav.textContent).toContain("Page 1 of 3");
+
+    const nextBtn = container.querySelector('button[aria-label="Next page"]');
+    expect(nextBtn).toBeTruthy();
+    await act(async () => {
+      nextBtn.click();
+    });
+    expect(mockList).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, limit: 10 }));
+  });
+
+  it("restores filters, page, and page size from URL query params", async () => {
+    mockList.mockResolvedValueOnce({
+      enquiries: [
+        {
+          _id: "enq-p2",
+          enquiryNumber: "ENQ-202612-0021",
+          fullName: "Page Two Student",
+          phone: "9876543210",
+          status: "CONTACTED",
+          isDuplicate: false,
+          source: { channel: "NOVAA_LINK" },
+          createdAt: "2026-12-16T05:00:00.000Z",
+        },
+      ],
+      pagination: { total: 35, page: 2, limit: 20, pages: 2 },
+    });
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/enquiries?status=CONTACTED&page=2&limit=20"]}>
+          <EnquiryList />
+        </MemoryRouter>
+      );
+    });
+
+    expect(mockList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "CONTACTED", page: 2, limit: 20 })
+    );
   });
 });

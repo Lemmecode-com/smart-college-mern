@@ -378,4 +378,96 @@ describe("PublicEnquiryPage & isPublicRoutePath (#615 Step 5)", () => {
       }
     }
   });
+
+  it("supports copying reference number and submitting another enquiry with a fresh form token", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const origClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    mockGetPublicForm
+      .mockResolvedValueOnce(SAMPLE_PUBLIC_FORM)
+      .mockResolvedValueOnce({ ...SAMPLE_PUBLIC_FORM, formToken: "tok-next-789" });
+    mockSubmitPublicEnquiry.mockResolvedValueOnce({
+      enquiryNumber: "ENQ-2026-0099",
+      message: "Thank you. Your enquiry has been submitted.",
+    });
+
+    try {
+      await act(async () => {
+        root.render(renderPage());
+      });
+
+      await act(async () => {
+        setNativeInput(container.querySelector('input[name="fullName"]'), "Rohan Patil");
+        setNativeInput(container.querySelector('input[name="email"]'), "rohan@test.com");
+      });
+
+      await act(async () => {
+        container
+          .querySelector("form")
+          .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+
+      expect(container.querySelector('[data-testid="enquiry-success"]')).toBeTruthy();
+
+      const copyBtn = container.querySelector('[data-testid="copy-ref-btn"]');
+      expect(copyBtn).toBeTruthy();
+      await act(async () => {
+        copyBtn.click();
+      });
+      expect(writeText).toHaveBeenCalledWith("ENQ-2026-0099");
+      expect(copyBtn.textContent).toContain("Copied");
+
+      const anotherBtn = container.querySelector('[data-testid="submit-another-btn"]');
+      expect(anotherBtn).toBeTruthy();
+      await act(async () => {
+        anotherBtn.click();
+      });
+
+      expect(mockGetPublicForm).toHaveBeenCalledTimes(2);
+      expect(container.querySelector('[data-testid="enquiry-success"]')).toBeNull();
+      expect(container.querySelector('input[name="fullName"]').value).toBe("");
+      expect(container.querySelector('input[name="email"]').value).toBe("");
+    } finally {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: origClipboard,
+      });
+    }
+  });
+
+  it("shows friendly quick-submit fallback when 400 occurs within 3.5s without server message", async () => {
+    mockGetPublicForm.mockResolvedValueOnce(SAMPLE_PUBLIC_FORM);
+    mockSubmitPublicEnquiry.mockRejectedValueOnce({
+      response: {
+        status: 400,
+        data: { code: "ENQUIRY_SPAM_SUSPECTED" },
+      },
+    });
+
+    await act(async () => {
+      root.render(renderPage());
+    });
+
+    await act(async () => {
+      setNativeInput(container.querySelector('input[name="fullName"]'), "Maya Deshmukh");
+      setNativeInput(container.querySelector('input[name="email"]'), "maya@test.com");
+    });
+
+    await act(async () => {
+      container
+        .querySelector("form")
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    expect(container.textContent).toContain(
+      "Submitted too quickly. Please wait a moment and try again, or refresh the form below."
+    );
+    expect(
+      container.querySelector('[data-testid="refresh-form-token-btn"]')
+    ).toBeTruthy();
+  });
 });

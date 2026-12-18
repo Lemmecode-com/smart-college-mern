@@ -904,6 +904,26 @@ export const navigationConfig = {
           },
         ],
       },
+      {
+        id: "principal-enquiries",
+        title: "Enquiries",
+        icon: FaEnvelopeOpenText,
+        defaultOpen: false,
+        items: [
+          {
+            path: "/enquiries",
+            icon: FaEnvelopeOpenText,
+            label: "Enquiries",
+            exact: false,
+          },
+          {
+            path: "/enquiries/form-builder",
+            icon: FaClipboardList,
+            label: "Form builder",
+            exact: true,
+          },
+        ],
+      },
     ],
   },
 
@@ -982,26 +1002,6 @@ export const navigationConfig = {
             path: "/college-admin/student-reports",
             icon: FaUser,
             label: "Student Reports",
-            exact: true,
-          },
-        ],
-      },
-      {
-        id: "principal-enquiries",
-        title: "Enquiries",
-        icon: FaEnvelopeOpenText,
-        defaultOpen: false,
-        items: [
-          {
-            path: "/enquiries",
-            icon: FaEnvelopeOpenText,
-            label: "Enquiries",
-            exact: false,
-          },
-          {
-            path: "/enquiries/form-builder",
-            icon: FaClipboardList,
-            label: "Form builder",
             exact: true,
           },
         ],

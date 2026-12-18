@@ -53,6 +53,7 @@ import {
   LuUserRoundCheck as StudentIcon,
   LuDollarSign as FeeIcon,
   LuActivity as AnalyticsIcon,
+  LuMailOpen as EnquiryIcon,
 } from "react-icons/lu";
 import {
   PieChart,
@@ -620,6 +621,7 @@ if (loading) {
     { label: 'Review Students', path: '/students/pending-approvals', icon: StudentIcon, iconColor: '#0F4C5C', bgColor: '#E3F2FD' },
     { label: 'Fee Structures', path: '/fees/list', icon: FeeIcon, iconColor: '#C2185B', bgColor: '#FFEBEE' },
     { label: 'Analytics Reports', path: '/college-admin/reports-dashboard', icon: AnalyticsIcon, iconColor: '#607D8B', bgColor: '#F5F5F5' },
+    { label: 'View Enquiries', path: '/enquiries', icon: EnquiryIcon, iconColor: '#0284C7', bgColor: '#E0F2FE' },
   ];
 
   const timeStr = currentTime.toLocaleTimeString('en-US', {

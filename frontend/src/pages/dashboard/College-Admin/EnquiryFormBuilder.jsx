@@ -11,6 +11,8 @@ import {
   Alert,
   Collapse,
   InputGroup,
+  Modal,
+  ButtonGroup,
 } from "react-bootstrap";
 import {
   FaWpforms,
@@ -22,6 +24,7 @@ import {
   FaTrash,
   FaPlus,
   FaCopy,
+  FaCheck,
   FaShareAlt,
   FaSlidersH,
   FaListUl,
@@ -29,6 +32,12 @@ import {
   FaExternalLinkAlt,
   FaEnvelopeOpenText,
   FaEdit,
+  FaEye,
+  FaUndo,
+  FaDesktop,
+  FaMobileAlt,
+  FaChevronDown,
+  FaChevronUp,
 } from "react-icons/fa";
 import { toast } from "react-toastify";
 import Breadcrumb from "../../../components/Breadcrumb";
@@ -36,6 +45,7 @@ import PageHeader from "../../../components/PageHeader";
 import Loading from "../../../components/Loading";
 import ApiError from "../../../components/ApiError";
 import ConfirmModal from "../../../components/ConfirmModal";
+import DynamicEnquiryForm from "../../../components/enquiry/DynamicEnquiryForm";
 import { AuthContext } from "../../../auth/AuthContext";
 import {
   getConfig,
@@ -88,6 +98,13 @@ const validateEmbedOrigin = (raw) => {
 
 const makeClientId = () =>
   `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+const slugifyOptionValue = (label) =>
+  String(label || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
 
 const toEditableConfig = (cfg) => ({
   collegeCode: cfg?.collegeCode || "",
@@ -352,6 +369,22 @@ const validateBeforeSave = (draft) => {
   return null;
 };
 
+const validateBeforePublish = (draft) => {
+  const baseIssue = validateBeforeSave(draft);
+  if (baseIssue) return baseIssue;
+  const hasContactField = (draft?.fields || []).some(
+    (f) => f.enabled !== false && (f.key === "email" || f.key === "phone")
+  );
+  if (!hasContactField) {
+    return {
+      tab: "fields",
+      fieldErrors: {},
+      message: "Cannot publish: at least one of email or phone must be enabled",
+    };
+  }
+  return null;
+};
+
 const SETTINGS_ERROR_CODES = new Set([
   "INVALID_TITLE",
   "INVALID_DESCRIPTION",
@@ -374,6 +407,7 @@ export default function EnquiryFormBuilder() {
   const isReadOnly = !canEdit;
 
   const [config, setConfig] = useState(null);
+  const [savedSnapshot, setSavedSnapshot] = useState(null);
   const [library, setLibrary] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -383,6 +417,22 @@ export default function EnquiryFormBuilder() {
   const [publishing, setPublishing] = useState(false);
   const [showPublishModal, setShowPublishModal] = useState(false);
   const [showUnpublishModal, setShowUnpublishModal] = useState(false);
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
+  const [previewViewport, setPreviewViewport] = useState("desktop");
+  const [previewValues, setPreviewValues] = useState({});
+  const [pendingNavTarget, setPendingNavTarget] = useState(null);
+  const [copiedShareKey, setCopiedShareKey] = useState("");
+  const [showResizeScript, setShowResizeScript] = useState(false);
+  const [openSettingsSections, setOpenSettingsSections] = useState({
+    domains: false,
+    notifications: false,
+    duplicates: false,
+    spam: false,
+  });
+
+  const toggleSettingsSection = (key) => {
+    setOpenSettingsSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const [activeTab, setActiveTab] = useState("fields");
   const [expandedFieldUids, setExpandedFieldUids] = useState({});
@@ -415,6 +465,7 @@ export default function EnquiryFormBuilder() {
         getConfigLibrary(),
       ]);
       setConfig(toEditableConfig(cfgRes));
+      setSavedSnapshot(toEditableConfig(cfgRes));
       setLibrary(Array.isArray(libRes?.library) ? libRes.library : []);
       setIsDirty(false);
       setBannerError("");
@@ -502,8 +553,10 @@ export default function EnquiryFormBuilder() {
     toast.error(message);
   };
 
-  const runClientValidation = () => {
-    const issue = validateBeforeSave(config);
+  const runClientValidation = (forPublish = false) => {
+    const issue = forPublish
+      ? validateBeforePublish(config)
+      : validateBeforeSave(config);
     if (!issue) return true;
     setFieldErrors(issue.fieldErrors || {});
     setSettingsErrors(issue.settingsErrors || {});
@@ -516,6 +569,34 @@ export default function EnquiryFormBuilder() {
     return false;
   };
 
+  const handleOpenPublishModal = () => {
+    if (isReadOnly || !config) return;
+    setBannerError("");
+    setFieldErrors({});
+    setSettingsErrors({});
+    if (!runClientValidation(true)) return;
+    setShowPublishModal(true);
+  };
+
+  const handleDiscardChanges = () => {
+    if (!savedSnapshot) return;
+    setConfig(toEditableConfig(savedSnapshot));
+    setIsDirty(false);
+    setBannerError("");
+    setFieldErrors({});
+    setSettingsErrors({});
+    setCustomErrors({});
+    toast.info("Unsaved draft changes discarded");
+  };
+
+  const handleNavigateGuarded = (targetPath) => {
+    if (isDirty) {
+      setPendingNavTarget(targetPath);
+      return;
+    }
+    navigate(targetPath);
+  };
+
   const handleSaveDraft = async () => {
     if (isReadOnly || !config) return false;
     setBannerError("");
@@ -526,7 +607,9 @@ export default function EnquiryFormBuilder() {
     setSaving(true);
     try {
       const saved = await saveConfig(buildSavePayload(config));
-      setConfig(toEditableConfig(saved));
+      const editable = toEditableConfig(saved);
+      setConfig(editable);
+      setSavedSnapshot(editable);
       setIsDirty(false);
       toast.success("Form draft saved");
       return true;
@@ -544,7 +627,7 @@ export default function EnquiryFormBuilder() {
     setBannerError("");
     setFieldErrors({});
     setSettingsErrors({});
-    if (!runClientValidation()) {
+    if (!runClientValidation(true)) {
       setShowPublishModal(false);
       return;
     }
@@ -553,11 +636,15 @@ export default function EnquiryFormBuilder() {
     try {
       if (isDirty) {
         const saved = await saveConfig(buildSavePayload(config));
-        setConfig(toEditableConfig(saved));
+        const editable = toEditableConfig(saved);
+        setConfig(editable);
+        setSavedSnapshot(editable);
         setIsDirty(false);
       }
       const published = await publishConfig();
-      setConfig(toEditableConfig(published));
+      const editablePub = toEditableConfig(published);
+      setConfig(editablePub);
+      setSavedSnapshot(editablePub);
       setIsDirty(false);
       setShowPublishModal(false);
       toast.success("Enquiry form published");
@@ -576,7 +663,9 @@ export default function EnquiryFormBuilder() {
     setBannerError("");
     try {
       const unpublished = await unpublishConfig();
-      setConfig(toEditableConfig(unpublished));
+      const editableUnpub = toEditableConfig(unpublished);
+      setConfig(editableUnpub);
+      setSavedSnapshot(editableUnpub);
       setIsDirty(false);
       setShowUnpublishModal(false);
       toast.success("Enquiry form unpublished");
@@ -766,9 +855,15 @@ export default function EnquiryFormBuilder() {
     setStaffEmailInput("");
   };
 
-  const copyText = async (text, label) => {
+  const copyText = async (text, label, key = "") => {
     try {
       await navigator.clipboard?.writeText(text);
+      if (key) {
+        setCopiedShareKey(key);
+        setTimeout(() => {
+          setCopiedShareKey((prev) => (prev === key ? "" : prev));
+        }, 1800);
+      }
       toast.success(`${label} copied`);
     } catch {
       toast.error(`Unable to copy ${label}`);
@@ -821,6 +916,28 @@ export default function EnquiryFormBuilder() {
   })();
 </script>`;
 
+  const emailFieldEnabled = config.fields.some(
+    (f) => f.key === "email" && f.enabled !== false
+  );
+  const phoneFieldEnabled = config.fields.some(
+    (f) => f.key === "phone" && f.enabled !== false
+  );
+  const allFieldsExpanded =
+    config.fields.length > 0 &&
+    config.fields.every((f) => Boolean(expandedFieldUids[f._uid]));
+
+  const toggleAllFields = () => {
+    if (allFieldsExpanded) {
+      setExpandedFieldUids({});
+    } else {
+      const next = {};
+      config.fields.forEach((f) => {
+        next[f._uid] = true;
+      });
+      setExpandedFieldUids(next);
+    }
+  };
+
   const statusBadge = !config.isEnabled ? (
     <Badge bg="secondary" pill data-testid="config-status-badge">
       Collection off
@@ -854,10 +971,22 @@ export default function EnquiryFormBuilder() {
             <Button
               size="sm"
               className="enq-header-btn"
-              onClick={() => navigate("/enquiries")}
+              onClick={() => handleNavigateGuarded("/enquiries")}
             >
               <FaEnvelopeOpenText className="me-1" aria-hidden="true" />
               Enquiries
+            </Button>
+            <Button
+              size="sm"
+              className="enq-header-btn"
+              data-testid="btn-preview-form"
+              onClick={() => {
+                setPreviewValues({});
+                setShowPreviewModal(true);
+              }}
+            >
+              <FaEye className="me-1" aria-hidden="true" />
+              Preview
             </Button>
             <Button
               size="sm"
@@ -883,7 +1012,7 @@ export default function EnquiryFormBuilder() {
               size="sm"
               className="enq-header-btn-accent"
               disabled={isReadOnly || saving || publishing}
-              onClick={() => setShowPublishModal(true)}
+              onClick={handleOpenPublishModal}
             >
               <FaRocket className="me-1" aria-hidden="true" />
               {config.isPublished ? "Republish" : "Publish"}
@@ -1007,7 +1136,16 @@ export default function EnquiryFormBuilder() {
               </span>
               Form Fields ({config.fields.length}/30)
             </h6>
-            <div className="d-flex gap-2 flex-wrap">
+            <div className="d-flex gap-2 flex-wrap align-items-center">
+              {config.fields.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline-secondary"
+                  onClick={toggleAllFields}
+                >
+                  {allFieldsExpanded ? "Collapse all" : "Expand all"}
+                </Button>
+              )}
               {availableLibraryFields.length > 0 && (
                 <InputGroup size="sm" style={{ width: "auto" }}>
                   <Form.Select
@@ -1061,13 +1199,14 @@ export default function EnquiryFormBuilder() {
                 }}
               >
                 <Card.Body className="p-3">
-                  <h6
-                    className="fw-bold mb-3"
-                    style={{ color: "#0f3a4a" }}
-                  >
-                    New Custom Field
-                  </h6>
-                  <Row className="g-2">
+                  <Form onSubmit={handleAddCustomField}>
+                    <h6
+                      className="fw-bold mb-3"
+                      style={{ color: "#0f3a4a" }}
+                    >
+                      New Custom Field
+                    </h6>
+                    <Row className="g-2">
                     <Col xs={12} sm={4}>
                       <Form.Group controlId="custom-field-type">
                         <Form.Label className="small text-muted mb-1">
@@ -1223,6 +1362,7 @@ export default function EnquiryFormBuilder() {
                       />
                       <div className="d-flex gap-2">
                         <Button
+                          type="button"
                           size="sm"
                           variant="outline-secondary"
                           onClick={() => {
@@ -1233,16 +1373,17 @@ export default function EnquiryFormBuilder() {
                           Cancel
                         </Button>
                         <Button
+                          type="submit"
                           size="sm"
                           className="enq-btn-primary"
                           disabled={isReadOnly}
-                          onClick={handleAddCustomField}
                         >
                           Add Field
                         </Button>
                       </div>
                     </Col>
                   </Row>
+                  </Form>
                 </Card.Body>
               </Card>
             )}
@@ -1573,10 +1714,22 @@ export default function EnquiryFormBuilder() {
                                       disabled={isReadOnly}
                                       aria-label={`Option ${optIdx + 1} label for ${field.label}`}
                                       onChange={(e) => {
+                                        const nextLabel = e.target.value;
+                                        const prevDefaultSlug = slugifyOptionValue(opt.label);
+                                        const isDefaultOrSynced =
+                                          !opt.value ||
+                                          /^option_\d+$/.test(opt.value) ||
+                                          opt.value === prevDefaultSlug;
                                         const nextOpts = field.options.map(
                                           (o, i) =>
                                             i === optIdx
-                                              ? { ...o, label: e.target.value }
+                                              ? {
+                                                  ...o,
+                                                  label: nextLabel,
+                                                  value: isDefaultOrSynced
+                                                    ? slugifyOptionValue(nextLabel) || o.value
+                                                    : o.value,
+                                                }
                                               : o
                                         );
                                         updateFieldAt(index, {
@@ -1741,386 +1894,536 @@ export default function EnquiryFormBuilder() {
                 </h6>
               </Card.Header>
               <Card.Body className="p-3 p-md-4">
-                <Form.Group controlId="builder-embed-domain" className="mb-1">
-                  <Form.Label className="fw-bold small mb-2 d-block" style={{ color: "#0f3a4a" }}>
-                    Allowed Embed Domains ({config.allowedEmbedDomains.length}/10)
-                  </Form.Label>
-                  <InputGroup size="sm">
-                    <Form.Control
-                      type="url"
-                      placeholder={
-                        import.meta.env.DEV
-                          ? "https://www.college.edu or http://localhost:3000"
-                          : "https://www.college.edu"
-                      }
-                      value={domainInput}
-                      disabled={isReadOnly}
-                      isInvalid={Boolean(domainError)}
-                      aria-describedby={domainError ? "domain-err" : undefined}
-                      onChange={(e) => {
-                        setDomainInput(e.target.value);
-                        setDomainError("");
-                      }}
-                      aria-label="Allowed embed domain"
-                    />
-                    <Button
-                      className="enq-btn-outline-teal"
-                      disabled={
-                        isReadOnly || config.allowedEmbedDomains.length >= 10
-                      }
-                      onClick={handleAddDomain}
-                    >
-                      Add
-                    </Button>
-                  </InputGroup>
-                </Form.Group>
-                {import.meta.env.DEV && (
-                  <Form.Text className="text-muted small d-block mb-1">
-                    Development mode: <code>http://localhost</code> origins are also accepted.
-                  </Form.Text>
-                )}
-                {domainError && (
-                  <div id="domain-err" className="text-danger small mb-2" role="alert">
-                    {domainError}
-                  </div>
-                )}
-                <div className="d-flex flex-wrap gap-2 mb-4 mt-2">
-                  {config.allowedEmbedDomains.map((dom) => (
-                    <Badge
-                      key={dom}
-                      bg="light"
-                      text="dark"
-                      className="border d-inline-flex align-items-center gap-2 py-1 px-2"
-                    >
-                      <span>{dom}</span>
-                      {!isReadOnly && (
-                        <button
-                          type="button"
-                          className="btn-close"
-                          style={{ fontSize: "0.6rem" }}
-                          aria-label={`Remove ${dom}`}
-                          onClick={() =>
-                            updateDraft((prev) => ({
-                              ...prev,
-                              allowedEmbedDomains:
-                                prev.allowedEmbedDomains.filter(
-                                  (d) => d !== dom
-                                ),
-                            }))
-                          }
-                        />
+                {/* 1. Allowed Embed Domains */}
+                <div className="border rounded-3 p-3 mb-3 bg-light bg-opacity-50">
+                  <button
+                    type="button"
+                    className="btn btn-link p-0 w-100 text-start text-decoration-none d-flex align-items-center justify-content-between gap-2"
+                    aria-expanded={openSettingsSections.domains || Boolean(domainError)}
+                    aria-controls="settings-domains-collapse"
+                    data-testid="toggle-settings-domains"
+                    onClick={() => toggleSettingsSection("domains")}
+                  >
+                    <span className="fw-bold small d-flex align-items-center gap-2" style={{ color: "#0f3a4a" }}>
+                      <span>Allowed Embed Domains ({config.allowedEmbedDomains.length}/10)</span>
+                    </span>
+                    <span className="d-inline-flex align-items-center gap-2 text-muted">
+                      <Badge bg="light" text="dark" className="border" pill>
+                        {config.allowedEmbedDomains.length} domains
+                      </Badge>
+                      {openSettingsSections.domains || Boolean(domainError) ? (
+                        <FaChevronUp size={11} aria-hidden="true" />
+                      ) : (
+                        <FaChevronDown size={11} aria-hidden="true" />
                       )}
-                    </Badge>
-                  ))}
-                </div>
-
-                <hr />
-                <h6 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
-                  Notifications
-                </h6>
-                <Form.Check
-                  type="switch"
-                  id="notify-staff-switch"
-                  label="Notify staff on new enquiry"
-                  checked={config.notifications.notifyStaffOnNew}
-                  disabled={isReadOnly}
-                  onChange={(e) =>
-                    updateDraft((prev) => ({
-                      ...prev,
-                      notifications: {
-                        ...prev.notifications,
-                        notifyStaffOnNew: e.target.checked,
-                      },
-                    }))
-                  }
-                  className="mb-2"
-                />
-
-                <Form.Group controlId="builder-staff-email">
-                  <Form.Label className="small fw-semibold">
-                    Staff Notification Emails (
-                    {config.notifications.staffEmails.length}/10)
-                  </Form.Label>
-                  <InputGroup size="sm" className="mb-1">
-                    <Form.Control
-                      type="email"
-                      placeholder="admissions@college.edu"
-                      value={staffEmailInput}
-                      disabled={isReadOnly}
-                      isInvalid={Boolean(staffEmailError)}
-                      aria-describedby={
-                        staffEmailError ? "staff-email-err" : undefined
-                      }
-                      onChange={(e) => {
-                        setStaffEmailInput(e.target.value);
-                        setStaffEmailError("");
-                      }}
-                      aria-label="Staff notification email"
-                    />
-                    <Button
-                      className="enq-btn-outline-teal"
-                      disabled={
-                        isReadOnly ||
-                        config.notifications.staffEmails.length >= 10
-                      }
-                      onClick={handleAddStaffEmail}
-                    >
-                      Add
-                    </Button>
-                  </InputGroup>
-                </Form.Group>
-                {staffEmailError && (
-                  <div id="staff-email-err" className="text-danger small mb-2" role="alert">
-                    {staffEmailError}
-                  </div>
-                )}
-                <div className="d-flex flex-wrap gap-2 mb-3 mt-2">
-                  {config.notifications.staffEmails.map((em) => (
-                    <Badge
-                      key={em}
-                      bg="light"
-                      text="dark"
-                      className="border d-inline-flex align-items-center gap-2 py-1 px-2"
-                    >
-                      <span>{em}</span>
-                      {!isReadOnly && (
-                        <button
-                          type="button"
-                          className="btn-close"
-                          style={{ fontSize: "0.6rem" }}
-                          aria-label={`Remove ${em}`}
-                          onClick={() =>
-                            updateDraft((prev) => ({
-                              ...prev,
-                              notifications: {
-                                ...prev.notifications,
-                                staffEmails:
-                                  prev.notifications.staffEmails.filter(
-                                    (x) => x !== em
-                                  ),
-                              },
-                            }))
-                          }
-                        />
-                      )}
-                    </Badge>
-                  ))}
-                </div>
-
-                <Form.Check
-                  type="switch"
-                  id="send-ack-switch"
-                  label="Send acknowledgement email to prospect"
-                  checked={config.notifications.sendProspectAck}
-                  disabled={isReadOnly}
-                  onChange={(e) =>
-                    updateDraft((prev) => ({
-                      ...prev,
-                      notifications: {
-                        ...prev.notifications,
-                        sendProspectAck: e.target.checked,
-                      },
-                    }))
-                  }
-                  className="mb-2"
-                />
-                {config.notifications.sendProspectAck && (
-                  <>
-                    <Form.Group className="mb-2" controlId="builder-ack-subject">
-                      <Form.Label className="small text-muted">
-                        Acknowledgement Subject
-                      </Form.Label>
-                      <Form.Control
-                        size="sm"
-                        type="text"
-                        maxLength={200}
-                        value={config.notifications.ackSubject}
-                        disabled={isReadOnly}
-                        onChange={(e) =>
-                          updateDraft((prev) => ({
-                            ...prev,
-                            notifications: {
-                              ...prev.notifications,
-                              ackSubject: e.target.value,
-                            },
-                          }))
-                        }
-                      />
-                    </Form.Group>
-                    <Form.Group controlId="builder-ack-message">
-                      <Form.Label className="small text-muted">
-                        Acknowledgement Message
-                      </Form.Label>
-                      <Form.Control
-                        size="sm"
-                        as="textarea"
-                        rows={2}
-                        maxLength={1000}
-                        value={config.notifications.ackMessage}
-                        disabled={isReadOnly}
-                        onChange={(e) =>
-                          updateDraft((prev) => ({
-                            ...prev,
-                            notifications: {
-                              ...prev.notifications,
-                              ackMessage: e.target.value,
-                            },
-                          }))
-                        }
-                      />
-                    </Form.Group>
-                  </>
-                )}
-
-                <hr />
-                <h6 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
-                  Duplicate Detection Policy
-                </h6>
-                <Form.Check
-                  type="switch"
-                  id="duplicate-policy-switch"
-                  label="Flag possible duplicate submissions"
-                  checked={config.duplicatePolicy.enabled !== false}
-                  disabled={isReadOnly}
-                  onChange={(e) =>
-                    updateDraft((prev) => ({
-                      ...prev,
-                      duplicatePolicy: {
-                        ...prev.duplicatePolicy,
-                        enabled: e.target.checked,
-                      },
-                    }))
-                  }
-                  className="mb-2"
-                />
-                {config.duplicatePolicy.enabled !== false && (
-                  <Row className="g-2 mb-3 align-items-start">
-                    <Col sm={5}>
-                      <Form.Group controlId="builder-window-days">
-                        <Form.Label className="small text-muted mb-1">
-                          Window (Days, 1–365)
-                        </Form.Label>
-                        <Form.Control
-                          size="sm"
-                          type="number"
-                          min={1}
-                          max={365}
-                          value={config.duplicatePolicy.windowDays ?? ""}
-                          disabled={isReadOnly}
-                          isInvalid={Boolean(settingsErrors.windowDays)}
-                          aria-describedby={
-                            settingsErrors.windowDays ? "window-days-err" : undefined
-                          }
-                          aria-label="Duplicate detection window days"
-                          onChange={(e) => {
-                            if (settingsErrors.windowDays) {
-                              setSettingsErrors((prev) => ({
-                                ...prev,
-                                windowDays: undefined,
-                              }));
+                    </span>
+                  </button>
+                  <Collapse in={openSettingsSections.domains || Boolean(domainError)}>
+                    <div id="settings-domains-collapse" className="pt-3">
+                      <Form.Group controlId="builder-embed-domain" className="mb-1">
+                        <InputGroup size="sm">
+                          <Form.Control
+                            type="url"
+                            placeholder={
+                              import.meta.env.DEV
+                                ? "https://www.college.edu or http://localhost:3000"
+                                : "https://www.college.edu"
                             }
-                            const val = e.target.value;
-                            updateDraft((prev) => ({
-                              ...prev,
-                              duplicatePolicy: {
-                                ...prev.duplicatePolicy,
-                                windowDays: val === "" ? "" : val,
-                              },
-                            }));
-                          }}
-                        />
-                        {settingsErrors.windowDays && (
-                          <Form.Control.Feedback
-                            id="window-days-err"
-                            type="invalid"
-                            className="d-block"
-                            role="alert"
-                          >
-                            {settingsErrors.windowDays}
-                          </Form.Control.Feedback>
-                        )}
-                      </Form.Group>
-                    </Col>
-                    <Col sm={7}>
-                      <Form.Label className="small text-muted mb-1 d-block">
-                        Match Duplicates On
-                      </Form.Label>
-                      <div className="d-flex gap-3 pt-1">
-                        {["email", "phone"].map((key) => {
-                          const matchOn = config.duplicatePolicy.matchOn || [
-                            "email",
-                            "phone",
-                          ];
-                          const checked = matchOn.includes(key);
-                          return (
-                            <Form.Check
-                              key={key}
-                              type="checkbox"
-                              id={`dup-match-${key}`}
-                              label={key === "email" ? "Email" : "Phone"}
-                              checked={checked}
-                              disabled={
-                                isReadOnly || (checked && matchOn.length <= 1)
+                            value={domainInput}
+                            disabled={isReadOnly}
+                            isInvalid={Boolean(domainError)}
+                            aria-describedby={domainError ? "domain-err" : undefined}
+                            onChange={(e) => {
+                              setDomainInput(e.target.value);
+                              setDomainError("");
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleAddDomain();
                               }
-                              onChange={(e) => {
-                                const next = e.target.checked
-                                  ? [...new Set([...matchOn, key])]
-                                  : matchOn.filter((m) => m !== key);
-                                if (next.length === 0) return;
+                            }}
+                            aria-label="Allowed embed domain"
+                          />
+                          <Button
+                            className="enq-btn-outline-teal"
+                            disabled={
+                              isReadOnly || config.allowedEmbedDomains.length >= 10
+                            }
+                            onClick={handleAddDomain}
+                          >
+                            Add
+                          </Button>
+                        </InputGroup>
+                      </Form.Group>
+                      {import.meta.env.DEV && (
+                        <Form.Text className="text-muted small d-block mb-1">
+                          Development mode: <code>http://localhost</code> origins are also accepted.
+                        </Form.Text>
+                      )}
+                      {domainError && (
+                        <div id="domain-err" className="text-danger small mb-2" role="alert">
+                          {domainError}
+                        </div>
+                      )}
+                      <div className="d-flex flex-wrap gap-2 mt-2">
+                        {config.allowedEmbedDomains.map((dom) => (
+                          <Badge
+                            key={dom}
+                            bg="light"
+                            text="dark"
+                            className="border d-inline-flex align-items-center gap-2 py-1 px-2"
+                          >
+                            <span>{dom}</span>
+                            {!isReadOnly && (
+                              <button
+                                type="button"
+                                className="btn-close"
+                                style={{ fontSize: "0.6rem" }}
+                                aria-label={`Remove ${dom}`}
+                                onClick={() =>
+                                  updateDraft((prev) => ({
+                                    ...prev,
+                                    allowedEmbedDomains:
+                                      prev.allowedEmbedDomains.filter(
+                                        (d) => d !== dom
+                                      ),
+                                  }))
+                                }
+                              />
+                            )}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  </Collapse>
+                </div>
+
+                {/* 2. Notifications */}
+                <div className="border rounded-3 p-3 mb-3 bg-light bg-opacity-50">
+                  <button
+                    type="button"
+                    className="btn btn-link p-0 w-100 text-start text-decoration-none d-flex align-items-center justify-content-between gap-2"
+                    aria-expanded={openSettingsSections.notifications || Boolean(staffEmailError)}
+                    aria-controls="settings-notifications-collapse"
+                    data-testid="toggle-settings-notifications"
+                    onClick={() => toggleSettingsSection("notifications")}
+                  >
+                    <span className="fw-bold small" style={{ color: "#0f3a4a" }}>
+                      Notifications
+                    </span>
+                    <span className="d-inline-flex align-items-center gap-2 text-muted">
+                      <Badge bg="light" text="dark" className="border" pill>
+                        {config.notifications.notifyStaffOnNew
+                          ? `${config.notifications.staffEmails.length} emails`
+                          : "Off"}
+                      </Badge>
+                      {openSettingsSections.notifications || Boolean(staffEmailError) ? (
+                        <FaChevronUp size={11} aria-hidden="true" />
+                      ) : (
+                        <FaChevronDown size={11} aria-hidden="true" />
+                      )}
+                    </span>
+                  </button>
+                  <Collapse in={openSettingsSections.notifications || Boolean(staffEmailError)}>
+                    <div id="settings-notifications-collapse" className="pt-3">
+                      <Form.Check
+                        type="switch"
+                        id="notify-staff-switch"
+                        label="Notify staff on new enquiry"
+                        checked={config.notifications.notifyStaffOnNew}
+                        disabled={isReadOnly}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            notifications: {
+                              ...prev.notifications,
+                              notifyStaffOnNew: e.target.checked,
+                            },
+                          }))
+                        }
+                        className="mb-2"
+                      />
+
+                      <Form.Group controlId="builder-staff-email">
+                        <Form.Label className="small fw-semibold">
+                          Staff Notification Emails (
+                          {config.notifications.staffEmails.length}/10)
+                        </Form.Label>
+                        <InputGroup size="sm" className="mb-1">
+                          <Form.Control
+                            type="email"
+                            placeholder="admissions@college.edu"
+                            value={staffEmailInput}
+                            disabled={isReadOnly || !config.notifications.notifyStaffOnNew}
+                            isInvalid={Boolean(staffEmailError)}
+                            aria-describedby={
+                              staffEmailError ? "staff-email-err" : undefined
+                            }
+                            onChange={(e) => {
+                              setStaffEmailInput(e.target.value);
+                              setStaffEmailError("");
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleAddStaffEmail();
+                              }
+                            }}
+                            aria-label="Staff notification email"
+                          />
+                          <Button
+                            className="enq-btn-outline-teal"
+                            disabled={
+                              isReadOnly ||
+                              !config.notifications.notifyStaffOnNew ||
+                              config.notifications.staffEmails.length >= 10
+                            }
+                            onClick={handleAddStaffEmail}
+                          >
+                            Add
+                          </Button>
+                        </InputGroup>
+                        <Form.Text className="text-muted small d-block mb-1">
+                          {!config.notifications.notifyStaffOnNew
+                            ? "Enable 'Notify staff on new enquiry' above to send staff email alerts."
+                            : config.notifications.staffEmails.length === 0
+                              ? "In-app notifications still alert College Admins and Admission Officers; add addresses above for email alerts."
+                              : "Press Enter or click Add to include another recipient."}
+                        </Form.Text>
+                      </Form.Group>
+                      {staffEmailError && (
+                        <div id="staff-email-err" className="text-danger small mb-2" role="alert">
+                          {staffEmailError}
+                        </div>
+                      )}
+                      <div className="d-flex flex-wrap gap-2 mb-3 mt-2">
+                        {config.notifications.staffEmails.map((em) => (
+                          <Badge
+                            key={em}
+                            bg="light"
+                            text="dark"
+                            className="border d-inline-flex align-items-center gap-2 py-1 px-2"
+                          >
+                            <span>{em}</span>
+                            {!isReadOnly && (
+                              <button
+                                type="button"
+                                className="btn-close"
+                                style={{ fontSize: "0.6rem" }}
+                                aria-label={`Remove ${em}`}
+                                onClick={() =>
+                                  updateDraft((prev) => ({
+                                    ...prev,
+                                    notifications: {
+                                      ...prev.notifications,
+                                      staffEmails:
+                                        prev.notifications.staffEmails.filter(
+                                          (x) => x !== em
+                                        ),
+                                    },
+                                  }))
+                                }
+                              />
+                            )}
+                          </Badge>
+                        ))}
+                      </div>
+
+                      <Form.Check
+                        type="switch"
+                        id="send-ack-switch"
+                        label="Send acknowledgement email to prospect"
+                        checked={config.notifications.sendProspectAck}
+                        disabled={isReadOnly}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            notifications: {
+                              ...prev.notifications,
+                              sendProspectAck: e.target.checked,
+                            },
+                          }))
+                        }
+                        className="mb-2"
+                      />
+                      {config.notifications.sendProspectAck && (
+                        <>
+                          <Form.Group className="mb-2" controlId="builder-ack-subject">
+                            <Form.Label className="small text-muted">
+                              Acknowledgement Subject
+                            </Form.Label>
+                            <Form.Control
+                              size="sm"
+                              type="text"
+                              maxLength={200}
+                              value={config.notifications.ackSubject}
+                              disabled={isReadOnly}
+                              onChange={(e) =>
                                 updateDraft((prev) => ({
                                   ...prev,
-                                  duplicatePolicy: {
-                                    ...prev.duplicatePolicy,
-                                    matchOn: next,
+                                  notifications: {
+                                    ...prev.notifications,
+                                    ackSubject: e.target.value,
                                   },
-                                }));
-                              }}
+                                }))
+                              }
                             />
-                          );
-                        })}
-                      </div>
-                    </Col>
-                  </Row>
-                )}
+                          </Form.Group>
+                          <Form.Group controlId="builder-ack-message">
+                            <Form.Label className="small text-muted">
+                              Acknowledgement Message
+                            </Form.Label>
+                            <Form.Control
+                              size="sm"
+                              as="textarea"
+                              rows={2}
+                              maxLength={1000}
+                              value={config.notifications.ackMessage}
+                              disabled={isReadOnly}
+                              onChange={(e) =>
+                                updateDraft((prev) => ({
+                                  ...prev,
+                                  notifications: {
+                                    ...prev.notifications,
+                                    ackMessage: e.target.value,
+                                  },
+                                }))
+                              }
+                            />
+                          </Form.Group>
+                        </>
+                      )}
+                    </div>
+                  </Collapse>
+                </div>
 
-                <hr />
-                <h6 className="fw-bold mb-2" style={{ color: "#0f3a4a" }}>
-                  Spam Protection
-                </h6>
-                <Form.Check
-                  type="switch"
-                  id="honeypot-enabled-switch"
-                  label="Enable honeypot field trap"
-                  checked={config.spamProtection.honeypotEnabled !== false}
-                  disabled={isReadOnly}
-                  onChange={(e) =>
-                    updateDraft((prev) => ({
-                      ...prev,
-                      spamProtection: {
-                        ...prev.spamProtection,
-                        honeypotEnabled: e.target.checked,
-                      },
-                    }))
-                  }
-                  className="mb-2"
-                />
-                <div className="d-flex align-items-center gap-2 flex-wrap">
-                  <Form.Check
-                    type="switch"
-                    id="captcha-enabled-switch"
-                    label="Enable CAPTCHA verification flag"
-                    checked={Boolean(config.spamProtection.captchaEnabled)}
-                    disabled
-                    readOnly
-                    aria-describedby="captcha-coming-soon"
-                  />
-                  <Badge
-                    id="captcha-coming-soon"
-                    bg="secondary"
-                    pill
+                {/* 3. Duplicate Detection Policy */}
+                <div className="border rounded-3 p-3 mb-3 bg-light bg-opacity-50">
+                  <button
+                    type="button"
+                    className="btn btn-link p-0 w-100 text-start text-decoration-none d-flex align-items-center justify-content-between gap-2"
+                    aria-expanded={
+                      openSettingsSections.duplicates || Boolean(settingsErrors.windowDays)
+                    }
+                    aria-controls="settings-duplicates-collapse"
+                    data-testid="toggle-settings-duplicates"
+                    onClick={() => toggleSettingsSection("duplicates")}
                   >
-                    Coming soon
-                  </Badge>
+                    <span className="fw-bold small" style={{ color: "#0f3a4a" }}>
+                      Duplicate Detection Policy
+                    </span>
+                    <span className="d-inline-flex align-items-center gap-2 text-muted">
+                      <Badge bg="light" text="dark" className="border" pill>
+                        {config.duplicatePolicy.enabled !== false
+                          ? `${config.duplicatePolicy.windowDays || 7}d`
+                          : "Off"}
+                      </Badge>
+                      {openSettingsSections.duplicates || Boolean(settingsErrors.windowDays) ? (
+                        <FaChevronUp size={11} aria-hidden="true" />
+                      ) : (
+                        <FaChevronDown size={11} aria-hidden="true" />
+                      )}
+                    </span>
+                  </button>
+                  <Collapse
+                    in={
+                      openSettingsSections.duplicates || Boolean(settingsErrors.windowDays)
+                    }
+                  >
+                    <div id="settings-duplicates-collapse" className="pt-3">
+                      <Form.Check
+                        type="switch"
+                        id="duplicate-policy-switch"
+                        label="Flag possible duplicate submissions"
+                        checked={config.duplicatePolicy.enabled !== false}
+                        disabled={isReadOnly}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            duplicatePolicy: {
+                              ...prev.duplicatePolicy,
+                              enabled: e.target.checked,
+                            },
+                          }))
+                        }
+                        className="mb-2"
+                      />
+                      {config.duplicatePolicy.enabled !== false && (
+                        <Row className="g-2 align-items-start">
+                          <Col sm={5}>
+                            <Form.Group controlId="builder-window-days">
+                              <Form.Label className="small text-muted mb-1">
+                                Window (Days, 1–365)
+                              </Form.Label>
+                              <Form.Control
+                                size="sm"
+                                type="number"
+                                min={1}
+                                max={365}
+                                value={config.duplicatePolicy.windowDays ?? ""}
+                                disabled={isReadOnly}
+                                isInvalid={Boolean(settingsErrors.windowDays)}
+                                aria-describedby={
+                                  settingsErrors.windowDays ? "window-days-err" : undefined
+                                }
+                                aria-label="Duplicate detection window days"
+                                onChange={(e) => {
+                                  if (settingsErrors.windowDays) {
+                                    setSettingsErrors((prev) => ({
+                                      ...prev,
+                                      windowDays: undefined,
+                                    }));
+                                  }
+                                  const val = e.target.value;
+                                  updateDraft((prev) => ({
+                                    ...prev,
+                                    duplicatePolicy: {
+                                      ...prev.duplicatePolicy,
+                                      windowDays: val === "" ? "" : val,
+                                    },
+                                  }));
+                                }}
+                              />
+                              {settingsErrors.windowDays && (
+                                <Form.Control.Feedback
+                                  id="window-days-err"
+                                  type="invalid"
+                                  className="d-block"
+                                  role="alert"
+                                >
+                                  {settingsErrors.windowDays}
+                                </Form.Control.Feedback>
+                              )}
+                            </Form.Group>
+                          </Col>
+                          <Col sm={7}>
+                            <Form.Label className="small text-muted mb-1 d-block">
+                              Match Duplicates On
+                            </Form.Label>
+                            <div className="d-flex gap-3 pt-1">
+                              {["email", "phone"].map((key) => {
+                                const matchOn = config.duplicatePolicy.matchOn || [
+                                  "email",
+                                  "phone",
+                                ];
+                                const checked = matchOn.includes(key);
+                                return (
+                                  <Form.Check
+                                    key={key}
+                                    type="checkbox"
+                                    id={`dup-match-${key}`}
+                                    label={key === "email" ? "Email" : "Phone"}
+                                    checked={checked}
+                                    disabled={
+                                      isReadOnly || (checked && matchOn.length <= 1)
+                                    }
+                                    onChange={(e) => {
+                                      const next = e.target.checked
+                                        ? [...new Set([...matchOn, key])]
+                                        : matchOn.filter((m) => m !== key);
+                                      if (next.length === 0) return;
+                                      updateDraft((prev) => ({
+                                        ...prev,
+                                        duplicatePolicy: {
+                                          ...prev.duplicatePolicy,
+                                          matchOn: next,
+                                        },
+                                      }));
+                                    }}
+                                  />
+                                );
+                              })}
+                            </div>
+                            {(() => {
+                              const activeMatchOn = config.duplicatePolicy.matchOn || ["email", "phone"];
+                              const disabledWarnings = [];
+                              if (activeMatchOn.includes("email") && !emailFieldEnabled) {
+                                disabledWarnings.push("Email");
+                              }
+                              if (activeMatchOn.includes("phone") && !phoneFieldEnabled) {
+                                disabledWarnings.push("Phone");
+                              }
+                              if (disabledWarnings.length === 0) return null;
+                              return (
+                                <Form.Text className="text-warning small d-block mt-1" role="status">
+                                  {disabledWarnings.join(" and ")} matching is selected, but the corresponding{" "}
+                                  {disabledWarnings.length === 1 ? "field is" : "fields are"} disabled in the Fields tab.
+                                </Form.Text>
+                              );
+                            })()}
+                          </Col>
+                        </Row>
+                      )}
+                    </div>
+                  </Collapse>
+                </div>
+
+                {/* 4. Spam Protection */}
+                <div className="border rounded-3 p-3 bg-light bg-opacity-50">
+                  <button
+                    type="button"
+                    className="btn btn-link p-0 w-100 text-start text-decoration-none d-flex align-items-center justify-content-between gap-2"
+                    aria-expanded={openSettingsSections.spam}
+                    aria-controls="settings-spam-collapse"
+                    data-testid="toggle-settings-spam"
+                    onClick={() => toggleSettingsSection("spam")}
+                  >
+                    <span className="fw-bold small" style={{ color: "#0f3a4a" }}>
+                      Spam Protection
+                    </span>
+                    <span className="d-inline-flex align-items-center gap-2 text-muted">
+                      <Badge bg="light" text="dark" className="border" pill>
+                        {config.spamProtection.honeypotEnabled !== false
+                          ? "Honeypot On"
+                          : "Off"}
+                      </Badge>
+                      {openSettingsSections.spam ? (
+                        <FaChevronUp size={11} aria-hidden="true" />
+                      ) : (
+                        <FaChevronDown size={11} aria-hidden="true" />
+                      )}
+                    </span>
+                  </button>
+                  <Collapse in={openSettingsSections.spam}>
+                    <div id="settings-spam-collapse" className="pt-3">
+                      <Form.Check
+                        type="switch"
+                        id="honeypot-enabled-switch"
+                        label="Enable honeypot field trap"
+                        checked={config.spamProtection.honeypotEnabled !== false}
+                        disabled={isReadOnly}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            spamProtection: {
+                              ...prev.spamProtection,
+                              honeypotEnabled: e.target.checked,
+                            },
+                          }))
+                        }
+                        className="mb-2"
+                      />
+                      <div className="d-flex align-items-center gap-2 flex-wrap">
+                        <Form.Check
+                          type="switch"
+                          id="captcha-enabled-switch"
+                          label="Enable CAPTCHA verification flag"
+                          checked={Boolean(config.spamProtection.captchaEnabled)}
+                          disabled
+                          readOnly
+                          aria-describedby="captcha-coming-soon"
+                        />
+                        <Badge
+                          id="captcha-coming-soon"
+                          bg="secondary"
+                          pill
+                        >
+                          Coming soon
+                        </Badge>
+                      </div>
+                    </div>
+                  </Collapse>
                 </div>
               </Card.Body>
             </Card>
@@ -2135,6 +2438,37 @@ export default function EnquiryFormBuilder() {
         aria-labelledby="enq-tab-share"
         hidden={activeTab !== "share"}
       >
+        {config.isPublished && !config.isEnabled && (
+          <Alert
+            variant="warning"
+            className="mb-3 border-0 shadow-sm d-flex align-items-center justify-content-between flex-wrap gap-2"
+            data-testid="share-collection-off-alert"
+          >
+            <span>
+              This form is published, but <strong>Collect enquiries</strong> is currently switched OFF. Public visitors cannot submit until collection is enabled.
+            </span>
+            {!isReadOnly ? (
+              <Button
+                size="sm"
+                variant="outline-dark"
+                onClick={() =>
+                  updateDraft((prev) => ({ ...prev, isEnabled: true }))
+                }
+              >
+                Turn Collection On
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline-dark"
+                onClick={() => setActiveTab("settings")}
+              >
+                View Settings
+              </Button>
+            )}
+          </Alert>
+        )}
+
         {config.isPublished ? (
           <Card className="enq-share-card shadow-sm" data-testid="share-card">
             <Card.Header className="enq-card-header bg-transparent flex-wrap">
@@ -2163,10 +2497,19 @@ export default function EnquiryFormBuilder() {
                   <Form.Control type="text" readOnly value={novaaLink} />
                   <Button
                     className="enq-btn-outline-teal"
-                    onClick={() => copyText(novaaLink, "NOVAA Link")}
+                    onClick={() => copyText(novaaLink, "NOVAA Link", "link")}
                   >
-                    <FaCopy className="me-1" aria-hidden="true" />
-                    Copy
+                    {copiedShareKey === "link" ? (
+                      <>
+                        <FaCheck className="me-1" aria-hidden="true" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <FaCopy className="me-1" aria-hidden="true" />
+                        Copy
+                      </>
+                    )}
                   </Button>
                 </InputGroup>
               </Form.Group>
@@ -2183,40 +2526,84 @@ export default function EnquiryFormBuilder() {
                   />
                   <Button
                     className="enq-btn-outline-teal"
-                    onClick={() => copyText(iframeSnippet, "Embed snippet")}
+                    onClick={() => copyText(iframeSnippet, "Embed snippet", "iframe")}
                   >
-                    <FaCopy className="me-1" aria-hidden="true" />
-                    Copy
+                    {copiedShareKey === "iframe" ? (
+                      <>
+                        <FaCheck className="me-1" aria-hidden="true" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <FaCopy className="me-1" aria-hidden="true" />
+                        Copy
+                      </>
+                    )}
                   </Button>
                 </InputGroup>
+                {config.allowedEmbedDomains.length === 0 && (
+                  <Form.Text className="text-warning small d-block mt-1">
+                    No allowed embed domains configured yet — add your website origin in Settings &amp; Notifications before embedding.
+                  </Form.Text>
+                )}
               </Form.Group>
-              <Form.Group controlId="share-resize-script">
-                <Form.Label className="small fw-semibold">
-                  Optional: Auto-resize Script (paste on your page)
-                </Form.Label>
-                <InputGroup size="sm">
-                  <Form.Control
-                    as="textarea"
-                    rows={6}
-                    readOnly
-                    value={resizeScript}
-                  />
-                  <Button
-                    variant="outline-secondary"
-                    onClick={() => copyText(resizeScript, "Resize script")}
-                  >
-                    <FaCopy className="me-1" aria-hidden="true" />
-                    Copy
-                  </Button>
-                </InputGroup>
-                <Form.Text className="text-muted small mt-1 d-block">
+              <div className="mt-2">
+                <button
+                  type="button"
+                  className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold d-inline-flex align-items-center gap-1"
+                  style={{ color: "#0f3a4a" }}
+                  aria-expanded={showResizeScript}
+                  aria-controls="share-resize-script-collapse"
+                  onClick={() => setShowResizeScript((prev) => !prev)}
+                  data-testid="toggle-resize-script"
+                >
+                  {showResizeScript ? (
+                    <FaChevronUp size={11} aria-hidden="true" />
+                  ) : (
+                    <FaChevronDown size={11} aria-hidden="true" />
+                  )}
+                  <span>Optional: Auto-resize Script (paste on your page)</span>
+                </button>
+                <Collapse in={showResizeScript}>
+                  <div id="share-resize-script-collapse" className="pt-2">
+                    <Form.Group controlId="share-resize-script">
+                      <InputGroup size="sm">
+                        <Form.Control
+                          as="textarea"
+                          rows={6}
+                          readOnly
+                          value={resizeScript}
+                        />
+                        <Button
+                          variant="outline-secondary"
+                          onClick={() =>
+                            copyText(resizeScript, "Resize script", "resize")
+                          }
+                        >
+                          {copiedShareKey === "resize" ? (
+                            <>
+                              <FaCheck className="me-1" aria-hidden="true" />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <FaCopy className="me-1" aria-hidden="true" />
+                              Copy
+                            </>
+                          )}
+                        </Button>
+                      </InputGroup>
+                    </Form.Group>
+                  </div>
+                </Collapse>
+                <Form.Text className="text-muted small mt-2 d-block">
                   <strong>Note:</strong> List your website origin (e.g.{" "}
                   <code>https://admissions.college.edu</code>) under{" "}
                   <strong>Allowed Embed Domains</strong> in Settings &amp;
                   Notifications. Changes take effect immediately — no rebuild or
                   deploy required.
                 </Form.Text>
-              </Form.Group>
+              </div>
             </Card.Body>
           </Card>
         ) : (
@@ -2247,7 +2634,7 @@ export default function EnquiryFormBuilder() {
               <Button
                 className="enq-btn-primary"
                 disabled={isReadOnly || saving || publishing}
-                onClick={() => setShowPublishModal(true)}
+                onClick={handleOpenPublishModal}
               >
                 <FaRocket className="me-1" aria-hidden="true" />
                 Publish Form
@@ -2257,12 +2644,118 @@ export default function EnquiryFormBuilder() {
         )}
       </div>
 
+      {isDirty && !isReadOnly && (
+        <div
+          className="position-sticky bottom-0 mt-4 p-3 rounded-3 shadow border bg-white d-flex flex-wrap align-items-center justify-content-between gap-2"
+          style={{ zIndex: 20, borderColor: "#b6e3f4" }}
+          data-testid="unsaved-sticky-bar"
+        >
+          <span className="small fw-semibold text-dark">
+            You have unsaved draft changes.
+          </span>
+          <div className="d-flex gap-2">
+            <Button
+              size="sm"
+              variant="outline-secondary"
+              disabled={saving || publishing}
+              onClick={handleDiscardChanges}
+            >
+              <FaUndo className="me-1" aria-hidden="true" />
+              Discard
+            </Button>
+            <Button
+              size="sm"
+              className="enq-btn-primary"
+              disabled={saving || publishing}
+              onClick={handleSaveDraft}
+            >
+              <FaSave className="me-1" aria-hidden="true" />
+              {saving ? "Saving..." : "Save Draft"}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <Modal
+        show={showPreviewModal}
+        onHide={() => setShowPreviewModal(false)}
+        size="lg"
+        centered
+      >
+        <Modal.Header closeButton>
+          <Modal.Title className="fs-6 fw-bold d-flex align-items-center gap-2">
+            <FaEye aria-hidden="true" />
+            Form Draft Preview
+          </Modal.Title>
+          <ButtonGroup size="sm" className="ms-auto me-3" aria-label="Preview viewport">
+            <Button
+              variant={previewViewport === "desktop" ? "dark" : "outline-secondary"}
+              onClick={() => setPreviewViewport("desktop")}
+            >
+              <FaDesktop className="me-1" aria-hidden="true" />
+              Desktop
+            </Button>
+            <Button
+              variant={previewViewport === "mobile" ? "dark" : "outline-secondary"}
+              onClick={() => setPreviewViewport("mobile")}
+            >
+              <FaMobileAlt className="me-1" aria-hidden="true" />
+              Mobile
+            </Button>
+          </ButtonGroup>
+        </Modal.Header>
+        <Modal.Body className="bg-light">
+          <div
+            className="mx-auto bg-white p-3 p-md-4 rounded-3 border shadow-sm"
+            style={{
+              maxWidth: previewViewport === "mobile" ? 390 : "100%",
+              transition: "max-width 0.2s ease",
+            }}
+            data-testid="form-preview-modal-body"
+          >
+            <DynamicEnquiryForm
+              fields={config.fields}
+              values={previewValues}
+              onChange={(key, val) =>
+                setPreviewValues((prev) => ({ ...prev, [key]: val }))
+              }
+              previewMode={true}
+              title={config.title}
+              description={config.description}
+              submitLabel="Submit Enquiry (Preview)"
+              onSubmit={() =>
+                toast.info("Preview looks valid — no enquiry was saved.")
+              }
+            />
+          </div>
+        </Modal.Body>
+      </Modal>
+
+      <ConfirmModal
+        isOpen={Boolean(pendingNavTarget)}
+        onClose={() => setPendingNavTarget(null)}
+        onConfirm={() => {
+          const target = pendingNavTarget;
+          setPendingNavTarget(null);
+          setIsDirty(false);
+          if (target) navigate(target);
+        }}
+        title="Discard unsaved changes?"
+        message="You have unsaved form builder changes. Leaving now will discard them."
+        type="warning"
+        confirmText="Leave without saving"
+      />
+
       <ConfirmModal
         isOpen={showPublishModal}
         onClose={() => setShowPublishModal(false)}
         onConfirm={handleConfirmPublish}
         title="Publish Enquiry Form?"
-        message="This will make your configured enquiry form live on the NOVAA Link and authorized embeds."
+        message={
+          isDirty
+            ? "This will save your current draft and publish your enquiry form live on the NOVAA Link and authorized embeds."
+            : "This will make your configured enquiry form live on the NOVAA Link and authorized embeds."
+        }
         type="info"
         confirmText="Publish"
         isLoading={publishing}

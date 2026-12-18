@@ -38,7 +38,7 @@ vi.mock("../../api/enquiry", () => ({
 }));
 
 vi.mock("react-toastify", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
 import { AuthContext } from "../../auth/AuthContext";
@@ -415,5 +415,106 @@ describe("EnquiryFormBuilder (#615 Step 3)", () => {
     });
     expect(container.textContent).toContain("http://localhost:3000");
     expect(container.querySelector("#domain-err")).toBeNull();
+  });
+
+  it("opens Preview modal, blocks publish when email/phone are both disabled, shows Share Collection Off alert, and supports Discard + Enter key", async () => {
+    mockGetConfig.mockResolvedValueOnce({
+      ...SAMPLE_CONFIG,
+      isEnabled: false,
+      isPublished: true,
+    });
+
+    await act(async () => {
+      root.render(renderBuilder({ role: "COLLEGE_ADMIN", collegeCode: "novaa01" }));
+    });
+
+    // Share tab shows warning when published while collection is OFF
+    await act(async () => {
+      container.querySelector('[data-testid="tab-share"]').click();
+    });
+    expect(container.querySelector('[data-testid="share-collection-off-alert"]')).toBeTruthy();
+
+    // Auto-resize script starts collapsed and expands on dropdown toggle click
+    const resizeToggle = container.querySelector('[data-testid="toggle-resize-script"]');
+    expect(resizeToggle.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => {
+      resizeToggle.click();
+    });
+    expect(resizeToggle.getAttribute("aria-expanded")).toBe("true");
+
+    // Turn collection back ON from alert -> shows sticky unsaved bar -> Discard restores cleanly
+    const turnOnBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Turn Collection On")
+    );
+    await act(async () => {
+      turnOnBtn.click();
+    });
+    expect(container.querySelector('[data-testid="unsaved-sticky-bar"]')).toBeTruthy();
+    const discardBtn = Array.from(
+      container.querySelector('[data-testid="unsaved-sticky-bar"]').querySelectorAll("button")
+    ).find((b) => b.textContent.includes("Discard"));
+    await act(async () => {
+      discardBtn.click();
+    });
+    expect(container.querySelector('[data-testid="unsaved-sticky-bar"]')).toBeNull();
+
+    // Preview button opens Modal with DynamicEnquiryForm
+    await act(async () => {
+      container.querySelector('[data-testid="btn-preview-form"]').click();
+    });
+    expect(document.body.querySelector('[data-testid="form-preview-modal-body"]')).toBeTruthy();
+    const closePreview = document.body.querySelector('.modal button[aria-label="Close"]');
+    if (closePreview) {
+      await act(async () => {
+        closePreview.click();
+      });
+    }
+
+    // Disable email field (phone is not in fields) -> Republish blocked before opening modal
+    await act(async () => {
+      container.querySelector('[data-testid="tab-fields"]').click();
+    });
+    const emailCard = container.querySelector('[data-testid="builder-field-email"]');
+    const emailEnabledSwitch = Array.from(emailCard.querySelectorAll('input[type="checkbox"]'))[0];
+    await act(async () => {
+      emailEnabledSwitch.click();
+    });
+
+    const republishBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent.trim() === "Republish"
+    );
+    await act(async () => {
+      republishBtn.click();
+    });
+    expect(mockPublishConfig).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(
+      "Cannot publish: at least one of email or phone must be enabled"
+    );
+
+    await act(async () => {
+      container.querySelector('[data-testid="tab-settings"]').click();
+    });
+    for (const tid of [
+      "toggle-settings-domains",
+      "toggle-settings-notifications",
+      "toggle-settings-duplicates",
+      "toggle-settings-spam",
+    ]) {
+      const btn = container.querySelector(`[data-testid="${tid}"]`);
+      expect(btn.getAttribute("aria-expanded")).toBe("false");
+      await act(async () => {
+        btn.click();
+      });
+      expect(btn.getAttribute("aria-expanded")).toBe("true");
+    }
+
+    // Clicking Enquiries with unsaved changes opens navigation confirm modal instead of leaving
+    const enquiriesNavBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent.trim() === "Enquiries"
+    );
+    await act(async () => {
+      enquiriesNavBtn.click();
+    });
+    expect(document.body.textContent).toContain("Discard unsaved changes?");
   });
 });

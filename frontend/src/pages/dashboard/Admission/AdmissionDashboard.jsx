@@ -21,9 +21,10 @@ import {
   FaPlus,
   FaEdit,
   FaSyncAlt,
-  FaExclamationTriangle
+  FaExclamationTriangle,
+  FaEnvelopeOpenText,
 } from "react-icons/fa";
-import { ArrowUpRight, CircleCheck, CircleX, Clock3 } from "lucide-react";
+import { ArrowUpRight, CircleCheck, CircleX, Clock3, MailOpen } from "lucide-react";
 
 // Brand Color Palette - Matching Application Theme
 const BRAND_COLORS = {
@@ -133,6 +134,7 @@ const formatApplicationDate = (createdAt) => {
 export default function AdmissionDashboard() {
   const navigate = useNavigate();
   const [stats, setStats] = useState({ pendingCount: 0, approvalsThisWeek: 0, rejectionsThisWeek: 0 });
+  const [enquiryStats, setEnquiryStats] = useState({ total: 0, newCount: 0 });
   const [recent, setRecent] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -148,9 +150,17 @@ export default function AdmissionDashboard() {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const res = await api.get("/admission/dashboard");
+        const [res, enqRes] = await Promise.all([
+          api.get("/admission/dashboard"),
+          api.get("/enquiries/stats").catch(() => null),
+        ]);
         setStats(res.data);
         setRecent(res.data.recentApplications || []);
+        const rawEnq = enqRes?.data?.data || enqRes?.data || {};
+        setEnquiryStats({
+          total: Number(rawEnq.total) || 0,
+          newCount: Number((rawEnq.byStatus || rawEnq.counts || {}).NEW) || 0,
+        });
       } catch (err) {
         setError(err.response?.data?.message || "Failed to load dashboard");
       } finally {
@@ -272,7 +282,7 @@ export default function AdmissionDashboard() {
             className="dashboard-section"
           >
             <div className="row g-3 g-md-4">
-              <div className="col-12 col-sm-6 col-lg-4">
+              <div className="col-12 col-sm-6 col-lg-3">
                 <StatCard
                   icon={Clock3}
                   label="Pending Applications"
@@ -283,7 +293,7 @@ export default function AdmissionDashboard() {
                   path="/admission/applications"
                 />
               </div>
-              <div className="col-12 col-sm-6 col-lg-4">
+              <div className="col-12 col-sm-6 col-lg-3">
                 <StatCard
                   icon={CircleCheck}
                   label="Approvals This Week"
@@ -294,7 +304,7 @@ export default function AdmissionDashboard() {
                   path="/admission/approved"
                 />
               </div>
-              <div className="col-12 col-sm-6 col-lg-4">
+              <div className="col-12 col-sm-6 col-lg-3">
                 <StatCard
                   icon={CircleX}
                   label="Rejections This Week"
@@ -302,6 +312,21 @@ export default function AdmissionDashboard() {
                   color="#D9364C"
                   gradient={BRAND_COLORS.danger.gradient}
                   subtitle="Applications rejected"
+                />
+              </div>
+              <div className="col-12 col-sm-6 col-lg-3">
+                <StatCard
+                  icon={MailOpen}
+                  label="Student Enquiries"
+                  value={enquiryStats.total}
+                  color="#0284C7"
+                  gradient={BRAND_COLORS.info.gradient}
+                  subtitle={
+                    enquiryStats.newCount > 0
+                      ? `${enquiryStats.newCount} new leads`
+                      : "Admission leads"
+                  }
+                  path="/enquiries"
                 />
               </div>
             </div>
@@ -327,6 +352,11 @@ export default function AdmissionDashboard() {
                         icon={FaClock}
                         label="Pending Applications"
                         path="/admission/applications"
+                      />
+                      <QuickActionCard
+                        icon={FaEnvelopeOpenText}
+                        label="Student Enquiries"
+                        path="/enquiries"
                       />
                       <QuickActionCard
                         icon={FaCheckCircle}

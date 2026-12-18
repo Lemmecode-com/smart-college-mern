@@ -390,5 +390,22 @@ describe("Enquiry duplicate handling Phase 1 integration", () => {
     expect(headers).toContain("Match Reason");
     const allCellTexts = [ws.getRow(2).values, ws.getRow(3).values].flat().map(String);
     expect(allCellTexts).toContain("Email & Phone");
+
+    // Search q matches formatted phone via phoneNormalized
+    const qPhoneRes = await adminAgent.get("/api/enquiries?q=9876543210").expect(200);
+    expect(qPhoneRes.body.data.map((e) => e.enquiryNumber)).toContain(dupNum);
+
+    // Same-day dateFrom & dateTo include enquiries from local 00:00:00.000
+    const now = new Date();
+    const localMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 30, 0, 0);
+    await CollegeEnquiry.updateOne({ _id: dupDoc._id }, { $set: { createdAt: localMidnight } });
+    const y = localMidnight.getFullYear();
+    const m = String(localMidnight.getMonth() + 1).padStart(2, "0");
+    const d = String(localMidnight.getDate()).padStart(2, "0");
+    const dayStr = `${y}-${m}-${d}`;
+    const sameDayRes = await adminAgent
+      .get(`/api/enquiries?dateFrom=${dayStr}&dateTo=${dayStr}`)
+      .expect(200);
+    expect(sameDayRes.body.data.map((e) => e.enquiryNumber)).toContain(dupNum);
   });
 });

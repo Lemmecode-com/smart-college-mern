@@ -5,10 +5,20 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-const { mockGetEnquiry, mockStaffOptions, mockUpdateStatus } = vi.hoisted(() => ({
+const {
+  mockGetEnquiry,
+  mockStaffOptions,
+  mockUpdateStatus,
+  mockAssign,
+  mockSetFollowUp,
+  mockAddNote,
+} = vi.hoisted(() => ({
   mockGetEnquiry: vi.fn(),
   mockStaffOptions: vi.fn(),
   mockUpdateStatus: vi.fn(),
+  mockAssign: vi.fn(),
+  mockSetFollowUp: vi.fn(),
+  mockAddNote: vi.fn(),
 }));
 
 vi.mock("../../api/enquiry", () => ({
@@ -22,9 +32,9 @@ vi.mock("../../api/enquiry", () => ({
   getEnquiry: (...args) => mockGetEnquiry(...args),
   staffOptions: (...args) => mockStaffOptions(...args),
   updateStatus: (...args) => mockUpdateStatus(...args),
-  assign: vi.fn(),
-  setFollowUp: vi.fn(),
-  addNote: vi.fn(),
+  assign: (...args) => mockAssign(...args),
+  setFollowUp: (...args) => mockSetFollowUp(...args),
+  addNote: (...args) => mockAddNote(...args),
 }));
 
 vi.mock("react-toastify", () => ({
@@ -97,6 +107,9 @@ describe("EnquiryDetail (#615 Step 7)", () => {
       { id: "staff-1", name: "Anita Sharma", role: "ADMISSION_OFFICER" },
     ]);
     mockUpdateStatus.mockResolvedValue({ ...SAMPLE_ENQUIRY, status: "CONTACTED" });
+    mockAssign.mockResolvedValue({ ...SAMPLE_ENQUIRY, assignedTo: "staff-1" });
+    mockSetFollowUp.mockResolvedValue({ ...SAMPLE_ENQUIRY });
+    mockAddNote.mockResolvedValue({ _id: "n-1", note: "Called" });
   });
 
   afterEach(() => {
@@ -225,5 +238,117 @@ describe("EnquiryDetail (#615 Step 7)", () => {
     expect(origLink.textContent).toBe("ENQ-202612-0000");
     expect(container.textContent).toContain("FOLLOW UP");
     expect(container.textContent).toContain("Matched on Both");
+  });
+
+  it("renders quick contact strip, collapses unanswered fields, and handles Assign to me + Tomorrow preset + Ctrl+Enter note without loading flash", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    mockGetEnquiry.mockResolvedValue({
+      ...SAMPLE_ENQUIRY,
+      assignedTo: null,
+      assignedToName: null,
+      status: "NEW",
+      departmentName: "Engineering",
+      courseName: "B.Tech CS",
+      fieldSnapshots: [
+        { fieldId: "f1", key: "fullName", label: "Full Name", type: "text", value: "Priya Verma" },
+        { fieldId: "f2", key: "city", label: "City", type: "text", value: "" },
+        { fieldId: "f3", key: "state", label: "State", type: "text", value: null },
+      ],
+    });
+
+    await act(async () => {
+      root.render(
+        renderWithAuth({ role: "ADMISSION_OFFICER", realId: "staff-1" })
+      );
+    });
+
+    // Quick contact bar with WhatsApp and Copy Phone (without Call button)
+    const contactBar = container.querySelector('[data-testid="enquiry-quick-contact-bar"]');
+    expect(contactBar).toBeTruthy();
+    expect(contactBar.textContent).toContain("Engineering");
+    expect(contactBar.textContent).toContain("B.Tech CS");
+    expect(contactBar.querySelector('a[href^="tel:"]')).toBeNull();
+    expect(contactBar.querySelector('a[href="https://wa.me/919876543210"]')).toBeTruthy();
+
+    const copyPhoneBtn = contactBar.querySelector('button[aria-label="Copy phone number"]');
+    await act(async () => {
+      copyPhoneBtn.click();
+    });
+    expect(writeText).toHaveBeenCalledWith("9876543210");
+
+    // Unanswered optional fields collapsed by default
+    expect(container.textContent).toContain("Show 2 unanswered fields");
+    const toggleEmptyBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Show 2 unanswered fields")
+    );
+    await act(async () => {
+      toggleEmptyBtn.click();
+    });
+    expect(container.textContent).toContain("Hide 2 unanswered fields");
+
+    // Assign to me quick button
+    const assignMeBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Assign to me")
+    );
+    expect(assignMeBtn).toBeTruthy();
+    await act(async () => {
+      assignMeBtn.click();
+    });
+    expect(mockAssign).toHaveBeenCalledWith("enq-1", "staff-1");
+    expect(container.textContent).not.toContain("Loading enquiry details...");
+
+    // Tomorrow follow-up preset
+    const tomorrowBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent.trim() === "Tomorrow"
+    );
+    await act(async () => {
+      tomorrowBtn.click();
+    });
+    expect(mockSetFollowUp).toHaveBeenCalledWith("enq-1", expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
+
+    // Quick note template + Ctrl+Enter submit
+    const noteTpl = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Called - No answer")
+    );
+    await act(async () => {
+      noteTpl.click();
+    });
+    const noteInput = container.querySelector('textarea[aria-label="Enquiry note"]');
+    expect(noteInput.value).toBe("Called - No answer");
+
+    await act(async () => {
+      noteInput.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })
+      );
+    });
+    expect(mockAddNote).toHaveBeenCalledWith("enq-1", {
+      note: "Called - No answer",
+      followUpDate: undefined,
+    });
+  });
+
+  it("hides Convert button for PRINCIPAL and shows CONVERTED option cleanly when status is CONVERTED", async () => {
+    mockGetEnquiry.mockResolvedValueOnce({
+      ...SAMPLE_ENQUIRY,
+      status: "CONVERTED",
+    });
+
+    await act(async () => {
+      root.render(renderWithAuth({ role: "PRINCIPAL" }));
+    });
+
+    const convertBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.includes("Convert to admission application")
+    );
+    expect(convertBtn).toBeUndefined();
+
+    const statusSelect = container.querySelector('select[aria-label="Enquiry status"]');
+    expect(statusSelect.value).toBe("CONVERTED");
+    expect(statusSelect.disabled).toBe(true);
   });
 });
