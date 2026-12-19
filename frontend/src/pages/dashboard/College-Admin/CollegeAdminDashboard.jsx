@@ -576,17 +576,22 @@ export default function CollegeAdminDashboard() {
   const studentDepartmentData = sortDepartments(dashboardAnalytics?.studentsByDepartment || []);
   const teacherDepartmentData = sortDepartments(dashboardAnalytics?.teachersByDepartment || []);
   const courseDepartmentData = sortDepartments(dashboardAnalytics?.coursesByDepartment || coursesByDepartment);
-  const studentDonutDepartments = studentDepartmentData.length > 6
-    ? [
-        ...studentDepartmentData.slice(0, 5),
-        {
-          id: "other",
-          name: "Other",
-          count: studentDepartmentData.slice(5).reduce((sum, department) => sum + department.count, 0),
-          color: "#94a3b8",
-        },
-      ]
-    : studentDepartmentData;
+const studentDonutPalette = ["#0f6b78", "	#5b6fd6", "#3db5e6", "#1a4b6d", "#b39ddb", "#94a3b8"];
+  const studentDonutDepartments = (
+    studentDepartmentData.length > 6
+      ? [
+          ...studentDepartmentData.slice(0, 5),
+          {
+            id: "other",
+            name: "Other",
+            count: studentDepartmentData.slice(5).reduce((sum, department) => sum + department.count, 0),
+          },
+        ]
+      : studentDepartmentData
+  ).map((department, index) => ({
+    ...department,
+    color: department.id === "other" ? "#94a3b8" : studentDonutPalette[index % studentDonutPalette.length],
+  }));
   const filterDepartments = (departments, query, sort) => {
     const search = query.trim().toLocaleLowerCase();
     return sortDepartments(
@@ -597,13 +602,13 @@ export default function CollegeAdminDashboard() {
   const visibleCourseDepartments = filterDepartments(courseDepartmentData, courseDepartmentSearch, courseDepartmentSort);
   const visibleTeacherDepartments = filterDepartments(teacherDepartmentData, teacherDepartmentSearch, teacherDepartmentSort);
   const statusColorMap = {
-    APPROVED: "#0d8228",
+    APPROVED: "#117e2a",
     PENDING: "#d6a100",
     PENDING_PAYMENT: "#f45905",
     REJECTED: "#dc3545",
     OFFER_MADE: "#127896",
     SEAT_CONFIRMED: "#5876b7",
-    ENROLLED: "#0d8228",
+    ENROLLED: "#19b63e",
     ALUMNI: "#17a2b8",
     INACTIVE: "#66707a",
     DELETED: "#9b6b5b",
@@ -677,12 +682,15 @@ export default function CollegeAdminDashboard() {
       <div className="cad-donut-wrap">
         <ResponsiveContainer width="100%" height={height}>
           <PieChart>
-            <Pie
+           <Pie
               data={data.filter((item) => item.count > 0)}
               dataKey="count"
               nameKey="name"
+              startAngle={90}
+              endAngle={-270}
               innerRadius={innerRadius}
               outerRadius={outerRadius}
+
               paddingAngle={2}
               stroke="none"
               aria-label={ariaLabel}
@@ -1092,7 +1100,7 @@ export default function CollegeAdminDashboard() {
               {studentDepartmentData.length > 0
                 ? (
                   <>
-                    {renderDepartmentDonut(studentDonutDepartments, stats.totalStudents, "Students by department", "Students", true)}
+                    {renderDepartmentDonut(studentDonutDepartments, stats.totalStudents, "Students by department", "Students", true, { polishedTooltip: true })}
                     {studentDepartmentData.length > 6 && (
                       <button
                         type="button"

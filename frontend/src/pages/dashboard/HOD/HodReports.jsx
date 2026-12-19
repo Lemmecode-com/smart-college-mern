@@ -1109,7 +1109,7 @@ const HodReports = () => {
             icon={FaBook}
             label="Total Subjects"
             value={totalSubjects}
-            subtext={`${totalCourses} Academic Programs / Curriculam`}
+            subtext={`${totalCourses} Academic Programs / Curriculum`}
             color={BRAND.accent}
             bg={BRAND.accentLight}
             // onClick={() => navigate("/hod/dashboard")}
