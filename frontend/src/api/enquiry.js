@@ -63,6 +63,7 @@ export const stats = async () => {
     total,
     duplicateCount,
     uniqueCount,
+    followUpDueCount: payload.followUpDueCount ?? 0,
     byStatus: payload.byStatus || payload.counts || {},
   };
 };
@@ -172,9 +173,11 @@ export const getPublicForm = async (collegeCode) => {
 };
 
 export const getPublicCourses = async (collegeCode, departmentId) => {
-  const res = await publicApi.get(
-    `/public/enquiry/${encodeURIComponent(collegeCode)}/courses/${encodeURIComponent(departmentId)}`
-  );
+  const encodedCode = encodeURIComponent(collegeCode);
+  const url = departmentId
+    ? `/public/enquiry/${encodedCode}/courses/${encodeURIComponent(departmentId)}`
+    : `/public/enquiry/${encodedCode}/courses`;
+  const res = await publicApi.get(url);
   return res.data?.data ?? res.data;
 };
 

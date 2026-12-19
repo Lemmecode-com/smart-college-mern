@@ -10,6 +10,7 @@ const { ROLE } = require("../utils/constants");
 const {
   ENQUIRY_STATUSES,
   ENQUIRY_CHANNELS,
+  isPastDay,
 } = require("../constants/enquiry.constants");
 
 const ASSIGNABLE_ROLES = [ROLE.COLLEGE_ADMIN, ROLE.ADMISSION_OFFICER];
@@ -29,11 +30,6 @@ const assertObjectId = (id) => {
   if (!mongoose.Types.ObjectId.isValid(id)) {
     throw new AppError("Invalid enquiry id", 400, "INVALID_ENQUIRY_ID");
   }
-};
-
-const isPastDay = (date) => {
-  const day = (x) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
-  return day(date) < day(new Date());
 };
 
 const parseFollowUpDate = (value) => {
@@ -295,14 +291,24 @@ const getStats = async (collegeId) => {
     collegeId instanceof mongoose.Types.ObjectId
       ? collegeId
       : new mongoose.Types.ObjectId(collegeId);
-  const rows = await CollegeEnquiry.aggregate([
-    { $match: { college_id: collegeObjectId } },
-    {
-      $group: {
-        _id: { status: "$status", isDuplicate: "$isDuplicate" },
-        count: { $sum: 1 },
+  const endOfToday = new Date();
+  endOfToday.setHours(23, 59, 59, 999);
+
+  const [rows, followUpDueCount] = await Promise.all([
+    CollegeEnquiry.aggregate([
+      { $match: { college_id: collegeObjectId } },
+      {
+        $group: {
+          _id: { status: "$status", isDuplicate: "$isDuplicate" },
+          count: { $sum: 1 },
+        },
       },
-    },
+    ]),
+    CollegeEnquiry.countDocuments({
+      college_id: collegeObjectId,
+      status: { $nin: TERMINAL_STATUSES },
+      nextFollowUpDate: { $lte: endOfToday },
+    }),
   ]);
   const byStatus = {};
   ENQUIRY_STATUSES.forEach((s) => { byStatus[s] = 0; });
@@ -318,7 +324,7 @@ const getStats = async (collegeId) => {
     total += r.count;
   });
   const uniqueCount = Math.max(0, total - duplicateCount);
-  return { total, duplicateCount, uniqueCount, byStatus, counts: byStatus };
+  return { total, duplicateCount, uniqueCount, byStatus, counts: byStatus, followUpDueCount };
 };
 
 const getStaffOptions = async (collegeId) => {

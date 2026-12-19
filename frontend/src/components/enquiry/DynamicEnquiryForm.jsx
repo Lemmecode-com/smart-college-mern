@@ -57,6 +57,7 @@ export default function DynamicEnquiryForm({
 
   const departmentField = enabledFields.find((f) => f.type === "department");
   const courseField = enabledFields.find((f) => f.type === "course");
+  const hasDepartmentField = Boolean(departmentField);
   const hasCourseField = Boolean(courseField);
   const selectedDepartmentId = departmentField
     ? values[departmentField.key] || ""
@@ -64,7 +65,13 @@ export default function DynamicEnquiryForm({
 
   useEffect(() => {
     let active = true;
-    if (!hasCourseField || !loadCourses || !selectedDepartmentId) {
+    if (!hasCourseField || !loadCourses || previewMode) {
+      setCourses([]);
+      setCoursesError(false);
+      setHasLoadedCourses(false);
+      return undefined;
+    }
+    if (hasDepartmentField && !selectedDepartmentId) {
       setCourses([]);
       setCoursesError(false);
       setHasLoadedCourses(false);
@@ -73,7 +80,7 @@ export default function DynamicEnquiryForm({
 
     setCoursesLoading(true);
     setCoursesError(false);
-    Promise.resolve(loadCourses(selectedDepartmentId))
+    Promise.resolve(loadCourses(hasDepartmentField ? selectedDepartmentId : ""))
       .then((list) => {
         if (active) {
           setCourses(Array.isArray(list) ? list : []);
@@ -94,7 +101,7 @@ export default function DynamicEnquiryForm({
     return () => {
       active = false;
     };
-  }, [hasCourseField, loadCourses, selectedDepartmentId, coursesRetryTick]);
+  }, [hasCourseField, hasDepartmentField, loadCourses, selectedDepartmentId, previewMode, coursesRetryTick]);
 
   useEffect(() => {
     const externalKeys = Object.keys(errors || {}).filter((k) => Boolean(errors[k]));
@@ -293,7 +300,9 @@ export default function DynamicEnquiryForm({
             : needsDepartment
               ? "Select a department first"
               : hasLoadedCourses && !previewMode && courses.length === 0
-                ? "No active courses available for this department"
+                ? hasDepartmentField
+                  ? "No active courses available for this department"
+                  : "No active courses available"
                 : field.placeholder || "Select course";
         return (
           <>
@@ -322,7 +331,7 @@ export default function DynamicEnquiryForm({
                 ))
               )}
             </Form.Select>
-            {coursesError && !coursesLoading && selectedDepartmentId && (
+            {coursesError && !coursesLoading && (!hasDepartmentField || selectedDepartmentId) && (
               <div className="small text-danger mt-1 d-flex align-items-center gap-2">
                 <span>Could not load courses.</span>
                 <Button

@@ -18,6 +18,7 @@ import {
 } from "react-icons/fa";
 import api from "../../../api/axios";
 import ApiError from "../../../components/ApiError";
+import SubjectMultiSelect from "../../../components/SubjectMultiSelect";
 import { logger } from "../../../utils/logger";
 import "./Dashboard.css";
 
@@ -148,7 +149,6 @@ export default function CreateStaff() {
   const [courses, setCourses] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [selectedCourse, setSelectedCourse] = useState("");
-  const [selectedSubject, setSelectedSubject] = useState("");
   const [selectedSubjects, setSelectedSubjects] = useState([]);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
@@ -253,8 +253,8 @@ export default function CreateStaff() {
 
     // HOD teaching assignment validation
     if (formData.role === "HOD") {
-      if (selectedSubject && !selectedCourse) {
-        return "Please select a course before assigning a subject.";
+      if (selectedSubjects.length > 0 && !selectedCourse) {
+        return "Please select a course before assigning subjects.";
       }
     }
 
@@ -336,16 +336,11 @@ export default function CreateStaff() {
 
     if (name === "departmentId") {
       setSelectedCourse("");
-      setSelectedSubject("");
       setSelectedSubjects([]);
     }
     if (name === "course") {
       setSelectedCourse(value);
-      setSelectedSubject("");
       setSelectedSubjects([]);
-    }
-    if (name === "subject") {
-      setSelectedSubject(value);
     }
   };
 
@@ -358,7 +353,6 @@ export default function CreateStaff() {
   useEffect(() => {
     if (formData.role !== "HOD" && formData.role !== "TEACHER") {
       setSelectedCourse("");
-      setSelectedSubject("");
       setSelectedSubjects([]);
       setCourses([]);
       setSubjects([]);
@@ -411,7 +405,6 @@ export default function CreateStaff() {
     } else {
       setSubjects([]);
     }
-    setSelectedSubject("");
     setSelectedSubjects([]);
   }, [formData.role, selectedCourse]);
 
@@ -451,7 +444,8 @@ export default function CreateStaff() {
       // Include teaching assignments for HOD
       if (staffData.role === "HOD") {
         staffData.courseId = selectedCourse || undefined;
-        staffData.subjectId = selectedSubject || undefined;
+        staffData.subjectIds =
+          selectedSubjects.length > 0 ? selectedSubjects : undefined;
       }
 
       // Include course for TEACHER
@@ -568,7 +562,6 @@ export default function CreateStaff() {
         experienceYears: 0,
       });
       setSelectedCourse("");
-      setSelectedSubject("");
       setSelectedSubjects([]);
       setCourses([]);
       setSubjects([]);
@@ -1038,154 +1031,22 @@ export default function CreateStaff() {
                               </FormField>
                             </div>
                           )}
-                        {formData.role === "HOD" && selectedCourse && (
-                          <>
-                            <div className="col-12 col-md-4">
-                              <FormField label="Subject" icon={<FaUserPlus />}>
-                                <select
-                                  name="subject"
-                                  value={selectedSubject}
-                                  onChange={handleChange}
-                                  className="form-select"
-                                  disabled={!selectedCourse}
-                                >
-                                  <option value="">
-                                    {selectedCourse
-                                      ? "Select Subject"
-                                      : "Select a course first"}
-                                  </option>
-                                  {subjects.map((s) => (
-                                    <option
-                                      key={s._id}
-                                      value={s._id}
-                                      disabled={Boolean(s.teacher_id)}
-                                    >
-                                      {s.name} ({s.code})
-                                      {s.teacher_id
-                                        ? ` — Already assigned${s.teacher_id.name ? ` to ${s.teacher_id.name}` : ""}`
-                                        : ""}
-                                    </option>
-                                  ))}
-                                </select>
-                              </FormField>
-                            </div>
-                          </>
-                        )}
-                        {formData.role === "TEACHER" && selectedCourse && (
-                          <>
+                        {(formData.role === "HOD" ||
+                          formData.role === "TEACHER") &&
+                          selectedCourse && (
                             <div className="col-12">
                               <FormField
                                 label="Subjects (Optional)"
                                 icon={<FaUserPlus />}
                               >
-                                {subjects.length === 0 ? (
-                                  <p
-                                    style={{
-                                      color: "#6c757d",
-                                      fontSize: "0.9rem",
-                                      margin: 0,
-                                    }}
-                                  >
-                                    No subjects available for this course.
-                                  </p>
-                                ) : (
-                                  <div
-                                    style={{
-                                      maxHeight: "240px",
-                                      overflowY: "auto",
-                                      border: "1px solid #ced4da",
-                                      borderRadius: "0.375rem",
-                                      padding: "0.5rem",
-                                      backgroundColor: "#f8f9fa",
-                                    }}
-                                  >
-                                    {subjects.map((s) => {
-                                      const isChecked =
-                                        selectedSubjects.includes(s._id);
-                                      const isAssigned = Boolean(s.teacher_id);
-                                      const assignedTeacherName =
-                                        s.teacher_id?.name;
-                                      return (
-                                        <label
-                                          key={s._id}
-                                          style={{
-                                            display: "flex",
-                                            alignItems: "center",
-                                            gap: "0.5rem",
-                                            padding: "0.4rem 0.6rem",
-                                            borderRadius: "0.25rem",
-                                            backgroundColor: isChecked
-                                              ? "#e3f2fd"
-                                              : "transparent",
-                                            cursor: isAssigned
-                                              ? "not-allowed"
-                                              : "pointer",
-                                            opacity: isAssigned ? 0.7 : 1,
-                                          }}
-                                          title={
-                                            isAssigned
-                                              ? `Already assigned${assignedTeacherName ? ` to ${assignedTeacherName}` : ""}`
-                                              : undefined
-                                          }
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            value={s._id}
-                                            checked={isChecked}
-                                            disabled={isAssigned}
-                                            onChange={(e) => {
-                                              const id = s._id;
-                                              if (e.target.checked) {
-                                                setSelectedSubjects((prev) => [
-                                                  ...prev,
-                                                  id,
-                                                ]);
-                                              } else {
-                                                setSelectedSubjects((prev) =>
-                                                  prev.filter(
-                                                    (sid) => sid !== id,
-                                                  ),
-                                                );
-                                              }
-                                            }}
-                                            style={{ cursor: "pointer" }}
-                                          />
-                                          <span style={{ fontSize: "0.9rem" }}>
-                                            {s.name} <strong>({s.code})</strong>
-                                            {s.semester && (
-                                              <span
-                                                style={{
-                                                  color: "#6c757d",
-                                                  marginLeft: "0.4rem",
-                                                }}
-                                              >
-                                                Sem {s.semester}
-                                              </span>
-                                            )}
-                                            {isAssigned && (
-                                              <span
-                                                style={{
-                                                  color: "#b45309",
-                                                  marginLeft: "0.5rem",
-                                                  fontWeight: 600,
-                                                }}
-                                              >
-                                                Already assigned
-                                                {assignedTeacherName
-                                                  ? ` to ${assignedTeacherName}`
-                                                  : ""}
-                                              </span>
-                                            )}
-                                          </span>
-                                        </label>
-                                      );
-                                    })}
-                                  </div>
-                                )}
+                                <SubjectMultiSelect
+                                  subjects={subjects}
+                                  selectedSubjects={selectedSubjects}
+                                  onChange={setSelectedSubjects}
+                                />
                               </FormField>
                             </div>
-                          </>
-                        )}
+                          )}
                         <div className="col-12 col-md-4">
                           <FormField
                             label="Mobile Number"

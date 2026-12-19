@@ -334,6 +334,32 @@ const getPublicDepartmentCourses = async (collegeCode, departmentId) => {
   return courses;
 };
 
+const getPublicCollegeCourses = async (collegeCode) => {
+  const college = await getActiveCollege(collegeCode);
+
+  const activeDepts = await Department.find({
+    college_id: college._id,
+    status: "ACTIVE",
+    isActive: { $ne: false },
+  })
+    .select("_id")
+    .lean();
+
+  if (activeDepts.length === 0) {
+    return [];
+  }
+
+  return Course.find({
+    college_id: college._id,
+    department_id: { $in: activeDepts.map((d) => d._id) },
+    status: "ACTIVE",
+    isActive: { $ne: false },
+  })
+    .select("_id name code")
+    .sort({ name: 1 })
+    .lean();
+};
+
 const isPrimitive = (val) =>
   typeof val === "string" || typeof val === "number" || typeof val === "boolean";
 
@@ -929,5 +955,6 @@ module.exports = {
   assertPublicEnquiryBodySafe,
   getPublicForm,
   getPublicDepartmentCourses,
+  getPublicCollegeCourses,
   submitPublicEnquiry,
 };

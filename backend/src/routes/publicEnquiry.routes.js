@@ -21,6 +21,13 @@ router.get(
 // GET /api/public/enquiry/:collegeCode/form - Published enquiry form config
 router.get("/:collegeCode/form", normalizeCollegeCode, getPublicForm);
 
+// GET /api/public/enquiry/:collegeCode/courses - Active courses across active depts
+router.get(
+  "/:collegeCode/courses",
+  normalizeCollegeCode,
+  getPublicCourses
+);
+
 // GET /api/public/enquiry/:collegeCode/courses/:departmentId - Active courses for active dept
 router.get(
   "/:collegeCode/courses/:departmentId",

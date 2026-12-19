@@ -26,9 +26,10 @@ vi.mock("../../api/axios", () => ({
   },
 }));
 
+let mockCanEditStudents = true;
 vi.mock("../../hooks/useRole", () => ({
   default: () => ({
-    canEdit: () => true,
+    canEdit: () => mockCanEditStudents,
   }),
 }));
 
@@ -41,7 +42,7 @@ vi.mock("react-toastify", () => ({
   },
 }));
 
-describe("PendingApprovals — Registration Fee Queue & Maker Waiver (#608)", () => {
+describe("PendingApprovals — Registration Fee Queue & Maker Waiver (#608 / #613)", () => {
   let container;
   let root;
 
@@ -49,6 +50,7 @@ describe("PendingApprovals — Registration Fee Queue & Maker Waiver (#608)", ()
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
+    mockCanEditStudents = true;
     vi.clearAllMocks();
   });
 
@@ -60,11 +62,18 @@ describe("PendingApprovals — Registration Fee Queue & Maker Waiver (#608)", ()
   });
 
   it("shows fee queue tabs, disables approve on unpaid applicant, and submits maker waiver", async () => {
-    mockApiGet.mockImplementation((url) => {
-      if (url === "/students/registered") {
-        return Promise.resolve({ data: { data: [] } });
+    mockApiGet.mockImplementation((url, config) => {
+      if (url === "/students/registered-summary") {
+        return Promise.resolve({
+          data: {
+            data: {
+              counts: { READY: 0, AWAITING_PAYMENT: 1, WAIVER_PENDING: 0, DISPUTE_HOLD: 0 },
+              stats: { total: 1, byDepartment: { CS: 1 }, byCourse: { "B.Tech": 1 }, byYear: { 2026: 1 } },
+            },
+          },
+        });
       }
-      if (url === "/students/registered?status=PENDING_PAYMENT") {
+      if (url === "/students/registered" && config?.params?.queue === "AWAITING_PAYMENT") {
         return Promise.resolve({
           data: {
             data: [
@@ -88,6 +97,7 @@ describe("PendingApprovals — Registration Fee Queue & Maker Waiver (#608)", ()
                 },
               },
             ],
+            pagination: { page: 1, limit: 10, total: 1, pages: 1, hasMore: false },
           },
         });
       }
@@ -159,8 +169,23 @@ describe("PendingApprovals — Registration Fee Queue & Maker Waiver (#608)", ()
 
   it("keeps stats cards, tabs, and toolbar mounted during tab switches without full-page reload", async () => {
     let resolveWaiverFetch;
-    mockApiGet.mockImplementation((url) => {
-      if (url === "/students/registered") {
+    mockApiGet.mockImplementation((url, config) => {
+      if (url === "/students/registered-summary") {
+        return Promise.resolve({
+          data: {
+            data: {
+              counts: { READY: 1, AWAITING_PAYMENT: 0, WAIVER_PENDING: 1, DISPUTE_HOLD: 0 },
+              stats: {
+                total: 2,
+                byDepartment: { IT: 1, CS: 1 },
+                byCourse: { "B.Sc IT": 1, "B.Tech": 1 },
+                byYear: { 2026: 2 },
+              },
+            },
+          },
+        });
+      }
+      if (url === "/students/registered" && config?.params?.queue === "READY") {
         return Promise.resolve({
           data: {
             data: [
@@ -176,33 +201,11 @@ describe("PendingApprovals — Registration Fee Queue & Maker Waiver (#608)", ()
                 documentSummary: { status: "ALL_VERIFIED", uploadedRequired: 1, totalRequired: 1 },
               },
             ],
+            pagination: { page: 1, limit: 10, total: 1, pages: 1, hasMore: false },
           },
         });
       }
-      if (url === "/students/registered?status=ALL&limit=200") {
-        return Promise.resolve({
-          data: {
-            data: [
-              {
-                _id: "stud_ready_1",
-                status: "PENDING",
-                department_id: { name: "IT" },
-                course_id: { name: "B.Sc IT" },
-                admissionYear: 2026,
-              },
-              {
-                _id: "stud_waiver_1",
-                status: "PENDING_PAYMENT",
-                department_id: { name: "CS" },
-                course_id: { name: "B.Tech" },
-                admissionYear: 2026,
-                registrationPayment: { waiver: { status: "PENDING_APPROVAL" } },
-              },
-            ],
-          },
-        });
-      }
-      if (url === "/students/registered?status=ALL&waiverStatus=PENDING_APPROVAL") {
+      if (url === "/students/registered" && config?.params?.queue === "WAIVER_PENDING") {
         return new Promise((resolve) => {
           resolveWaiverFetch = resolve;
         });
@@ -260,6 +263,7 @@ describe("PendingApprovals — Registration Fee Queue & Maker Waiver (#608)", ()
               },
             },
           ],
+          pagination: { page: 1, limit: 10, total: 1, pages: 1, hasMore: false },
         },
       });
     });
@@ -267,5 +271,195 @@ describe("PendingApprovals — Registration Fee Queue & Maker Waiver (#608)", ()
     expect(container.querySelector('[aria-busy="false"]')).toBeTruthy();
     expect(container.textContent).toContain("Kiran Waiver");
     expect(container.textContent).toContain("Fee Waiver Approval Queue");
+  });
+
+  it("hides Waiver button when registrationPayment is missing, disputeHold is true, waiver is APPROVED, or user lacks edit rights", async () => {
+    mockApiGet.mockImplementation((url) => {
+      if (url === "/college/registration-fee-settings") {
+        return Promise.resolve({ data: { data: { allowManualFeeWaiver: true } } });
+      }
+      if (url === "/students/registered-summary") {
+        return Promise.resolve({
+          data: {
+            data: {
+              counts: { READY: 0, AWAITING_PAYMENT: 4, WAIVER_PENDING: 0, DISPUTE_HOLD: 0 },
+              stats: { total: 4, byDepartment: {}, byCourse: {}, byYear: {} },
+            },
+          },
+        });
+      }
+      if (url === "/students/registered") {
+        return Promise.resolve({
+          data: {
+            data: [
+              {
+                _id: "s_no_pay",
+                fullName: "No Payment Record",
+                email: "nopay@test.com",
+                status: "PENDING_PAYMENT",
+                registrationFeeStatus: "PENDING",
+                disputeHold: false,
+                registrationPayment: null,
+              },
+              {
+                _id: "s_dispute",
+                fullName: "Dispute Student",
+                email: "disp@test.com",
+                status: "PENDING_PAYMENT",
+                registrationFeeStatus: "PENDING",
+                disputeHold: true,
+                registrationPayment: { _id: "p2", status: "INITIATED", waiver: { status: "NONE" } },
+              },
+              {
+                _id: "s_approved_waiver",
+                fullName: "Already Approved Waiver",
+                email: "appw@test.com",
+                status: "PENDING_PAYMENT",
+                registrationFeeStatus: "PENDING",
+                disputeHold: false,
+                registrationPayment: { _id: "p3", status: "INITIATED", waiver: { status: "APPROVED" } },
+              },
+              {
+                _id: "s_eligible",
+                fullName: "Eligible Student",
+                email: "elig@test.com",
+                status: "PENDING_PAYMENT",
+                registrationFeeStatus: "PENDING_PAYMENT",
+                disputeHold: false,
+                registrationPayment: {
+                  _id: "p4",
+                  status: "INITIATED",
+                  feeConfigSnapshot: { allowManualFeeWaiver: true },
+                  waiver: { status: "NONE" },
+                },
+              },
+            ],
+            pagination: { page: 1, limit: 10, total: 4, pages: 1, hasMore: false },
+          },
+        });
+      }
+      return Promise.resolve({ data: { data: [] } });
+    });
+
+    await act(async () => {
+      root.render(
+        <AuthContext.Provider value={{ user: { id: "u1", role: "COLLEGE_ADMIN" } }}>
+          <PendingApprovals />
+        </AuthContext.Provider>,
+      );
+    });
+
+    const awaitingTab = Array.from(container.querySelectorAll('[role="tab"]')).find((b) =>
+      b.textContent.includes("Awaiting Fee Payment"),
+    );
+    await act(async () => {
+      awaitingTab.click();
+    });
+
+    const waiverBtns = container.querySelectorAll('button[aria-label="Request Waiver"]');
+    expect(waiverBtns.length).toBe(1);
+
+    // Without edit rights (e.g. Principal), Waiver button is hidden even for eligible rows
+    mockCanEditStudents = false;
+    await act(async () => {
+      root.render(
+        <AuthContext.Provider value={{ user: { id: "p1", role: "PRINCIPAL" } }}>
+          <PendingApprovals />
+        </AuthContext.Provider>,
+      );
+    });
+
+    expect(container.querySelectorAll('button[aria-label="Request Waiver"]').length).toBe(0);
+  });
+
+  it("prevents duplicate waiver submission while request is in flight", async () => {
+    let resolvePost;
+    mockApiGet.mockImplementation((url) => {
+      if (url === "/college/registration-fee-settings") {
+        return Promise.resolve({ data: { data: { allowManualFeeWaiver: true } } });
+      }
+      if (url === "/students/registered-summary") {
+        return Promise.resolve({
+          data: {
+            data: {
+              counts: { READY: 0, AWAITING_PAYMENT: 1, WAIVER_PENDING: 0, DISPUTE_HOLD: 0 },
+              stats: { total: 1, byDepartment: {}, byCourse: {}, byYear: {} },
+            },
+          },
+        });
+      }
+      return Promise.resolve({
+        data: {
+          data: [
+            {
+              _id: "stud_inflight",
+              fullName: "Inflight Student",
+              email: "inflight@test.com",
+              status: "PENDING_PAYMENT",
+              registrationFeeStatus: "PENDING_PAYMENT",
+              registrationPayment: {
+                _id: "pay_inf",
+                amount: 500,
+                currency: "INR",
+                status: "INITIATED",
+                feeConfigSnapshot: { allowManualFeeWaiver: true },
+                waiver: { status: "NONE" },
+              },
+            },
+          ],
+          pagination: { page: 1, limit: 10, total: 1, pages: 1, hasMore: false },
+        },
+      });
+    });
+
+    mockApiPost.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePost = resolve;
+        }),
+    );
+
+    await act(async () => {
+      root.render(
+        <AuthContext.Provider value={{ user: { id: "u1", role: "COLLEGE_ADMIN" } }}>
+          <PendingApprovals />
+        </AuthContext.Provider>,
+      );
+    });
+
+    const awaitingTab = Array.from(container.querySelectorAll('[role="tab"]')).find((b) =>
+      b.textContent.includes("Awaiting Fee Payment"),
+    );
+    await act(async () => {
+      awaitingTab.click();
+    });
+
+    await act(async () => {
+      container.querySelector('button[aria-label="Request Waiver"]').click();
+    });
+
+    const textarea = container.querySelector("textarea");
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype,
+        "value",
+      ).set;
+      setter.call(textarea, "Valid justification for scholarship waiver");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    const form = container.querySelector("form");
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    expect(mockApiPost).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolvePost({ data: { success: true } });
+    });
   });
 });

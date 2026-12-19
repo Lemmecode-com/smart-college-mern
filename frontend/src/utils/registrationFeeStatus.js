@@ -21,6 +21,11 @@ const BLOCKED_PAYMENT_STATUSES = new Set([
   "PARTIALLY_REFUNDED",
 ]);
 
+const BLOCKED_WAIVER_STATUSES = new Set([
+  "PENDING_APPROVAL",
+  "REQUESTED",
+]);
+
 /**
  * Returns true when an applicant's registration fee is unpaid, pending waiver,
  * disputed, charged back, or refunded — blocking admission approval.
@@ -34,5 +39,7 @@ export function isRegistrationFeeBlocked(student) {
   if (BLOCKED_FEE_STATUSES.has(student.registrationFeeStatus)) return true;
   const payStatus = student.registrationPayment?.status;
   if (payStatus && BLOCKED_PAYMENT_STATUSES.has(payStatus)) return true;
+  const waiverStatus = student.registrationPayment?.waiver?.status;
+  if (waiverStatus && BLOCKED_WAIVER_STATUSES.has(waiverStatus)) return true;
   return false;
 }

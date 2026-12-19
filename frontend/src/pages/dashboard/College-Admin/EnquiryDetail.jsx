@@ -19,7 +19,6 @@ import {
   FaStickyNote,
   FaHistory,
   FaLink,
-  FaUserGraduate,
   FaSlidersH,
   FaEnvelope,
   FaCopy,
@@ -476,28 +475,6 @@ export default function EnquiryDetail() {
         subtitle={undefined}
         onBack={() => navigate(backToListPath)}
         backLabel="Back"
-        actions={
-          !isPrincipal ? (
-            <span
-              title="Coming soon"
-              data-testid="convert-tooltip-wrapper"
-              className="d-inline-block"
-            >
-              <Button
-                size="sm"
-                className="enq-header-btn enq-convert-btn"
-                disabled
-                title="Coming soon"
-              >
-                <FaUserGraduate className="me-1" aria-hidden="true" />
-                Convert to admission application
-                <Badge bg="light" text="dark" pill className="ms-2">
-                  Coming soon
-                </Badge>
-              </Button>
-            </span>
-          ) : null
-        }
       >
         <div className="enq-detail-header-meta">
           <div className="enq-detail-header-row enq-detail-header-number-row">
@@ -931,20 +908,6 @@ export default function EnquiryDetail() {
                     </Col>
                   )}
               </Row>
-              {answeredEntries.length > 0 && unansweredEntries.length > 0 && (
-                <div className="mt-3 pt-2 border-top">
-                  <button
-                    type="button"
-                    className="btn btn-link btn-sm text-muted p-0 text-decoration-none d-inline-flex align-items-center gap-1"
-                    onClick={() => setShowEmptyFields((prev) => !prev)}
-                  >
-                    {showEmptyFields ? <FaChevronUp size={10} /> : <FaChevronDown size={10} />}
-                    {showEmptyFields
-                      ? `Hide ${unansweredEntries.length} unanswered ${unansweredEntries.length === 1 ? "field" : "fields"}`
-                      : `Show ${unansweredEntries.length} unanswered ${unansweredEntries.length === 1 ? "field" : "fields"}`}
-                  </button>
-                </div>
-              )}
             </Card.Body>
           </Card>
         </Col>

@@ -131,8 +131,7 @@ describe("EnquiryDetail (#615 Step 7)", () => {
     const convertBtn = Array.from(container.querySelectorAll("button")).find((b) =>
       b.textContent.includes("Convert to admission application")
     );
-    expect(convertBtn.disabled).toBe(true);
-    expect(convertBtn.getAttribute("title")).toBe("Coming soon");
+    expect(convertBtn).toBeUndefined();
 
     const statusSelect = container.querySelector('select[aria-label="Enquiry status"]');
     const optionValues = Array.from(statusSelect.options).map((o) => o.value);
@@ -332,7 +331,7 @@ describe("EnquiryDetail (#615 Step 7)", () => {
     });
   });
 
-  it("hides Convert button for PRINCIPAL and shows CONVERTED option cleanly when status is CONVERTED", async () => {
+  it("shows CONVERTED option cleanly when status is CONVERTED and does not render Convert button", async () => {
     mockGetEnquiry.mockResolvedValueOnce({
       ...SAMPLE_ENQUIRY,
       status: "CONVERTED",
