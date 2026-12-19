@@ -584,7 +584,11 @@ export default function EditDepartment() {
                   <div className="form-group">
                     <label className="form-label fw-semibold">Status</label>
                     <div className="input-with-icon">
-                      <FaToggleOn className="input-icon text-success" />
+                      {formData.status === "ACTIVE" ? (
+                        <FaToggleOn className="input-icon text-success" />
+                      ) : (
+                        <FaToggleOff className="input-icon text-danger" />
+                      )}
                       <select
                         className="form-select"
                         name="status"
@@ -1166,14 +1170,14 @@ export default function EditDepartment() {
   .edit-department-page .ed-section .form-select {
     border: 1.5px solid #DCE6EF;
     border-radius: 10px;
-    background: #f7fafc;
+    background-color: #f7fafc;
     font-size: 0.88rem;
-    transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+    transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
   }
   .edit-department-page .ed-section .form-control:focus,
   .edit-department-page .ed-section .form-select:focus {
     border-color: #22B8E6;
-    background: #ffffff;
+    background-color: #ffffff;
     box-shadow: 0 0 0 4px rgba(34,184,230,0.14);
   }
 

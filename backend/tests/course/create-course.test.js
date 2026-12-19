@@ -660,4 +660,46 @@ describe("CRS-TC-004 — Update Course durationYears Recalculation (Issue #413)"
     expect(res.body.data.course.durationYears).toBe(3);
     expect(res.body.data.course.durationSemesters).toBe(6);
   });
+
+  it("rejects empty/invalid course code and normalizes trimmed manual code on create & update", async () => {
+    await agent
+      .post("/api/courses")
+      .send({
+        department_id: dept._id,
+        name: "BSc Biology",
+        code: "   ",
+        type: "THEORY",
+        programLevel: "UG",
+        durationSemesters: 6,
+        credits: 120,
+        maxStudents: 40,
+      })
+      .expect(400);
+
+    const created = await agent
+      .post("/api/courses")
+      .send({
+        department_id: dept._id,
+        name: "BSc Biology",
+        code: "  sci-bio  ",
+        type: "THEORY",
+        programLevel: "UG",
+        durationSemesters: 6,
+        credits: 120,
+        maxStudents: 40,
+      })
+      .expect(201);
+    expect(created.body.data.course.code).toBe("SCI-BIO");
+
+    await agent
+      .put(`/api/courses/${created.body.data.course._id}`)
+      .send({ code: "" })
+      .expect(400);
+
+    const updated = await agent
+      .put(`/api/courses/${created.body.data.course._id}`)
+      .send({ code: " bsc-bio-2 " })
+      .expect(200);
+    expect(updated.body.data.course.code).toBe("BSC-BIO-2");
+  });
 });

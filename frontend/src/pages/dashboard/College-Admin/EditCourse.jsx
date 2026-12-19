@@ -111,10 +111,11 @@ export default function EditCourse() {
 
   /* ================= HANDLER ================= */
   const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value
-    });
+    const { name, value } = e.target;
+    setFormData((prev) => ({
+      ...prev,
+      [name]: name === "code" ? value.replace(/\s+/g, "").toUpperCase() : value
+    }));
   };
 
   /* ================= UPDATE ================= */
@@ -127,6 +128,15 @@ export default function EditCourse() {
     e.preventDefault();
     setSaving(true);
     setError("");
+
+    const normalizedCode = String(formData.code || "").trim().toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9_-]{1,19}$/.test(normalizedCode)) {
+      setError(
+        "Course code must be 2-20 characters using letters, numbers, hyphens, or underscores"
+      );
+      setSaving(false);
+      return;
+    }
 
     const maxStudentsNum = Number(formData.maxStudents);
     if (
@@ -179,7 +189,7 @@ export default function EditCourse() {
     try {
       await api.put(`/courses/${id}`, {
         name: formData.name,
-        code: formData.code,
+        code: normalizedCode,
         type: formData.type,
         status: formData.status,
         programLevel: formData.programLevel,

@@ -21,8 +21,55 @@ import {
   FaUsers,
   FaClock,
   FaAward,
-  FaCalendarAlt
+  FaCalendarAlt,
+  FaMagic,
+  FaKeyboard
 } from "react-icons/fa";
+
+const COURSE_CODE_REGEX = /^[A-Z0-9][A-Z0-9_-]{1,19}$/;
+const STOP_WORDS = new Set(["OF", "IN", "AND", "FOR", "THE", "TO"]);
+
+const generateCourseCode = (department, courseName) => {
+  if (!department || !courseName) return "";
+
+  const deptFromCode = String(department.code || "")
+    .replace(/[^a-zA-Z0-9]/g, "")
+    .substring(0, 4)
+    .toUpperCase();
+  const deptFromName = String(department.name || "")
+    .replace(/[^a-zA-Z0-9]/g, "")
+    .substring(0, 3)
+    .toUpperCase();
+  const deptPrefix = deptFromCode || deptFromName;
+
+  const words = String(courseName)
+    .replace(/\./g, "")
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .trim()
+    .split(/\s+/)
+    .map((w) => w.toUpperCase())
+    .filter((w) => w.length > 0 && !STOP_WORDS.has(w));
+
+  let courseSuffix = "";
+  if (words.length === 1) {
+    courseSuffix = words[0].substring(0, 4);
+  } else if (words.length > 1) {
+    const leadingInitials = words
+      .slice(0, -1)
+      .map((w) => w.charAt(0))
+      .join("");
+    const lastSegment = words[words.length - 1].substring(0, 3);
+    courseSuffix = `${leadingInitials}${lastSegment}`.substring(0, 6);
+  } else {
+    courseSuffix = String(courseName)
+      .replace(/[^a-zA-Z0-9]/g, "")
+      .substring(0, 3)
+      .toUpperCase();
+  }
+
+  if (!deptPrefix || !courseSuffix) return "";
+  return `${deptPrefix}-${courseSuffix}`.substring(0, 20);
+};
 
 const PROGRAM_LEVEL_OPTIONS = [
   { value: "UG", label: "Undergraduate (UG)" },
@@ -78,6 +125,7 @@ export default function AddCourse() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [showCodePreview, setShowCodePreview] = useState(false);
+  const [isAutoCode, setIsAutoCode] = useState(true);
 
   /* ================= LOAD DEPARTMENTS ================= */
   useEffect(() => {
@@ -120,61 +168,78 @@ export default function AddCourse() {
 
   /* ================= AUTO-GENERATE COURSE CODE ================= */
   useEffect(() => {
-    if (formData.department_id && formData.name) {
+    if (isAutoCode && formData.department_id && formData.name) {
       const selectedDept = departments.find(
-        (dep) => dep._id === formData.department_id
+        (dep) => String(dep._id) === String(formData.department_id)
       );
 
       if (selectedDept) {
-        // Get first 3 letters of department name
-        const deptPrefix = selectedDept.name
-          .replace(/\s+/g, "")
-          .substring(0, 3)
-          .toUpperCase();
-
-        // Get first 2 letters of course name
-        const coursePrefix = formData.name
-          .replace(/\s+/g, "")
-          .substring(0, 2)
-          .toUpperCase();
-
-        // Generate code: DEPT-CRSE
-        const generatedCode = `${deptPrefix}-${coursePrefix}`;
+        const generatedCode = generateCourseCode(selectedDept, formData.name);
 
         setFormData((prev) => ({
           ...prev,
           code: generatedCode
         }));
 
-        setShowCodePreview(true);
-        setTimeout(() => setShowCodePreview(false), 2000);
+        if (generatedCode) {
+          setShowCodePreview(true);
+          const timer = setTimeout(() => setShowCodePreview(false), 2000);
+          return () => clearTimeout(timer);
+        }
       }
     }
-  }, [formData.department_id, formData.name, departments]);
+    return undefined;
+  }, [isAutoCode, formData.department_id, formData.name, departments]);
+
+  /* ================= TOGGLE CODE MODE ================= */
+  const toggleCodeMode = () => {
+    if (isAutoCode) {
+      setIsAutoCode(false);
+    } else {
+      setIsAutoCode(true);
+      const selectedDept = departments.find(
+        (dep) => String(dep._id) === String(formData.department_id)
+      );
+      if (selectedDept && formData.name) {
+        const generatedCode = generateCourseCode(selectedDept, formData.name);
+        setFormData((prev) => ({ ...prev, code: generatedCode }));
+      }
+    }
+  };
 
   /* ================= HANDLER ================= */
   const handleChange = (e) => {
     const { name, value } = e.target;
+
+    if (name === "code") {
+      if (isAutoCode) return;
+      const sanitizedCode = value.replace(/\s+/g, "").toUpperCase();
+      setFormData((prev) => ({
+        ...prev,
+        code: sanitizedCode
+      }));
+      return;
+    }
 
     setFormData((prev) => ({
       ...prev,
       [name]: value
     }));
 
-    // Reset code when department or name changes.
+    // Reset auto-generated code when department or name changes (preserve manual edits).
     // Selecting a department also clears the program level when it is not offered there.
     if (name === "department_id") {
       const dept = departments.find((dep) => String(dep._id) === String(value));
       const offered = normalizeProgramLevels(dept?.programsOffered);
       setFormData((prev) => ({
         ...prev,
-        code: "",
+        ...(isAutoCode ? { code: "" } : {}),
         ...(offered.length &&
         !offered.includes(String(prev.programLevel).toUpperCase())
           ? { programLevel: "" }
           : {}),
       }));
-    } else if (name === "name") {
+    } else if (name === "name" && isAutoCode) {
       setFormData((prev) => ({
         ...prev,
         code: ""
@@ -211,6 +276,18 @@ export default function AddCourse() {
       return;
     }
 
+    const normalizedCode = String(formData.code || "").trim().toUpperCase();
+    if (!normalizedCode) {
+      setError("Please enter a course code");
+      return;
+    }
+    if (!COURSE_CODE_REGEX.test(normalizedCode)) {
+      setError(
+        "Course code must be 2-20 characters using letters, numbers, hyphens, or underscores"
+      );
+      return;
+    }
+
     if (!formData.durationSemesters || !formData.credits || !formData.maxStudents) {
       setError("Please fill all required fields");
       return;
@@ -240,7 +317,7 @@ export default function AddCourse() {
       await api.post("/courses", {
         department_id: formData.department_id,
         name: formData.name.trim(),
-        code: formData.code,
+        code: normalizedCode,
         type: formData.type,
         status: formData.status,
         programLevel: formData.programLevel,
@@ -267,7 +344,9 @@ export default function AddCourse() {
           errorCode,
         });
       } else if (errorCode === "DUPLICATE_COURSE_CODE") {
-        setError("duplicate course code");
+        setError(
+          `Course code "${normalizedCode}" already exists in this department. Switch to Manual mode to enter a unique code.`
+        );
       } else {
         setError(
           errorMessage ||
@@ -453,30 +532,55 @@ if (loadingDeps) {
                 </div>
               </div>
 
-              {/* AUTO-GENERATED CODE */}
+              {/* COURSE CODE (AUTO / MANUAL) */}
               <div className="col-md-4">
                 <div className="form-group">
-                  <label className="form-label">
-                    <FaAward className="me-2 label-icon" />
-                    Course Code
-                  </label>
+                  <div className="d-flex justify-content-between align-items-center mb-2">
+                    <label className="form-label mb-0">
+                      <FaAward className="me-2 label-icon" />
+                      Course Code <span className="text-danger">*</span>
+                    </label>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${isAutoCode ? "btn-primary" : "btn-outline-secondary"}`}
+                      onClick={toggleCodeMode}
+                      title={isAutoCode ? "Switch to manual entry" : "Switch to auto-generate"}
+                      aria-label={isAutoCode ? "Switch to manual course code" : "Switch to auto-generate course code"}
+                    >
+                      {isAutoCode ? (
+                        <>
+                          <FaMagic className="me-1" /> Auto
+                        </>
+                      ) : (
+                        <>
+                          <FaKeyboard className="me-1" /> Manual
+                        </>
+                      )}
+                    </button>
+                  </div>
                   <div className={`code-preview ${showCodePreview ? 'code-blink' : ''}`}>
                     <input
                       type="text"
                       className="form-control form-control-lg"
                       name="code"
                       value={formData.code}
-                      readOnly
-                      placeholder="Auto-generated"
+                      onChange={handleChange}
+                      readOnly={isAutoCode}
+                      maxLength={20}
+                      style={{ textTransform: "uppercase" }}
+                      placeholder={isAutoCode ? "Auto-generated" : "e.g., BSC-BIO"}
+                      required
                     />
                     {formData.code && (
                       <span className="code-badge">
-                        Auto
+                        {isAutoCode ? "Auto" : "Manual"}
                       </span>
                     )}
                   </div>
                   <small className="text-muted">
-                    Auto-generated from department and course name
+                    {isAutoCode
+                      ? "Auto-generated from department and course name. Click Auto to enter manually."
+                      : "Enter 2-20 characters (letters, numbers, - or _). Click Manual to revert to Auto."}
                   </small>
                 </div>
               </div>

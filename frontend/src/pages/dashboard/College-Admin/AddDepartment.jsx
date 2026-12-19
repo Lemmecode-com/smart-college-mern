@@ -478,7 +478,11 @@ export default function AddDepartment() {
                   <div className="form-group">
                     <label className="form-label fw-semibold">Status</label>
                     <div className="input-with-icon">
-                      <FaToggleOn className="input-icon text-success" />
+                      {formData.status === "ACTIVE" ? (
+                        <FaToggleOn className="input-icon text-success" />
+                      ) : (
+                        <FaToggleOff className="input-icon text-danger" />
+                      )}
                       <select
                         className="form-select"
                         name="status"

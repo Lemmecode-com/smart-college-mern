@@ -14,6 +14,23 @@ const {
   getCourseOccupiedSeatsCount,
 } = require("../services/departmentIntake.service");
 
+const COURSE_CODE_REGEX = /^[A-Z0-9][A-Z0-9_-]{1,19}$/;
+
+const normalizeCourseCode = (rawCode) => {
+  const cleaned = typeof rawCode === "string" ? rawCode.trim().toUpperCase() : "";
+  if (!cleaned) {
+    throw new AppError("Course code is required", 400, "COURSE_CODE_REQUIRED");
+  }
+  if (!COURSE_CODE_REGEX.test(cleaned)) {
+    throw new AppError(
+      "Course code must be 2-20 characters using letters, numbers, hyphens, or underscores",
+      400,
+      "INVALID_COURSE_CODE"
+    );
+  }
+  return cleaned;
+};
+
 // Department programsOffered uses UG/PG/Diploma/PhD; course programLevel uses uppercase enum
 const normalizeProgramLevels = (levels) =>
   (Array.isArray(levels) ? levels : [])
@@ -96,11 +113,13 @@ exports.createCourse = async (req, res, next) => {
     console.warn(`⚠️ Creating advanced program "${name}" with ${durationSemesters} semesters`);
   }
 
+  const normalizedCode = normalizeCourseCode(code);
+
   // ✅ Check for duplicate course code in the same department
   const duplicate = await Course.findOne({
     college_id: req.college_id,
     department_id,
-    code: code.toUpperCase()
+    code: normalizedCode
   });
 
   if (duplicate) {
@@ -127,7 +146,7 @@ exports.createCourse = async (req, res, next) => {
     college_id: req.college_id,
     department_id,
     name,
-    code,
+    code: normalizedCode,
     type,
     status: normalizedStatus,
     isActive: isActiveCourse,
@@ -327,9 +346,11 @@ exports.updateCourse = async (req, res, next) => {
       ? String(department_id)
       : String(existingCourse.department_id);
     const departmentChanged = targetDepartmentId !== String(existingCourse.department_id);
+    const hasIncomingCode = code !== undefined;
+    const normalizedCode = hasIncomingCode ? normalizeCourseCode(code) : null;
 
-    if (code || department_id) {
-      const targetCode = code ? code.toUpperCase() : existingCourse.code;
+    if (hasIncomingCode || department_id) {
+      const targetCode = normalizedCode || existingCourse.code;
 
       const duplicate = await Course.findOne({
         _id: { $ne: req.params.id },
@@ -415,6 +436,9 @@ exports.updateCourse = async (req, res, next) => {
 
     // Strip durationYears — the pre('findOneAndUpdate') hook on the model owns this field
     const { durationYears: _stripped, ...updatePayload } = req.body;
+    if (hasIncomingCode) {
+      updatePayload.code = normalizedCode;
+    }
     if (req.body.status !== undefined) {
       updatePayload.status = normalizedIncomingStatus;
       if (req.body.isActive === undefined) {

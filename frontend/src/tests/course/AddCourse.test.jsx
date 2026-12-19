@@ -166,4 +166,65 @@ describe("AddCourse — Department Intake Quota Display & Client Validation (#59
     expect(postedPayload.maxStudents).toBe(30);
     expect(container.textContent).toContain("Course created successfully!");
   });
+
+  it("generates distinct auto codes for similar course names and supports Manual code entry", async () => {
+    mock.onGet("/departments").reply(200, {
+      success: true,
+      data: {
+        departments: [
+          {
+            _id: "dept-sci",
+            name: "Science",
+            code: "SCI",
+            sanctionedStudentIntake: 120,
+            allocatedCourseCapacity: 0,
+            remainingIntake: 120,
+          },
+        ],
+      },
+    });
+
+    await renderPage();
+
+    await setInput('select[name="department_id"]', "dept-sci");
+    await setInput('input[name="name"]', "Bachelor of Science (Biology)");
+    expect(container.querySelector('input[name="code"]').value).toBe("SCI-BSBIO");
+
+    await setInput('input[name="name"]', "Bachelor of Science (Chemistry)");
+    expect(container.querySelector('input[name="code"]').value).toBe("SCI-BSCHE");
+
+    // Switch to Manual mode and type a custom code
+    const toggleBtn = container.querySelector('button[aria-label="Switch to manual course code"]');
+    expect(toggleBtn).toBeTruthy();
+    await act(async () => {
+      toggleBtn.click();
+    });
+
+    const codeInput = container.querySelector('input[name="code"]');
+    expect(codeInput.readOnly).toBe(false);
+    await setInput('input[name="code"]', "bsc-bio-1");
+    expect(codeInput.value).toBe("BSC-BIO-1");
+
+    // Editing course name in Manual mode must preserve manual code
+    await setInput('input[name="name"]', "Bachelor of Science (Botany)");
+    expect(container.querySelector('input[name="code"]').value).toBe("BSC-BIO-1");
+
+    await setInput('input[name="durationSemesters"]', "6");
+    await setInput('input[name="credits"]', "120");
+    await setInput('input[name="maxStudents"]', "30");
+
+    let postedPayload = null;
+    mock.onPost("/courses").reply((config) => {
+      postedPayload = JSON.parse(config.data);
+      return [201, { success: true, data: { course: { _id: "c-man" } } }];
+    });
+
+    const form = container.querySelector("form");
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await flushPromises();
+    });
+
+    expect(postedPayload?.code).toBe("BSC-BIO-1");
+  });
 });

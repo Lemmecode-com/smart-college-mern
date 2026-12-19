@@ -1333,7 +1333,7 @@ const GeneralSetting = () => {
 
         .general-settings-page .form-input:disabled,
         .general-settings-page .form-select:disabled {
-          background: #f1f5f9;
+          background-color: #f1f5f9;
           color: #64748b;
           cursor: not-allowed;
         }
