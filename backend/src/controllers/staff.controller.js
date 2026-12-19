@@ -25,6 +25,35 @@ const teacherCreationService = require("../services/teacherCreation.service");
 const teacherSubjectAssignmentService = require("../services/teacherSubjectAssignment.service");
 const normalizeEmail = require("../utils/normalizeEmail");
 
+const parseSubjectIdList = (subjectIds, legacySubjectId = null) => {
+  const raw =
+    subjectIds !== undefined && subjectIds !== null
+      ? subjectIds
+      : legacySubjectId;
+
+  let list = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === "string") {
+    list = raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  } else if (raw) {
+    list = [raw];
+  }
+
+  const seen = new Set();
+  const deduped = [];
+  for (const id of list) {
+    const str = String(id || "").trim();
+    if (!str || seen.has(str)) continue;
+    seen.add(str);
+    deduped.push(str);
+  }
+  return deduped;
+};
+
 /**
  * Generate a random temporary password
  */
@@ -86,11 +115,13 @@ const generateTempPassword = (length = 10) => {
 
       // ─── HOD Teaching Assignment Validation ───
       let validatedCourseId = null;
-      let validatedSubjectId = null;
+      let validatedHodSubjectIds = [];
 
       if (role === "HOD") {
+        const requestedHodSubjectIds = parseSubjectIdList(subjectIds, subjectId);
+
         // Subject requires Course
-        if (subjectId && !courseId) {
+        if (requestedHodSubjectIds.length > 0 && !courseId) {
           return next(new AppError(
             "Please select a course before assigning a subject.",
             400,
@@ -118,24 +149,53 @@ const generateTempPassword = (length = 10) => {
           validatedCourseId = courseId;
         }
 
-        // Validate Subject belongs to selected Course
-        if (subjectId) {
+        // Validate every Subject belongs to selected Course, Department, College, is ACTIVE, and unassigned
+        if (requestedHodSubjectIds.length > 0) {
           const Subject = require("../models/subject.model");
-          const subject = await Subject.findOne({
-            _id: subjectId,
-            course_id: courseId,
-            college_id: req.user.college_id,
-          });
+          for (const subjId of requestedHodSubjectIds) {
+            const subject = await Subject.findOne({
+              _id: subjId,
+              course_id: courseId,
+              college_id: req.user.college_id,
+            });
 
-          if (!subject) {
-            return next(new AppError(
-              "Selected subject does not belong to the selected course",
-              400,
-              "SUBJECT_NOT_IN_COURSE"
-            ));
+            if (!subject) {
+              return next(new AppError(
+                "Selected subject does not belong to the selected course",
+                400,
+                "SUBJECT_NOT_IN_COURSE"
+              ));
+            }
+
+            if (
+              subject.department_id &&
+              subject.department_id.toString() !== departmentId.toString()
+            ) {
+              return next(new AppError(
+                "Selected subject does not belong to this department",
+                400,
+                "SUBJECT_NOT_IN_DEPARTMENT"
+              ));
+            }
+
+            if (subject.status !== "ACTIVE") {
+              return next(new AppError(
+                "One or more selected subjects are inactive",
+                400,
+                "SUBJECT_INACTIVE"
+              ));
+            }
+
+            if (subject.teacher_id) {
+              return next(new AppError(
+                `Subject "${subject.name}" is already assigned to another teacher`,
+                409,
+                "SUBJECT_ALREADY_ASSIGNED"
+              ));
+            }
+
+            validatedHodSubjectIds.push(subjId);
           }
-
-          validatedSubjectId = subjectId;
         }
       }
 
@@ -353,16 +413,6 @@ const generateTempPassword = (length = 10) => {
              { hod_id: teacher._id },
             { session, new: true }
           );
-
-          // Assign subject to the new HOD teacher if provided
-          if (validatedSubjectId) {
-            const Subject = require("../models/subject.model");
-            await Subject.findOneAndUpdate(
-              { _id: validatedSubjectId, college_id: req.user.college_id },
-              { teacher_id: teacher._id },
-              { session, new: true }
-            );
-          }
         }
 
         // If role is TEACHER, create Teacher record
@@ -412,27 +462,28 @@ files: req.files || {},
 
     const { user, teacher } = txResult;
 
-    // ─── TEACHER Subject Assignment ───
+    // ─── TEACHER & HOD Subject Assignment ───
     // After the Teacher is successfully created (transaction committed),
     // assign the pre-validated subjects using the existing assignment service.
-    // This reuses teacherSubjectAssignment.service.js — no duplicated logic.
-    // Subject assignment is optional; if it fails the Teacher is still valid.
+    // This keeps Subject.teacher_id and Teacher.subjects[] synchronized.
+    const subjectsToAssign =
+      role === "HOD" ? validatedHodSubjectIds : validatedSubjectIds;
     let subjectAssignmentResult = null;
-    if (role === "TEACHER" && teacher && validatedSubjectIds.length > 0) {
+    if ((role === "TEACHER" || role === "HOD") && teacher && subjectsToAssign.length > 0) {
       try {
         subjectAssignmentResult = await teacherSubjectAssignmentService.bulkAssignSubjects(
           teacher._id,
-          validatedSubjectIds,
+          subjectsToAssign,
           req.user.college_id,
         );
         if (subjectAssignmentResult.errors && subjectAssignmentResult.errors.length > 0) {
           console.error(
-            "Subject assignment had errors for new teacher:",
+            `Subject assignment had errors for new ${role}:`,
             subjectAssignmentResult.errors.map((e) => e.message).join("; "),
           );
         }
       } catch (assignErr) {
-        console.error("Subject assignment failed for new teacher:", assignErr.message);
+        console.error(`Subject assignment failed for new ${role}:`, assignErr.message);
       }
     }
 
@@ -514,7 +565,7 @@ files: req.files || {},
            id: teacher._id,
            employeeId: teacher.employeeId,
            subjectsAssigned: subjectAssignmentResult
-             ? subjectAssignmentResult.assigned
+             ? (subjectAssignmentResult.results?.length ?? subjectAssignmentResult.assigned ?? 0)
              : 0,
            subjectAssignmentErrors: subjectAssignmentResult && subjectAssignmentResult.errors?.length > 0
              ? subjectAssignmentResult.errors
@@ -906,7 +957,14 @@ exports.updateStaffProfile = async (req, res, next) => {
       );
 
       // ─── HOD Teaching Assignment Update (COLLEGE_ADMIN only) ───
-      if (user.role === "HOD" && req.user.role === ROLE.COLLEGE_ADMIN) {
+      const hasTeachingAssignmentUpdate =
+        "courseId" in updateData ||
+        "subjectIds" in updateData ||
+        "subjectId" in updateData ||
+        "previousSubjectId" in updateData;
+
+      if (user.role === "HOD" && req.user.role === ROLE.COLLEGE_ADMIN && hasTeachingAssignmentUpdate) {
+        const mongoose = require("mongoose");
         const Teacher = require("../models/teacher.model");
         const Course = require("../models/course.model");
         const Subject = require("../models/subject.model");
@@ -917,25 +975,34 @@ exports.updateStaffProfile = async (req, res, next) => {
         });
 
         if (!hodTeacher) {
-          return next(new AppError("HOD teacher record not found", 404, "HOD_TEACHER_NOT_FOUND"));
+          throw new AppError("HOD teacher record not found", 404, "HOD_TEACHER_NOT_FOUND");
         }
 
         const hodDepartmentId = hodTeacher.department_id;
         const incomingCourseId = updateData.courseId;
-        const incomingSubjectId = updateData.subjectId;
+        const hasSubjectIdsField = updateData.subjectIds !== undefined;
+        const hasSubjectIdField = updateData.subjectId !== undefined;
+        const requestedSubjectIds = hasSubjectIdsField
+          ? parseSubjectIdList(updateData.subjectIds)
+          : hasSubjectIdField
+            ? parseSubjectIdList(null, updateData.subjectId)
+            : null;
 
         // Subject requires Course
-        if (incomingSubjectId && !incomingCourseId) {
-          return next(new AppError(
+        if (requestedSubjectIds && requestedSubjectIds.length > 0 && !incomingCourseId) {
+          throw new AppError(
             "Please select a course before assigning a subject.",
             400,
             "SUBJECT_WITHOUT_COURSE"
-          ));
+          );
         }
 
         // Validate Course belongs to HOD's department
         let finalCourseId = null;
         if (incomingCourseId) {
+          if (!mongoose.Types.ObjectId.isValid(incomingCourseId)) {
+            throw new AppError("Invalid course ID", 400, "INVALID_COURSE_ID");
+          }
           const course = await Course.findOne({
             _id: incomingCourseId,
             department_id: hodDepartmentId,
@@ -943,61 +1010,144 @@ exports.updateStaffProfile = async (req, res, next) => {
           });
 
           if (!course) {
-            return next(new AppError(
+            throw new AppError(
               "Selected course does not belong to this department",
               404,
               "COURSE_NOT_IN_DEPARTMENT"
-            ));
+            );
           }
 
           finalCourseId = incomingCourseId;
         }
 
-        // Validate Subject belongs to selected Course
-        let finalSubjectId = null;
-        if (incomingSubjectId) {
+        const currentlyAssignedSubjects = await Subject.find({
+          teacher_id: hodTeacher._id,
+          college_id: req.user.college_id,
+        }).select("_id course_id");
+        const currentAssignedIds = currentlyAssignedSubjects.map((s) => s._id.toString());
+
+        const previousCourseId = hodTeacher.courses?.[0]?.toString() || null;
+        const courseChangedOrCleared =
+          "courseId" in updateData &&
+          String(finalCourseId || "") !== String(previousCourseId || "");
+
+        // Determine target subject IDs after update
+        let targetSubjectIds;
+        if (requestedSubjectIds !== null) {
+          targetSubjectIds = requestedSubjectIds;
+        } else if (courseChangedOrCleared) {
+          // Course changed or cleared without passing subjects -> unassign old course's subjects
+          targetSubjectIds = [];
+        } else {
+          targetSubjectIds = currentAssignedIds;
+        }
+
+        // Legacy previousSubjectId support if provided alongside no subjectIds array
+        if (
+          updateData.previousSubjectId &&
+          !hasSubjectIdsField &&
+          targetSubjectIds.includes(String(updateData.previousSubjectId)) &&
+          String(updateData.previousSubjectId) !== String(updateData.subjectId || "")
+        ) {
+          targetSubjectIds = targetSubjectIds.filter(
+            (sid) => sid !== String(updateData.previousSubjectId),
+          );
+        }
+
+        // Validate every requested subject
+        for (const subjId of targetSubjectIds) {
+          if (!mongoose.Types.ObjectId.isValid(subjId)) {
+            throw new AppError("One or more subjectIds are invalid", 400, "INVALID_SUBJECT");
+          }
+
           const subject = await Subject.findOne({
-            _id: incomingSubjectId,
-            course_id: incomingCourseId,
+            _id: subjId,
+            course_id: finalCourseId,
             college_id: req.user.college_id,
           });
 
           if (!subject) {
-            return next(new AppError(
+            throw new AppError(
               "Selected subject does not belong to the selected course",
               404,
               "SUBJECT_NOT_IN_COURSE"
-            ));
+            );
           }
 
-          finalSubjectId = incomingSubjectId;
+          if (
+            subject.department_id &&
+            subject.department_id.toString() !== hodDepartmentId.toString()
+          ) {
+            throw new AppError(
+              "Selected subject does not belong to this department",
+              400,
+              "SUBJECT_NOT_IN_DEPARTMENT"
+            );
+          }
+
+          if (subject.status !== "ACTIVE") {
+            throw new AppError(
+              "One or more selected subjects are inactive",
+              400,
+              "SUBJECT_INACTIVE"
+            );
+          }
+
+          if (
+            subject.teacher_id &&
+            subject.teacher_id.toString() !== hodTeacher._id.toString()
+          ) {
+            throw new AppError(
+              `Subject "${subject.name}" is already assigned to another teacher`,
+              409,
+              "SUBJECT_ALREADY_ASSIGNED"
+            );
+          }
         }
 
-        // Update Teacher's courses array
+        const currentSet = new Set(currentAssignedIds);
+        const targetSet = new Set(targetSubjectIds.map(String));
+
+        const toRemove = currentAssignedIds.filter((sid) => !targetSet.has(sid));
+        const toAdd = Array.from(targetSet).filter((sid) => !currentSet.has(sid));
+
+        if (toRemove.length > 0) {
+          await Subject.updateMany(
+            {
+              _id: { $in: toRemove },
+              college_id: req.user.college_id,
+              teacher_id: hodTeacher._id,
+            },
+            { $unset: { teacher_id: 1 } },
+            { session }
+          );
+        }
+
+        if (toAdd.length > 0) {
+          await Subject.updateMany(
+            {
+              _id: { $in: toAdd },
+              college_id: req.user.college_id,
+              $or: [
+                { teacher_id: null },
+                { teacher_id: { $exists: false } },
+                { teacher_id: hodTeacher._id },
+              ],
+            },
+            { $set: { teacher_id: hodTeacher._id } },
+            { session }
+          );
+        }
+
+        // Update Teacher's courses and subjects arrays atomically
         await Teacher.findByIdAndUpdate(
           hodTeacher._id,
-          { courses: finalCourseId ? [finalCourseId] : [] },
+          {
+            courses: finalCourseId ? [finalCourseId] : [],
+            subjects: Array.from(targetSet),
+          },
           { session, new: true }
         );
-
-        // Clear previous subject assignment if subject changed or removed
-        const previousSubjectId = updateData.previousSubjectId;
-        if (previousSubjectId && previousSubjectId !== finalSubjectId) {
-          await Subject.findOneAndUpdate(
-            { _id: previousSubjectId, teacher_id: hodTeacher._id },
-            { $unset: { teacher_id: 1 } },
-            { session, new: true }
-          );
-        }
-
-        // Assign new subject if provided
-        if (finalSubjectId) {
-          await Subject.findOneAndUpdate(
-            { _id: finalSubjectId, college_id: req.user.college_id },
-            { teacher_id: hodTeacher._id },
-            { session, new: true }
-          );
-        }
       }
 
       await session.commitTransaction();

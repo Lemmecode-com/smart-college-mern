@@ -6,6 +6,7 @@ import Loading from "../../../components/Loading";
 import Breadcrumb from "../../../components/Breadcrumb";
 import ApiError from "../../../components/ApiError";
 import ChangeEmailModal from "../../../components/ChangeEmailModal";
+import SubjectMultiSelect from "../../../components/SubjectMultiSelect";
 import { logger } from "../../../utils/logger";
 import { motion, AnimatePresence } from "framer-motion"; // eslint-disable-line no-unused-vars
 import "../College-Admin/Dashboard.css";
@@ -201,8 +202,8 @@ export default function EditStaffProfile() {
   const [courses, setCourses] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [selectedCourse, setSelectedCourse] = useState("");
-  const [selectedSubject, setSelectedSubject] = useState("");
-  const [previousSubjectId, setPreviousSubjectId] = useState("");
+  const [selectedSubjects, setSelectedSubjects] = useState([]);
+  const [hodTeacherId, setHodTeacherId] = useState(null);
   const [isCurrentlyHOD, setIsCurrentlyHOD] = useState(false);
 
   const [loading, setLoading] = useState(true);
@@ -255,10 +256,12 @@ export default function EditStaffProfile() {
         // Load HOD teaching data if applicable
         if (isCurrentlyHOD && p.teacher && !isSelfEdit) {
           const teacher = p.teacher;
+          setHodTeacherId(teacher.id || teacher._id || null);
           setSelectedCourse(teacher.courses?.[0]?._id || teacher.courses?.[0] || "");
-          const currentSubject = teacher.subjects?.[0];
-          setSelectedSubject(currentSubject?._id || "");
-          setPreviousSubjectId(currentSubject?._id || "");
+          const assignedSubjectIds = (teacher.subjects || [])
+            .map((s) => String(s?._id || s))
+            .filter(Boolean);
+          setSelectedSubjects(assignedSubjectIds);
 
           // Fetch courses for HOD's department
           if (teacher.departmentId) {
@@ -297,18 +300,26 @@ export default function EditStaffProfile() {
   }, [actualUserId, fetchProfile]);
 
   // Fetch subjects when course changes (HOD admin edit only)
+  // Does NOT reset selectedSubjects here so initial profile load preserves pre-selected subjects;
+  // user-driven course changes clear selectedSubjects in handleChange.
   useEffect(() => {
     if (formData.role === "HOD" && selectedCourse && !isSelfEdit) {
       api.get(`/subjects/course/${selectedCourse}`)
         .then(res => {
-          const subjectsData = Array.isArray(res.data) ? res.data : [];
-          setSubjects(subjectsData);
+          const subjectsData = Array.isArray(res.data)
+            ? res.data
+            : Array.isArray(res.data?.subjects)
+              ? res.data.subjects
+              : [];
+          const activeSubjects = subjectsData.filter(
+            (s) => s.status === "ACTIVE" || s.status === undefined,
+          );
+          setSubjects(activeSubjects);
         })
         .catch(() => setSubjects([]));
     } else {
       setSubjects([]);
     }
-    setSelectedSubject("");
   }, [formData.role, selectedCourse, isSelfEdit]);
 
   const handleChange = (e) => {
@@ -316,10 +327,7 @@ export default function EditStaffProfile() {
 
     if (e.target.name === "course") {
       setSelectedCourse(e.target.value);
-      setSelectedSubject("");
-    }
-    if (e.target.name === "subject") {
-      setSelectedSubject(e.target.value);
+      setSelectedSubjects([]);
     }
   };
 
@@ -341,8 +349,8 @@ export default function EditStaffProfile() {
 
     // ─── HOD teaching assignment validation ───
     if (formData.role === "HOD" && !isSelfEdit) {
-      if (selectedSubject && !selectedCourse) {
-        setError("Please select a course before assigning a subject.");
+      if (selectedSubjects.length > 0 && !selectedCourse) {
+        setError("Please select a course before assigning subjects.");
         setSaving(false);
         return;
       }
@@ -357,9 +365,8 @@ export default function EditStaffProfile() {
 
       // Include HOD teaching assignments for admin edits
       if (formData.role === "HOD" && !isSelfEdit) {
-        payload.courseId = selectedCourse || undefined;
-        payload.subjectId = selectedSubject || undefined;
-        payload.previousSubjectId = previousSubjectId || undefined;
+        payload.courseId = selectedCourse || "";
+        payload.subjectIds = selectedCourse ? selectedSubjects : [];
       }
 
       logger.log("[EditStaffProfile] Submitting update for userId:", actualUserId, "payload:", payload);
@@ -684,27 +691,23 @@ export default function EditStaffProfile() {
                             </select>
                           </FormField>
                         </div>
-                        <div className="col-12 col-md-6">
+                        <div className="col-12">
                           <FormField
-                            label="Subject"
+                            label="Subjects (Optional)"
                             icon={<FaGraduationCap />}
                           >
-                            <select
-                              name="subject"
-                              value={selectedSubject}
-                              onChange={handleChange}
-                              className="form-select"
-                              disabled={!selectedCourse}
-                            >
-                              <option value="">
-                                {selectedCourse ? "Select Subject" : "Select a course first"}
-                              </option>
-                              {subjects.map((s) => (
-                                <option key={s._id} value={s._id}>
-                                  {s.name} ({s.code})
-                                </option>
-                              ))}
-                            </select>
+                            {!selectedCourse ? (
+                              <p style={{ color: "#6c757d", fontSize: "0.9rem", margin: 0 }}>
+                                Select a course first to assign subjects.
+                              </p>
+                            ) : (
+                              <SubjectMultiSelect
+                                subjects={subjects}
+                                selectedSubjects={selectedSubjects}
+                                onChange={setSelectedSubjects}
+                                currentTeacherId={hodTeacherId}
+                              />
+                            )}
                           </FormField>
                         </div>
                       </div>

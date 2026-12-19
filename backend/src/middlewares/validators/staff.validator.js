@@ -112,9 +112,40 @@ exports.validateStaffCreation = [
       return true;
     }),
 
-  // ─── Conditional TEACHER-specific validation ───
-  // Only enforced when role === "TEACHER". Other staff roles are unaffected.
+  // ─── Conditional TEACHER and HOD subject/course validation ───
   body("role").custom((value, { req }) => {
+    if (value === "HOD") {
+      if (req.body["courseId"] && !/^[a-fA-F0-9]{24}$/.test(String(req.body["courseId"]))) {
+        throw new Error("Invalid course ID");
+      }
+
+      const subjectId = req.body["subjectId"];
+      if (subjectId !== undefined && subjectId !== null && String(subjectId).trim() !== "") {
+        if (!/^[a-fA-F0-9]{24}$/.test(String(subjectId))) {
+          throw new Error("Invalid subjectId");
+        }
+      }
+
+      const subjectIds = req.body["subjectIds"];
+      if (subjectIds !== undefined && subjectIds !== null && subjectIds !== "") {
+        const list = Array.isArray(subjectIds)
+          ? subjectIds
+          : typeof subjectIds === "string"
+            ? subjectIds.split(",").map((s) => s.trim()).filter(Boolean)
+            : [subjectIds];
+        for (const sid of list) {
+          if (sid === undefined || sid === null || String(sid).trim() === "") {
+            throw new Error("subjectIds must not contain empty values");
+          }
+          if (!/^[a-fA-F0-9]{24}$/.test(String(sid))) {
+            throw new Error("One or more subjectIds are invalid");
+          }
+        }
+      }
+
+      return true;
+    }
+
     if (value !== "TEACHER") return true;
 
     for (const field of TEACHER_REQUIRED_FIELDS) {
