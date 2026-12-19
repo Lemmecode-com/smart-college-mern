@@ -619,7 +619,7 @@ export default function EnquiryDetail() {
           </div>
 
           <div className="d-flex flex-wrap align-items-center gap-2">
-            {enquiry.phone && (
+            {/* {enquiry.phone && (
               <a
                 className="enq-act-btn enq-act-btn--call"
                 href={`tel:${enquiry.phone}`}
@@ -627,7 +627,7 @@ export default function EnquiryDetail() {
                 <FaPhoneAlt aria-hidden="true" />
                 Call
               </a>
-            )}
+            )} */}
             <Button
               className="enq-act-btn"
               onClick={() => handleCopy(enquiry.enquiryNumber, "enq", "Enquiry number")}
@@ -951,8 +951,8 @@ export default function EnquiryDetail() {
 
         {/* Right Column on Desktop (First on Mobile): Workflow Controls */}
         <Col lg={4} className="order-1 order-lg-2">
-          <div className="sticky-top" style={{ top: "1rem" }}>
-            <div className="enq-side-stack">
+            <div className="enq-sticky-side">
+              <div className="enq-side-stack">
               <Card className="enq-card mb-4">
               <Card.Header className="enq-card-header">
                 <h6 className="enq-section-title">

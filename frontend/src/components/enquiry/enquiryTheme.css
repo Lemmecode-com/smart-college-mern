@@ -1579,3 +1579,39 @@
     min-height: 0;
   }
 }
+
+/* Sticky right column: stays below the app header, never above it */
+.enq-detail .enq-sticky-side {
+  position: sticky;
+  top: calc(var(--header-height) + 16px);
+  z-index: 1;
+  align-self: flex-start;
+}
+@media (max-width: 991.98px) {
+  .enq-detail .enq-sticky-side { position: static; }
+}
+
+/* Smooth Filters collapse: spacing lives on an inner wrapper so the animated element has no margin, padding or border */
+#enq-more-filters { overflow: hidden; }
+#enq-more-filters .enq-filter-panel-wrap { padding-top: 18px; }
+#enq-more-filters .enq-filter-panel { margin-top: 0; }
+#enq-more-filters.collapsing { transition: height 0.25s ease; }
+@media (prefers-reduced-motion: reduce) {
+  #enq-more-filters.collapsing { transition: none; }
+}
+
+/* Click-to-copy phone number in the list */
+.enq-table .enq-phone-copy {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin: 0; padding: 1px 6px 1px 0; border: 0; border-radius: 6px;
+  background: transparent; color: #475569; font: inherit; line-height: 1.4;
+  cursor: copy; transition: background-color .15s ease, color .15s ease;
+}
+.enq-table .enq-phone-copy svg { font-size: 0.7rem; opacity: 0; transition: opacity .15s ease; }
+.enq-table tr:hover .enq-phone-copy svg,
+.enq-table .enq-phone-copy:focus-visible svg { opacity: 0.7; }
+.enq-table .enq-phone-copy:hover { color: #0f3a4a; background: #e5f1f3; padding-left: 6px; }
+.enq-table .enq-phone-copy:focus-visible { outline: 2px solid #3db5e6; outline-offset: 2px; }
+.enq-table .enq-phone-copy.is-copied { color: #15803d; background: #dcfce7; padding-left: 6px; }
+.enq-table .enq-phone-copy.is-copied svg { opacity: 1; }
+@media (hover: none) { .enq-table .enq-phone-copy svg { opacity: 0.6; } }
