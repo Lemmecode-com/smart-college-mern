@@ -15,6 +15,7 @@ import {
   FaExclamationTriangle,
   FaUserTie,
   FaCalendarAlt,
+  FaPhoneAlt,
   FaStickyNote,
   FaHistory,
   FaLink,
@@ -365,7 +366,7 @@ export default function EnquiryDetail() {
 
   if (loading) {
     return (
-      <Container fluid className="py-3 enq-page">
+      <Container fluid className="py-3 enq-page enq-detail">
         <Loading text="Loading enquiry details..." />
       </Container>
     );
@@ -460,7 +461,7 @@ export default function EnquiryDetail() {
   ].filter((u) => Boolean(u.value));
 
   return (
-    <Container fluid className="py-3 enq-page">
+    <Container fluid className="py-3 enq-page enq-detail">
       <Breadcrumb
         items={[
           { label: "Dashboard", path: "/dashboard" },
@@ -472,9 +473,9 @@ export default function EnquiryDetail() {
       <PageHeader
         icon={FaEnvelopeOpenText}
         title={enquiry.fullName || enquiry.enquiryNumber}
-        subtitle={`Enquiry ${enquiry.enquiryNumber} • Submitted ${formatDateTime(enquiry.createdAt)}`}
+        subtitle={undefined}
         onBack={() => navigate(backToListPath)}
-        backLabel="Back to Enquiries"
+        backLabel="Back"
         actions={
           !isPrincipal ? (
             <span
@@ -484,10 +485,9 @@ export default function EnquiryDetail() {
             >
               <Button
                 size="sm"
-                className="enq-header-btn"
+                className="enq-header-btn enq-convert-btn"
                 disabled
                 title="Coming soon"
-                style={{ opacity: 0.8 }}
               >
                 <FaUserGraduate className="me-1" aria-hidden="true" />
                 Convert to admission application
@@ -499,15 +499,35 @@ export default function EnquiryDetail() {
           ) : null
         }
       >
-        <span className={`enq-status-pill enq-status-${enquiry.status}`}>
-          {formatStatusLabel(enquiry.status)}
-        </span>
-        {enquiry.isDuplicate && (
-          <Badge bg="warning" text="dark" pill>
-            <FaExclamationTriangle className="me-1" aria-hidden="true" />
-            Possible Duplicate
-          </Badge>
-        )}
+        <div className="enq-detail-header-meta">
+          <div className="enq-detail-header-row enq-detail-header-number-row">
+            <span className="enq-detail-header-enq">
+              Enquiry {enquiry.enquiryNumber}
+            </span>
+            <button
+              type="button"
+              className="enq-detail-header-copy"
+              onClick={() => handleCopy(enquiry.enquiryNumber, "enq", "Enquiry number")}
+              aria-label="Copy enquiry number"
+            >
+              {copiedKey === "enq" ? <FaCheck className="me-1" /> : <FaCopy className="me-1" />}
+            </button>
+          </div>
+          <div className="enq-detail-header-row enq-detail-header-date-row">
+            <span className="enq-detail-header-date">
+              Submitted {formatDateTime(enquiry.createdAt)}
+            </span>
+            <span className={`enq-status-pill enq-status-${enquiry.status} enq-hero-status`}>
+              {formatStatusLabel(enquiry.status)}
+            </span>
+          </div>
+          {enquiry.isDuplicate && (
+            <Badge bg="warning" text="dark" pill>
+              <FaExclamationTriangle className="me-1" aria-hidden="true" />
+              Possible Duplicate
+            </Badge>
+          )}
+        </div>
       </PageHeader>
 
       {isPrincipal && (
@@ -574,13 +594,13 @@ export default function EnquiryDetail() {
         <Card.Body className="py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
           <div className="d-flex flex-wrap align-items-center gap-2">
             {enquiry.departmentName && (
-              <Badge bg="light" text="dark" className="border fw-medium px-2 py-1">
+              <Badge bg="light" text="dark" className="border fw-medium px-2 py-1 enq-info-chip">
                 <FaBuilding className="me-1 text-muted" aria-hidden="true" />
                 {enquiry.departmentName}
               </Badge>
             )}
             {enquiry.courseName && (
-              <Badge bg="light" text="dark" className="border fw-medium px-2 py-1">
+              <Badge bg="light" text="dark" className="border fw-medium px-2 py-1 enq-info-chip">
                 <FaGraduationCap className="me-1 text-muted" aria-hidden="true" />
                 {enquiry.courseName}
               </Badge>
@@ -599,21 +619,27 @@ export default function EnquiryDetail() {
           </div>
 
           <div className="d-flex flex-wrap align-items-center gap-2">
+            {enquiry.phone && (
+              <a
+                className="enq-act-btn enq-act-btn--call"
+                href={`tel:${enquiry.phone}`}
+              >
+                <FaPhoneAlt aria-hidden="true" />
+                Call
+              </a>
+            )}
             <Button
-              size="sm"
-              variant="outline-secondary"
+              className="enq-act-btn"
               onClick={() => handleCopy(enquiry.enquiryNumber, "enq", "Enquiry number")}
               aria-label="Copy enquiry number"
             >
               {copiedKey === "enq" ? <FaCheck className="me-1" /> : <FaCopy className="me-1" />}
               {enquiry.enquiryNumber}
             </Button>
-
             {enquiry.phone && (
               <>
                 <Button
-                  size="sm"
-                  variant="outline-secondary"
+                  className="enq-act-btn"
                   onClick={() => handleCopy(enquiry.phone, "phone", "Phone number")}
                   aria-label="Copy phone number"
                 >
@@ -625,7 +651,7 @@ export default function EnquiryDetail() {
                     href={`https://wa.me/${whatsappDigits}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="btn btn-sm btn-outline-success d-inline-flex align-items-center gap-1"
+                    className="enq-act-btn enq-act-btn--wa"
                     aria-label="Message on WhatsApp"
                   >
                     <FaWhatsapp aria-hidden="true" />
@@ -634,11 +660,9 @@ export default function EnquiryDetail() {
                 )}
               </>
             )}
-
             {enquiry.email && (
               <Button
-                size="sm"
-                variant="outline-secondary"
+                className="enq-act-btn"
                 onClick={() => handleCopy(enquiry.email, "email", "Email")}
                 aria-label="Copy email address"
               >
@@ -651,7 +675,7 @@ export default function EnquiryDetail() {
       </Card>
 
       <Row className="g-4">
-        {/* Left Column on Desktop (Below Workflow on Mobile): Submitted Details, Notes, History, Source */}
+        {/* Left Column on Desktop (Below Workflow on Mobile): Submitted Details, Notes, Source */}
         <Col lg={8} className="order-2 order-lg-1">
           <Card className="enq-card mb-4">
             <Card.Header className="enq-card-header flex-wrap">
@@ -764,11 +788,11 @@ export default function EnquiryDetail() {
                   {canEdit && (
                     <div className="d-flex flex-wrap gap-1 mt-2">
                       {QUICK_NOTE_TEMPLATES.map((tpl) => (
-                        <button
-                          key={tpl}
-                          type="button"
-                          className="enq-chip-btn"
-                          style={{ fontSize: "0.72rem", padding: "0.18rem 0.55rem" }}
+                          <button
+                            key={tpl}
+                            type="button"
+                            className="enq-quicknote-chip"
+                            style={{ fontSize: "0.72rem", padding: "0.18rem 0.55rem" }}
                           onClick={() =>
                             setNoteText((prev) =>
                               prev.trim() ? `${prev.trim()} — ${tpl}` : tpl
@@ -781,35 +805,36 @@ export default function EnquiryDetail() {
                     </div>
                   )}
                 </Form.Group>
-                <Row className="g-2 align-items-end">
-                  <Col sm={6}>
+                <div className="enq-note-row">
+                  <div className="enq-note-row-field">
                     <Form.Group controlId="enquiry-note-followup">
                       <Form.Label className="small text-muted mb-1">
                         Update Next Follow-up Date (optional)
                       </Form.Label>
-                      <Form.Control
-                        type="date"
-                        min={todayStr}
-                        value={noteFollowUpDate}
-                        onChange={(e) => setNoteFollowUpDate(e.target.value)}
-                        disabled={!canEdit || submitting}
-                        aria-label="Note follow-up date"
-                      />
+                      <div className="enq-date-wrap">
+                        <Form.Control
+                          type="date"
+                          min={todayStr}
+                          value={noteFollowUpDate}
+                          onChange={(e) => setNoteFollowUpDate(e.target.value)}
+                          disabled={!canEdit || submitting}
+                          aria-label="Note follow-up date"
+                        />
+                        <FaCalendarAlt className="enq-date-icon" aria-hidden="true" />
+                      </div>
                       <Form.Text className="text-muted small">
                         Leave blank to keep the current follow-up date.
                       </Form.Text>
                     </Form.Group>
-                  </Col>
-                  <Col sm="auto">
-                    <Button
-                      type="submit"
-                      className="enq-btn-primary"
-                      disabled={!canEdit || submitting || !noteText.trim()}
-                    >
-                      Add Note
-                    </Button>
-                  </Col>
-                </Row>
+                  </div>
+                  <Button
+                    type="submit"
+                    className="enq-btn-primary"
+                    disabled={!canEdit || submitting || !noteText.trim()}
+                  >
+                    Add Note
+                  </Button>
+                </div>
               </Form>
 
               {(enquiry.notes || []).length === 0 ? (
@@ -846,48 +871,6 @@ export default function EnquiryDetail() {
                       )}
                     </div>
                   ))}
-                </div>
-              )}
-            </Card.Body>
-          </Card>
-
-          {/* History Timeline */}
-          <Card className="enq-card mb-4">
-            <Card.Header className="enq-card-header">
-              <h6 className="enq-section-title">
-                <span className="enq-section-icon" aria-hidden="true">
-                  <FaHistory />
-                </span>
-                Activity History
-              </h6>
-            </Card.Header>
-            <Card.Body className="p-3 p-md-4">
-              {(enquiry.history || []).length === 0 ? (
-                <p className="text-muted small mb-0">
-                  No history events recorded.
-                </p>
-              ) : (
-                <div className="enq-timeline">
-                  {enquiry.history.map((h) => {
-                    const detailText = formatHistoryDetail(h, staffMap);
-                    return (
-                      <div key={h._id} className="enq-timeline-item small">
-                        <span className="enq-timeline-dot" />
-                        <div className="d-flex justify-content-between flex-wrap gap-1">
-                          <span className="fw-bold text-dark">
-                            {HISTORY_EVENT_LABELS[h.eventType] || h.eventType}
-                          </span>
-                          <span className="text-muted">
-                            {formatDateTime(h.createdAt)}
-                          </span>
-                        </div>
-                        <div className="text-muted mt-1">
-                          By: {h.performedByName || "Public / System"}
-                          {detailText && <> • {detailText}</>}
-                        </div>
-                      </div>
-                    );
-                  })}
                 </div>
               )}
             </Card.Body>
@@ -969,7 +952,8 @@ export default function EnquiryDetail() {
         {/* Right Column on Desktop (First on Mobile): Workflow Controls */}
         <Col lg={4} className="order-1 order-lg-2">
           <div className="sticky-top" style={{ top: "1rem" }}>
-            <Card className="enq-card mb-4">
+            <div className="enq-side-stack">
+              <Card className="enq-card mb-4">
               <Card.Header className="enq-card-header">
                 <h6 className="enq-section-title">
                   <span className="enq-section-icon" aria-hidden="true">
@@ -978,32 +962,34 @@ export default function EnquiryDetail() {
                   Workflow Controls
                 </h6>
               </Card.Header>
-              <Card.Body className="p-3 p-md-4">
+              <Card.Body className="p-3 p-md-4 enq-wf">
                 <Form.Group className="mb-3" controlId="workflow-status-select">
-                  <Form.Label className="small fw-semibold text-muted">
+                  <Form.Label className="small fw-semibold text-muted d-block">
                     Status
                   </Form.Label>
-                  <Form.Select
-                    value={selectedStatus}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setSelectedStatus(next);
-                      handleStatusChange(next);
-                    }}
-                    disabled={!canEdit || submitting || isConverted}
-                    aria-label="Enquiry status"
-                  >
-                    {EDITABLE_ENQUIRY_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {formatStatusLabel(s)}
-                      </option>
-                    ))}
-                    {isConverted && <option value="CONVERTED">CONVERTED</option>}
-                  </Form.Select>
+                  <div className={`enq-sel enq-sel-${selectedStatus}`}>
+                    <Form.Select
+                      value={selectedStatus}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setSelectedStatus(next);
+                        handleStatusChange(next);
+                      }}
+                      disabled={!canEdit || submitting || isConverted}
+                      aria-label="Enquiry status"
+                    >
+                      {EDITABLE_ENQUIRY_STATUSES.map((s) => (
+                        <option key={s} value={s}>
+                          {formatStatusLabel(s)}
+                        </option>
+                      ))}
+                      {isConverted && <option value="CONVERTED">CONVERTED</option>}
+                    </Form.Select>
+                  </div>
                 </Form.Group>
 
                 <Form.Group className="mb-3" controlId="workflow-assignee-select">
-                  <div className="d-flex justify-content-between align-items-center mb-1">
+                  <div className="d-flex justify-content-between align-items-center enq-wf-labelrow">
                     <Form.Label className="small fw-semibold text-muted mb-0">
                       <FaUserTie className="me-1" aria-hidden="true" />
                       Assigned Staff
@@ -1044,7 +1030,7 @@ export default function EnquiryDetail() {
                 </Form.Group>
 
                 <Form.Group className="mb-2" controlId="workflow-followup-date">
-                  <div className="d-flex justify-content-between align-items-center mb-1">
+                  <div className="d-flex justify-content-between align-items-center enq-wf-labelrow">
                     <Form.Label className="small fw-semibold text-muted mb-0">
                       <FaCalendarAlt className="me-1" aria-hidden="true" />
                       Next Follow-up Date
@@ -1055,17 +1041,20 @@ export default function EnquiryDetail() {
                       </Badge>
                     )}
                   </div>
-                  <Form.Control
-                    type="date"
-                    min={todayStr}
-                    value={followUpInput}
-                    onChange={(e) => setFollowUpInput(e.target.value)}
-                    disabled={!canEdit || submitting}
-                    aria-label="Next follow-up date"
-                  />
+                  <div className="enq-date-wrap">
+                    <Form.Control
+                      type="date"
+                      min={todayStr}
+                      value={followUpInput}
+                      onChange={(e) => setFollowUpInput(e.target.value)}
+                      disabled={!canEdit || submitting}
+                      aria-label="Next follow-up date"
+                    />
+                    <FaCalendarAlt className="enq-date-icon" aria-hidden="true" />
+                  </div>
                 </Form.Group>
                 {canEdit && (
-                  <div className="d-flex flex-wrap gap-1 mb-2">
+                  <div className="enq-wf-presets">
                     {[
                       { label: "Today", offset: 0 },
                       { label: "Tomorrow", offset: 1 },
@@ -1077,8 +1066,7 @@ export default function EnquiryDetail() {
                         <button
                           key={preset.label}
                           type="button"
-                          className={`enq-chip-btn ${savedFollowUp === target ? "is-active" : ""}`}
-                          style={{ fontSize: "0.72rem", padding: "0.18rem 0.5rem" }}
+                          className="enq-preset-chip"
                           disabled={submitting}
                           onClick={() => {
                             setFollowUpInput(target);
@@ -1091,18 +1079,18 @@ export default function EnquiryDetail() {
                     })}
                   </div>
                 )}
-                <div className="d-flex gap-2">
+                <div className="enq-btn-row">
                   <Button
-                    size="sm"
-                    className={`${isFollowUpDirty ? "enq-btn-primary" : "enq-btn-outline-teal"} flex-grow-1`}
+                    variant={null}
+                    className="enq-wf-save"
                     disabled={!canEdit || submitting || !followUpInput}
                     onClick={() => handleSaveFollowUp(followUpInput)}
                   >
                     {isFollowUpDirty ? "Save Date*" : "Save Date"}
                   </Button>
                   <Button
-                    variant="outline-secondary"
-                    size="sm"
+                    variant={null}
+                    className="enq-wf-clear"
                     disabled={
                       !canEdit || submitting || !enquiry.nextFollowUpDate
                     }
@@ -1116,7 +1104,48 @@ export default function EnquiryDetail() {
                 </div>
               </Card.Body>
             </Card>
+            <Card className="enq-card mb-4">
+              <Card.Header className="enq-card-header">
+                <h6 className="enq-section-title">
+                  <span className="enq-section-icon" aria-hidden="true">
+                    <FaHistory />
+                  </span>
+                  Activity History
+                </h6>
+              </Card.Header>
+              <Card.Body className="p-3 p-md-4">
+                {(enquiry.history || []).length === 0 ? (
+                  <p className="text-muted small mb-0">
+                    No history events recorded.
+                  </p>
+                ) : (
+                  <div className="enq-timeline">
+                    {enquiry.history.map((h) => {
+                      const detailText = formatHistoryDetail(h, staffMap);
+                      return (
+                        <div key={h._id} className="enq-timeline-item small">
+                          <span className="enq-timeline-dot" />
+                          <div className="d-flex justify-content-between flex-wrap gap-1">
+                            <span className="fw-bold text-dark">
+                              {HISTORY_EVENT_LABELS[h.eventType] || h.eventType}
+                            </span>
+                            <span className="text-muted">
+                              {formatDateTime(h.createdAt)}
+                            </span>
+                          </div>
+                          <div className="text-muted mt-1">
+                            By: {h.performedByName || "Public / System"}
+                            {detailText && <> • {detailText}</>}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </Card.Body>
+            </Card>
           </div>
+        </div>
         </Col>
       </Row>
     </Container>
