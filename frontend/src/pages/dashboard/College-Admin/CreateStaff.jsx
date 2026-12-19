@@ -136,7 +136,7 @@ export default function CreateStaff() {
     emergencyContactPhone: "",
     emergencyRelation: "",
     qualification: "",
-    experienceYears: 0,
+    experienceYears: "",
   });
   const [documents, setDocuments] = useState({
     aadhaarCard: null,
@@ -418,6 +418,42 @@ export default function CreateStaff() {
     }
   };
 
+  const focusFieldForError = (message) => {
+    const text = String(message || "").toLowerCase();
+    const rules = [
+      ["full name", "name"],
+      ["email", "email"],
+      ["role", "role"],
+      ["department", "departmentId"],
+      ["course", "course"],
+      ["designation", "designation"],
+      ["qualification", "qualification"],
+      ["experience", "experienceYears"],
+      ["gender", "gender"],
+      ["blood group", "bloodGroup"],
+      ["date of birth", "dateOfBirth"],
+      ["age must", "dateOfBirth"],
+      ["address", "address"],
+      ["city", "city"],
+      ["state", "state"],
+      ["pincode", "pincode"],
+      ["emergency phone", "emergencyContactPhone"],
+      ["mobile", "mobileNumber"],
+      ["joining date", "joiningDate"],
+    ];
+    const match = rules.find(([needle]) => text.includes(needle));
+    setTimeout(() => {
+      const el = match ? document.querySelector(`[name="${match[1]}"]`) : null;
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.focus({ preventScroll: true });
+      } else {
+        const banner = document.querySelector(".alert-danger");
+        if (banner) banner.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 80);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
@@ -426,6 +462,7 @@ export default function CreateStaff() {
     const validationError = validateForm();
     if (validationError) {
       setError(validationError);
+      focusFieldForError(validationError);
       return;
     }
 
@@ -434,6 +471,8 @@ export default function CreateStaff() {
 
       // Prepare data for sending
       const staffData = { ...formData };
+      staffData.experienceYears =
+        formData.experienceYears === "" ? 0 : Number(formData.experienceYears);
       // If role is HOD or TEACHER, include departmentId; otherwise, remove it to avoid sending empty string
       if (staffData.role === "HOD" || staffData.role === "TEACHER") {
         // departmentId is already in formData
@@ -559,7 +598,7 @@ export default function CreateStaff() {
         emergencyContactPhone: "",
         emergencyRelation: "",
         qualification: "",
-        experienceYears: 0,
+        experienceYears: "",
       });
       setSelectedCourse("");
       setSelectedSubjects([]);
@@ -1123,20 +1162,19 @@ export default function CreateStaff() {
                             label="Experience (Years)"
                             icon={<FaUserPlus />}
                           >
-                            <input
-                              type="number"
-                              name="experienceYears"
-                              placeholder="0"
-                              min="0"
-                              value={formData.experienceYears}
-                              onChange={(e) =>
-                                setFormData({
-                                  ...formData,
-                                  experienceYears:
-                                    parseInt(e.target.value) || 0,
-                                })
-                              }
-                              className="form-control"
+                              <input
+                                type="number"
+                                name="experienceYears"
+                                placeholder="0"
+                                min="0" max="50"
+                                value={formData.experienceYears}
+                                onChange={(e) =>
+                                  setFormData((prev) => ({
+                                    ...prev,
+                                    experienceYears: e.target.value,
+                                  }))
+                                }
+                                className="form-control"
                             />
                           </FormField>
                         </div>
@@ -1425,11 +1463,13 @@ export default function CreateStaff() {
                     className="d-flex justify-content-end gap-3"
                   >
                     <motion.button
+                      type="button"
                       whileHover={{ scale: 1.02 }}
                       whileTap={{ scale: 0.98 }}
                       onClick={() => navigate("/college/staff")}
                       className="dashboard-btn btn-outline"
                     >
+
                       <FaArrowLeft className="me-1" />
                       Cancel
                     </motion.button>

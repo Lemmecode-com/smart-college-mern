@@ -63,7 +63,7 @@ const MESSAGES = {
   COLLEGE_EMAIL_INVALID: "Invalid college email format",
   PHONE_REQUIRED: "Contact number is required",
   PHONE_INVALID:
-    "Enter valid 10-digit Indian mobile number (e.g., +91 9876543210)",
+    "Enter valid 10-digit Indian mobile number (e.g., 9876543210)",
   ADDRESS_REQUIRED: "Address is required",
   ADDRESS_TOO_SHORT: "Address must be at least 20 characters",
   ESTABLISHED_YEAR_REQUIRED: "Established year is required",
@@ -264,15 +264,28 @@ export default function CreateNewCollege() {
     e.preventDefault();
     const errors = validateForm();
 
-    if (Object.keys(errors).length > 0) {
-      const firstError = Object.values(errors)[0];
-      setError(firstError);
+ if (Object.keys(errors).length > 0) {
+      const errorKeys = Object.keys(errors);
+      setError(
+        errorKeys.length === 1
+          ? Object.values(errors)[0]
+          : `Please fix the ${errorKeys.length} highlighted fields below.`
+      );
       // Mark all fields as touched
       const allTouched = Object.keys(formData).reduce((acc, key) => {
         acc[key] = true;
         return acc;
       }, {});
       setTouched(allTouched);
+      // Scroll to and focus the first invalid field
+      const firstKey = errorKeys[0];
+      setTimeout(() => {
+        const el = document.querySelector(`[name="${firstKey}"]`);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.focus({ preventScroll: true });
+        }
+      }, 50);
       return;
     }
 
@@ -904,7 +917,7 @@ export default function CreateNewCollege() {
                     value={formData.contactNumber}
                     onChange={handleChange}
                     onBlur={handleBlur}
-                    placeholder="+91 9876543210"
+                    placeholder="9876543210"
                     autoComplete="off"
                   />
                   {getFieldError("contactNumber") && (
@@ -915,7 +928,7 @@ export default function CreateNewCollege() {
                   )}
                   <div className="cnc-hint-text">
                     <FaInfoCircle className="cnc-hint-icon" />
-                    Primary contact number with country code
+                    Primary contact number
                   </div>
                 </div>
               </div>
