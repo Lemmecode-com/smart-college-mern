@@ -33,6 +33,8 @@ import {
   FaUserSlash,
   FaUser,
   FaCalendarAlt,
+  FaCopy,
+  FaCheck,
 } from "react-icons/fa";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
@@ -184,6 +186,7 @@ export default function EnquiryList() {
   const [hoveredExportItem, setHoveredExportItem] = useState(null);
   const exportRef = useRef(null);
   const [rowBusyId, setRowBusyId] = useState(null);
+  const [copiedPhoneId, setCopiedPhoneId] = useState(null);
 
   const auth = useContext(AuthContext);
   const userRole = auth?.user?.role;
@@ -467,6 +470,36 @@ export default function EnquiryList() {
       toast.error(err?.response?.data?.message || "Failed to update status");
     } finally {
       setRowBusyId(null);
+    }
+  };
+
+  const handleCopyPhone = async (e, item) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const phone = String(item.phone || "").trim();
+    if (!phone) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(phone);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = phone;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        if (!ok) throw new Error("copy failed");
+      }
+      setCopiedPhoneId(item._id);
+      toast.success("Phone number copied", { toastId: "enq-phone-copied" });
+      setTimeout(() => {
+        setCopiedPhoneId((prev) => (prev === item._id ? null : prev));
+      }, 1800);
+    } catch {
+      toast.error("Unable to copy phone number");
     }
   };
 
@@ -871,7 +904,9 @@ export default function EnquiryList() {
           </div>
 
           <Collapse in={showMoreFilters || dateRangeInvalid}>
-            <div id="enq-more-filters" className="enq-filter-panel">
+            <div id="enq-more-filters">
+              <div className="enq-filter-panel-wrap">
+                <div className="enq-filter-panel">
           <Row className="g-3">
             <Col xs={12} className="d-flex align-items-center flex-wrap gap-2">
               <span className="small text-muted fw-semibold me-1">
@@ -994,6 +1029,8 @@ export default function EnquiryList() {
               </Form.Group>
             </Col>
           </Row>
+                </div>
+              </div>
             </div>
           </Collapse>
         </Card.Body>
@@ -1359,14 +1396,21 @@ export default function EnquiryList() {
                               </div>
                               {item.phone && (
                                 <div className="small text-muted">
-                                  <a
-                                    href={`tel:${item.phone}`}
-                                    className="text-muted text-decoration-none"
-                                    onClick={(e) => e.stopPropagation()}
-                                    title={`Call ${item.phone}`}
+                                  <button
+                                    type="button"
+                                    className={`enq-phone-copy ${copiedPhoneId === item._id ? "is-copied" : ""}`}
+                                    onClick={(e) => handleCopyPhone(e, item)}
+                                    onKeyDown={(e) => e.stopPropagation()}
+                                    title="Click to copy phone number"
+                                    aria-label={`Copy phone number ${item.phone}`}
                                   >
-                                    {item.phone}
-                                  </a>
+                                    <span>{item.phone}</span>
+                                    {copiedPhoneId === item._id ? (
+                                      <FaCheck aria-hidden="true" />
+                                    ) : (
+                                      <FaCopy aria-hidden="true" />
+                                    )}
+                                  </button>
                                 </div>
                               )}
                             </div>
