@@ -14,6 +14,7 @@ const {
 } = require("../middlewares/validators/student.validator");
 
 const {
+  ensureRegistrationOpen,
   registerStudent,
   getMyFullProfile,
   updateMyProfile,
@@ -23,25 +24,35 @@ const {
   getApprovedStudents,
   getStudentById,
   getRegisteredStudents,
+  getRegisteredStudentsSummary,
   getRegisteredStudentById,
   getStudentsForTeacher,
   moveToAlumni,
   getAlumni,
   getDeactivatedStudents,
   searchStudents,
+  getCollegeDivisions,
+  bulkAssignDivision,
 } = require("../controllers/student.controller");
 const {
   approveStudent,
   confirmEnrollment,
   rejectStudent,
   bulkApproveStudents,
+  bulkConfirmEnrollment,
 } = require("../controllers/studentApproval.controller");
+const {
+  requestRegistrationFeeWaiver,
+  reviewRegistrationFeeWaiver,
+} = require("../controllers/registrationGovernance.controller");
 const {
   verifyStudentDocument,
   rejectStudentDocument,
+  bulkVerifyStudentDocuments,
+  adminUploadStudentDocument,
 } = require("../controllers/documentVerification.controller");
 const studentMiddleware = require("../middlewares/student.middleware");
-const { uploadStudentDocuments } = require("../middlewares/upload.middleware");
+const { uploadStudentDocuments, uploadDocument } = require("../middlewares/upload.middleware");
 const { ROLE } = require("../utils/constants");
 
 // 🌍 PUBLIC STUDENT REGISTRATION
@@ -49,12 +60,21 @@ router.post(
   "/register/:collegeCode",
   normalizeCollegeCode,
   validateCollegeCode,
+  ensureRegistrationOpen,
   uploadStudentDocuments,
   validateStudentRegistration,
   registerStudent,
 );
 
 // 🔐 COLLEGE ADMIN / ADMISSION_OFFICER / PRINCIPAL → LIST REGISTERED STUDENTS (PENDING)
+router.get(
+  "/registered-summary",
+  auth,
+  role(ROLE.COLLEGE_ADMIN, ROLE.ADMISSION_OFFICER, ROLE.PRINCIPAL),
+  collegeMiddleware,
+  getRegisteredStudentsSummary,
+);
+
 router.get(
   "/registered",
   auth,
@@ -91,6 +111,27 @@ router.put(
   rejectStudent,
 );
 
+// 🔐 MAKER-CHECKER REGISTRATION FEE WAIVER WORKFLOW (#608)
+// Maker: ADMISSION_OFFICER, ACCOUNTANT, COLLEGE_ADMIN submit request
+router.post(
+  "/:studentId/registration-waiver/request",
+  auth,
+  role(ROLE.ADMISSION_OFFICER, ROLE.ACCOUNTANT, ROLE.COLLEGE_ADMIN),
+  collegeMiddleware,
+  validateStudentId,
+  requestRegistrationFeeWaiver,
+);
+
+// Checker: ONLY PRINCIPAL or distinct COLLEGE_ADMIN approve/reject (approvedBy !== requestedBy)
+router.put(
+  "/:studentId/registration-waiver/review",
+  auth,
+  role(ROLE.PRINCIPAL, ROLE.COLLEGE_ADMIN),
+  collegeMiddleware,
+  validateStudentId,
+  reviewRegistrationFeeWaiver,
+);
+
 // 🔐 COLLEGE ADMIN / ADMISSION_OFFICER / PRINCIPAL → DOCUMENT VERIFICATION
 // Verify (approve) a single uploaded Student document.
 router.put(
@@ -112,6 +153,16 @@ router.put(
   rejectStudentDocument,
 );
 
+// 🔐 COLLEGE ADMIN / ADMISSION_OFFICER → ADMIN UPLOAD / REPLACE STUDENT DOCUMENT
+router.post(
+  "/:studentId/documents/:documentType/admin-upload",
+  auth,
+  role(ROLE.COLLEGE_ADMIN, ROLE.ADMISSION_OFFICER),
+  collegeMiddleware,
+  uploadDocument,
+  adminUploadStudentDocument,
+);
+
 // 🔐 COLLEGE ADMIN / ADMISSION_OFFICER → BULK APPROVE STUDENTS
 router.post(
   "/bulk-approve",
@@ -119,6 +170,42 @@ router.post(
   role(ROLE.COLLEGE_ADMIN, ROLE.ADMISSION_OFFICER),
   collegeMiddleware,
   bulkApproveStudents,
+);
+
+// 🔐 COLLEGE ADMIN / ADMISSION_OFFICER → BULK CONFIRM ENROLLMENT
+router.post(
+  "/bulk-confirm-enrollment",
+  auth,
+  role(ROLE.COLLEGE_ADMIN, ROLE.ADMISSION_OFFICER),
+  collegeMiddleware,
+  bulkConfirmEnrollment,
+);
+
+// 🔐 COLLEGE ADMIN / ADMISSION_OFFICER / PRINCIPAL → BULK DOCUMENT VERIFICATION
+router.post(
+  "/bulk-verify-documents",
+  auth,
+  role(ROLE.COLLEGE_ADMIN, ROLE.ADMISSION_OFFICER, ROLE.PRINCIPAL),
+  collegeMiddleware,
+  bulkVerifyStudentDocuments,
+);
+
+// 🔐 COLLEGE ADMIN / ADMISSION_OFFICER / PRINCIPAL → BULK ASSIGN DIVISION
+router.post(
+  "/bulk-assign-division",
+  auth,
+  role(ROLE.COLLEGE_ADMIN, ROLE.ADMISSION_OFFICER, ROLE.PRINCIPAL),
+  collegeMiddleware,
+  bulkAssignDivision,
+);
+
+// 🔐 COLLEGE ADMIN / ADMISSION_OFFICER / PRINCIPAL → GET COLLEGE DIVISIONS
+router.get(
+  "/college-divisions",
+  auth,
+  role(ROLE.COLLEGE_ADMIN, ROLE.ADMISSION_OFFICER, ROLE.PRINCIPAL),
+  collegeMiddleware,
+  getCollegeDivisions,
 );
 
 // 🎓 GET STUDENT'S FULL PROFILE (COLLEGE + FEES + ATTENDANCE)
@@ -146,22 +233,22 @@ router.put(
   updateMyProfile,
 );
 
-// 🏛️ ADMIN: Update student
+// 🏛️ ADMIN / ADMISSION_OFFICER: Update student
 router.put(
   "/:id",
   auth,
-  role("COLLEGE_ADMIN"),
+  role(ROLE.COLLEGE_ADMIN, ROLE.ADMISSION_OFFICER),
   collegeMiddleware,
   validateStudentId,
   validateStudentUpdateByAdmin,
   updateStudentByAdmin,
 );
 
-// 🏛️ ADMIN: Get valid divisions for a student's academic context
+// 🏛️ ADMIN / ADMISSION_OFFICER: Get valid divisions for a student's academic context
 router.get(
   "/:id/valid-divisions",
   auth,
-  role("COLLEGE_ADMIN"),
+  role(ROLE.COLLEGE_ADMIN, ROLE.ADMISSION_OFFICER),
   collegeMiddleware,
   validateStudentId,
   getValidDivisionsForStudent,

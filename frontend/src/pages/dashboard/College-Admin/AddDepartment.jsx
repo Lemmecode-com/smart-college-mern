@@ -2,6 +2,8 @@ import { useContext, useState, useEffect } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
+import Breadcrumb from "../../../components/Breadcrumb";
+import PageHeader from "../../../components/PageHeader";
 import ApiError from "../../../components/ApiError";
 import { logger } from "../../../utils/logger";
 
@@ -19,7 +21,6 @@ import {
   FaToggleOff,
   FaBookOpen,
   FaSync,
-  FaTimes,
   FaExclamationTriangle,
   FaSpinner,
   FaMagic,
@@ -67,6 +68,7 @@ export default function AddDepartment() {
   const [error, setError] = useState("");
   const [showHelp, setShowHelp] = useState(false);
   const [touched, setTouched] = useState({});
+  const [submitted, setSubmitted] = useState(false); // Track form submission attempt
 
   /* ================= AUTO-GENERATE CODE LOGIC ================= */
   const generateCode = (name) => {
@@ -147,6 +149,7 @@ export default function AddDepartment() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setSubmitted(true);
     setLoading(true);
     setError("");
     setSuccess(null);
@@ -180,7 +183,8 @@ export default function AddDepartment() {
         sanctionedStudentIntake: ""
       });
       setIsAutoCode(true);
-      setTouched({}); // Clear touched so validation errors don't appear on the reset form
+      setTouched({});
+      setSubmitted(false);
       
       setTimeout(() => {
         navigate("/departments");
@@ -205,7 +209,7 @@ export default function AddDepartment() {
 
   /* ================= VALIDATION ================= */
   const getError = (field) => {
-    if (!touched[field]) return null;
+    if (!touched[field] && !(field === 'programsOffered' && submitted)) return null;
     if (field === 'name' && !formData.name) return "Department name is required";
     if (field === 'code' && !formData.code) return "Department code is required";
     if (field === 'programsOffered' && formData.programsOffered.length === 0) return "Select at least one program";
@@ -213,7 +217,26 @@ export default function AddDepartment() {
   };
 
   return (
-    <div className="container-fluid py-3 py-md-4 animate-fade-in">
+    <div className="container-fluid department-form-page pt-2 pb-3 pb-md-4 animate-fade-in">
+      {/* ================= BREADCRUMB ================= */}
+      <div
+        style={{
+          width: "100%",
+          margin: "0 auto",
+          paddingTop: 0,
+          height: "auto",
+        }}
+      >
+        <div style={{ width: "100%" }}>
+          <Breadcrumb
+            items={[
+              { label: "Dashboard", path: "/dashboard" },
+              { label: "Departments", path: "/departments" },
+              { label: "Add New Department" },
+            ]}
+          />
+        </div>
+      </div>
       {error && typeof error === 'object' && !loading && (
         <ApiError
           title="Department Creation Error"
@@ -223,40 +246,27 @@ export default function AddDepartment() {
           onGoBack={() => navigate(-1)}
         />
       )}
-      {/* ================= TOP NAVIGATION ================= */}
-      <div className="d-flex flex-column flex-md-row align-items-md-center justify-content-between mb-3 mb-md-4 animate-slide-down">
-        <div className="d-flex align-items-center gap-3 mb-3 mb-md-0">
-          <div className="d-flex align-items-center gap-3">
-            <div className="form-logo-container bg-gradient-primary text-white rounded-circle d-flex align-items-center justify-content-center pulse-icon">
-              <FaBuilding size={28} />
-            </div>
-            <div>
-              <h1 className="h4 h3-md fw-bold mb-1 text-dark">Add New Department</h1>
-              <p className="text-muted mb-0 small">
-                <FaGraduationCap className="me-1" />
-                Create and configure a new academic department
-              </p>
-            </div>
-          </div>
-        </div>
 
-        <div className="d-flex align-items-center gap-2 flex-wrap">
-          <button 
-            onClick={() => setShowHelp(!showHelp)}
-            className="btn btn-outline-info d-flex align-items-center gap-2 px-3 py-2 hover-lift"
-            title="Department Creation Help"
-          >
-            <FaInfoCircle size={16} /> Help
-          </button>
-          
-          <button 
-            onClick={() => navigate("/departments")}
-            className="btn btn-outline-secondary d-flex align-items-center gap-2 px-3 py-2 hover-lift"
-          >
-            <FaTimes size={16} /> Cancel
-          </button>
-        </div>
-      </div>
+      {/* ================= PAGE HEADER ================= */}
+
+        <PageHeader
+          icon={FaBuilding}
+          title="Add New Department"
+          subtitle="Create and configure a new academic department"
+          onBack={() => navigate("/departments")}
+          backLabel="Back to Departments"
+          actions={
+            <button
+              type="button"
+              onClick={() => setShowHelp(!showHelp)}
+              title="Department Creation Help"
+              className="department-header-help"
+            >
+              <FaInfoCircle />
+              <span>Help</span>
+            </button>
+          }
+        />
 
       {/* ================= HELP SECTION ================= */}
       {showHelp && (
@@ -308,7 +318,7 @@ export default function AddDepartment() {
 
       {/* ================= FORM CARD ================= */}
       <div className="card border-0 shadow-lg rounded-4 overflow-hidden animate-fade-in-up">
-        <div className="card-header bg-gradient-primary text-white py-3 py-md-4">
+        <div className="card-header bg-gradient-primary text-white py-3 py-md-4" style={{ background: '#0E3746' }}>
           <h2 className="h5 h6-md fw-bold mb-0 d-flex align-items-center gap-2">
             <FaBuilding /> Department Details
           </h2>
@@ -414,13 +424,15 @@ export default function AddDepartment() {
                     <small className="form-text text-muted mt-1">
                       {isAutoCode ? (
                         <>
-                          <FaMagic className="me-1 blink-slow" /> 
-                          Auto-generated from department name. 
-                          {formData.name && formData.code && (
-                            <span className="ms-1">
-                              Current: <strong className="text-primary">{formData.code}</strong>
-                            </span>
-                          )}
+                          <FaMagic className="me-1 blink-slow" />
+                          <span>
+                            Auto-generated from department name.
+                            {formData.name && formData.code && (
+                              <span className="ms-1">
+                                Current: <strong className="text-primary">{formData.code}</strong>
+                              </span>
+                            )}
+                          </span>
                         </>
                       ) : (
                         <>
@@ -493,33 +505,37 @@ export default function AddDepartment() {
               <h3 className="section-title">
                 <FaBookOpen className="me-2" /> Programs Offered
               </h3>
-              <div className="alert alert-warning border-0 bg-warning bg-opacity-10 p-3 mb-3">
-                <div className="d-flex align-items-start gap-2">
-                  <FaExclamationTriangle className="mt-1 flex-shrink-0" />
-                  <small>Select all academic programs this department offers. At least one selection is required.</small>
-                </div>
-              </div>
+              <p className="programs-helper-text">
+                <FaInfoCircle className="me-1" size={14} />
+                Select all academic programs offered by this department. At least one program is required.
+              </p>
               <div className="programs-grid">
                 {["UG", "PG", "Diploma", "PhD"].map((program) => (
                   <div 
                     key={program} 
-                    className={`program-card ${formData.programsOffered.includes(program) ? 'active' : ''}`}
+                    className={`program-card ${formData.programsOffered.includes(program) ? 'selected' : ''}`}
                     onClick={() => handleCheckbox(program)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleCheckbox(program); } }}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={formData.programsOffered.includes(program)}
+                    aria-label={`Toggle ${program} program`}
                   >
                     <div className="form-check d-flex align-items-center gap-2 mb-0">
                       <input
                         type="checkbox"
                         className="form-check-input"
                         checked={formData.programsOffered.includes(program)}
-                        onChange={() => {}} // Toggle handled by parent card onClick (single source of truth)
+                        onChange={() => {}} 
+                        onClick={(e) => e.stopPropagation()}
                         id={`program-${program}`}
                         aria-label={program}
                       />
-                      <label className="form-check-label fw-semibold mb-0">
+                      <label className="form-check-label fw-semibold mb-0" htmlFor={`program-${program}`}>
                         {program}
                       </label>
                     </div>
-                    <small className="text-muted mt-1">
+                    <small className="text-muted mt-1 d-block">
                       {program === "UG" && "Undergraduate (B.Tech, B.Sc)"}
                       {program === "PG" && "Postgraduate (M.Tech, M.Sc)"}
                       {program === "Diploma" && "Diploma Programs"}
@@ -528,10 +544,10 @@ export default function AddDepartment() {
                   </div>
                 ))}
               </div>
-              {getError('programsOffered') && (
-                <div className="text-danger mt-2 small">
-                  <FaExclamationTriangle className="me-1" />
-                  {getError('programsOffered')}
+              {(submitted || touched.programsOffered) && formData.programsOffered.length === 0 && (
+                <div className="programs-error mt-2">
+                  <FaExclamationTriangle className="me-1" size={14} />
+                  Please select at least one program
                 </div>
               )}
             </div>
@@ -829,32 +845,117 @@ export default function AddDepartment() {
           transform: translateY(-1px);
         }
 
+        .programs-helper-text {
+          display: flex;
+          align-items: center;
+          gap: 0.2rem;
+          color: #64748b;
+          font-size: 0.875rem;
+          line-height: 1.5;
+          margin-bottom: 0.5rem;
+          padding: 0.5rem 0;
+        }
+        .programs-helper-text svg {
+          align-self: flex-start;
+          margin-top: calc((1.5em - 14px) / 2);
+          margin-right: 0;
+          flex-shrink: 0;
+        }
+
+        .department-form-page .card-body > .section-group:first-child .form-text {
+          display: flex;
+          align-items: center;
+          gap: 0.2rem;
+          line-height: 1.5;
+        }
+        .department-form-page .card-body > .section-group:first-child .row > .col-md-6:first-child .form-text svg {
+          align-self: flex-start;
+          margin-top: calc((1.5em - 12px) / 2);
+          margin-right: 0;
+          flex-shrink: 0;
+        }
+        .department-form-page .card-body > .section-group:first-child .row > .col-md-6:last-child .form-text svg {
+          align-self: flex-start;
+          margin-top: calc((1.5em - 14px) / 2);
+          margin-right: 0;
+          flex-shrink: 0;
+        }
+        .department-form-page .card-body > .section-group:nth-child(2) .form-text {
+          display: flex;
+          align-items: center;
+          gap: 0.2rem;
+          line-height: 1.5;
+        }
+        .department-form-page .card-body > .section-group:nth-child(2) .form-text svg {
+          align-self: flex-start;
+          margin-top: calc((1.5em - 12px) / 2);
+          margin-right: 0;
+          flex-shrink: 0;
+        }
+        .department-form-page .card-body > .section-group:nth-child(4) .form-text {
+          display: flex;
+          align-items: center;
+          gap: 0.2rem;
+          line-height: 1.5;
+        }
+        .department-form-page .card-body > .section-group:nth-child(4) .form-text svg {
+          align-self: flex-start;
+          margin-top: calc((1.5em - 12px) / 2);
+          margin-right: 0;
+          flex-shrink: 0;
+        }
+
+        .programs-error {
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          color: #dc2626;
+          font-size: 0.875rem;
+          padding: 0.75rem 1rem;
+          background: #fef2f2;
+          border: 1px solid #fecaca;
+          border-radius: 8px;
+        }
+        .programs-error .fa-exclamation-triangle {
+          flex-shrink: 0;
+        }
+
         .programs-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+          grid-template-columns: repeat(4, minmax(0, 1fr));
           gap: 1rem;
         }
         .program-card {
           padding: 1.25rem;
-          border: 2px solid #e2e8f0;
+          border: 2px solid #E5EAF0;
           border-radius: 12px;
           cursor: pointer;
-          transition: all 0.3s ease;
+          transition: all 0.2s ease;
           background: white;
         }
         .program-card:hover {
-          transform: translateY(-2px);
-          box-shadow: 0 4px 12px rgba(0,0,0,0.08);
-          border-color: #cbd5e1;
+          transform: translateY(-1px);
+          box-shadow: 0 4px 12px rgba(14, 55, 70, 0.08);
+          border-color: #0E3746;
+          background: rgba(14, 55, 70, 0.02);
         }
-        .program-card.active {
-          border-color: #3b82f6;
-          background: rgba(59, 130, 246, 0.05);
-          box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+        .program-card:focus-visible {
+          outline: none;
+          box-shadow: 0 0 0 3px rgba(14, 55, 70, 0.3);
+          border-color: #0E3746;
         }
-        .program-card.active .form-check-label {
-          color: #1e40af;
+        .program-card.selected {
+          border-color: #0E3746;
+          background: rgba(14, 55, 70, 0.06);
+          box-shadow: 0 0 0 3px rgba(14, 55, 70, 0.15);
+        }
+        .program-card.selected .form-check-label {
+          color: #0E3746;
           font-weight: 600;
+        }
+        .program-card.selected .form-check-input {
+          border-color: #0E3746;
+          background-color: #0E3746;
         }
 
         .card-footer {
@@ -864,10 +965,37 @@ export default function AddDepartment() {
         .cursor-help {
           cursor: help;
         }
+        .department-header-help {
+  min-height: 48px;
+  padding: 0 20px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.department-header-help:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.12);
+}
+        @media (max-width: 992px) {
+          .programs-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
 
         @media (max-width: 768px) {
           .programs-grid {
-            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            grid-template-columns: repeat(2, minmax(0, 1fr));
           }
           .form-logo-container {
             width: 50px;
@@ -899,6 +1027,118 @@ export default function AddDepartment() {
             font-size: 0.9rem;
           }
         }
+
+
+/* =========================================================
+   ADD DEPARTMENT - RESPONSIVE FORM
+   ========================================================= */
+
+/* Tablet */
+@media (min-width: 768px) and (max-width: 1024px) {
+  .department-form-page {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  /* Form columns */
+  .department-form-page .row.g-3 > .col-md-4,
+  .department-form-page .row.g-3 > .col-md-6 {
+    flex: 0 0 50%;
+    max-width: 50%;
+    min-width: 0;
+  }
+
+  .department-form-page .form-control,
+  .department-form-page .form-select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* Programs Offered */
+  .department-form-page .programs-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .department-form-page .program-card {
+    min-width: 0;
+  }
+
+  /* Reduce section padding */
+  .department-form-page .section-group {
+    padding: 1rem;
+  }
+
+  /* Help button */
+  .department-form-page .department-header-help {
+    min-height: 40px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+}
+
+/* Mobile */
+@media (max-width: 767.98px) {
+  .department-form-page {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .department-form-page .row.g-3 > .col-md-4,
+  .department-form-page .row.g-3 > .col-md-6 {
+    flex: 0 0 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .department-form-page .form-control,
+  .department-form-page .form-select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .department-form-page .programs-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .department-form-page .program-card {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .department-form-page .section-group {
+    padding: 1rem;
+  }
+
+  .department-form-page .section-title {
+    font-size: 1rem;
+    line-height: 1.4;
+  }
+
+  .department-form-page .department-header-help {
+    min-height: 38px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+}
+
+/* Small mobile */
+@media (max-width: 480px) {
+  .department-form-page .section-group {
+    padding: 0.85rem;
+  }
+
+  .department-form-page .program-card {
+    padding: 12px;
+  }
+}
+
+
       `}</style>
     </div>
   );

@@ -1,6 +1,7 @@
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useContext } from "react";
 import { toast } from "react-toastify";
 import api from "../api/axios";
+import { AuthContext } from "../auth/AuthContext";
 import Loading from "../components/Loading";
 import ApiError from "../components/ApiError";
 import ConfirmModal from "../components/ConfirmModal";
@@ -20,6 +21,7 @@ import {
   FaArrowLeft,
   FaInfoCircle,
   FaSearch,
+  FaTimes,
   FaEye,
   FaStar,
   FaBullhorn,
@@ -54,6 +56,19 @@ const ROLE_CONFIG = {
     viewRoute: "/notification/view/",
     dashboardRoute: "/dashboard",
     canCreate: true,
+    showStats: false,
+  },
+  "admin-readonly": {
+    apiEndpoint: "/notifications/admin/read",
+    deleteEndpoint: null,
+    primaryNotesKey: "myNotifications",
+    primaryLabel: "My Notifications",
+    primaryIcon: FaUserTie,
+    createRoute: null,
+    editRoute: null,
+    viewRoute: "/notification/view/",
+    dashboardRoute: "/dashboard",
+    canCreate: false,
     showStats: false,
   },
   teacher: {
@@ -164,7 +179,7 @@ const BRAND_COLORS = {
 
 /* ================= CONFIGURATION ================= */
 const CONFIG = {
-  ITEMS_PER_PAGE: 9,
+  ITEMS_PER_PAGE: 10,
   AUTO_REFRESH_INTERVAL: 30000,
   TOAST: {
     position: "top-right",
@@ -179,7 +194,13 @@ const CONFIG = {
 
 /* ================= MAIN COMPONENT ================= */
 export default function NotificationListPage({ role = "college-admin" }) {
-  const config = ROLE_CONFIG[role] || ROLE_CONFIG["college-admin"];
+  const { user } = useContext(AuthContext) || {};
+  const effectiveRole =
+    role === "college-admin" &&
+    (user?.role === "ADMISSION_OFFICER" || user?.role === "PRINCIPAL")
+      ? "admin-readonly"
+      : role;
+  const config = ROLE_CONFIG[effectiveRole] || ROLE_CONFIG["college-admin"];
   const navigate = useNavigate();
 
   const [primaryNotes, setPrimaryNotes] = useState([]);
@@ -193,6 +214,7 @@ export default function NotificationListPage({ role = "college-admin" }) {
 
   // Search & Filter states
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [typeFilter, setTypeFilter] = useState("");
   const [activeTab, setActiveTab] = useState("all");
 
@@ -220,7 +242,11 @@ export default function NotificationListPage({ role = "college-admin" }) {
           []
         ).map((note) => ({
           ...note,
-          isOwner: config.primaryNotesKey === "myNotifications",
+          isOwner: Boolean(
+            config.deleteEndpoint &&
+            config.primaryNotesKey === "myNotifications" &&
+            note.createdByRole !== "SYSTEM"
+          ),
           noteCategory: "primary",
         }));
 
@@ -395,6 +421,14 @@ export default function NotificationListPage({ role = "college-admin" }) {
 
   const totalPages = Math.ceil(getUniqueNotes.length / CONFIG.ITEMS_PER_PAGE);
 
+  const handlePageChange = (page) => {
+    setCurrentPage(page);
+
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
+    }
+  };
+
   // Reset pagination when filters change
   useEffect(() => {
     setCurrentPage(1);
@@ -415,10 +449,24 @@ export default function NotificationListPage({ role = "college-admin" }) {
     };
   }, [primaryNotes, secondaryNotes, tertiaryNotes]);
 
-  /* ================= LOADING STATE ================= */
-  if (loading && retryCount === 0) {
-    return <Loading fullScreen size="lg" text="Loading notifications..." />;
-  }
+
+    // ================= LOADING STATE =================
+    if (loading && retryCount === 0) {
+      return (
+        <div className="parent-portal-wrapper">
+          <div
+            className="parent-portal-container parent-loading-container"
+            style={{ minHeight: "70vh" }}
+          >
+            <Loading
+              size="md"
+              color="primary"
+              text="Loading Notifications..."
+            />
+          </div>
+        </div>
+      );
+    }
 
   /* ================= ERROR STATE ================= */
   if (error) {
@@ -454,13 +502,13 @@ export default function NotificationListPage({ role = "college-admin" }) {
         style={{
           minHeight: "100vh",
           background: "#f5f7fa",
-          paddingTop: "1.5rem",
+          paddingTop: "0.5rem",
           paddingBottom: "2rem",
           paddingLeft: "1rem",
           paddingRight: "1rem",
         }}
       >
-        <div style={{ maxWidth: "1400px", margin: "0 auto" }}>
+        <div style={{ width: "100%", maxWidth: "auto", margin: "0 auto" }}>
           {/* ================= BREADCRUMB ================= */}
           <Breadcrumb
             items={[
@@ -591,11 +639,25 @@ export default function NotificationListPage({ role = "college-admin" }) {
           >
             {/* Search Input with Icon Inside */}
             <div
-              className="search-wrapper"
+              className={`search-wrapper${role === "parent" ? " parent-notification-search" : ""}`}
               style={{
                 width: "100%",
                 position: "relative",
                 overflow: "visible",
+                ...(role === "parent"
+                  ? {
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "0.5rem",
+                      minWidth: 0,
+                      minHeight: "46px",
+                      padding: "0 0.875rem",
+                      border: `1px solid ${searchFocused ? BRAND_COLORS.primary.main : "#dbe3eb"}`,
+                      borderRadius: "10px",
+                      boxShadow: searchFocused ? "0 0 0 3px rgba(26, 75, 109, 0.12)" : "none",
+                      transition: "border-color 0.2s ease, box-shadow 0.2s ease",
+                    }
+                  : {}),
               }}
             >
               <FaSearch
@@ -609,6 +671,9 @@ export default function NotificationListPage({ role = "college-admin" }) {
                   zIndex: 2,
                   pointerEvents: "none",
                   fontSize: "0.95rem",
+                  ...(role === "parent"
+                    ? { position: "static", transform: "none", flexShrink: 0 }
+                    : {}),
                 }}
               />
               <input
@@ -616,6 +681,8 @@ export default function NotificationListPage({ role = "college-admin" }) {
                 placeholder="Search notifications..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                onFocus={() => role === "parent" && setSearchFocused(true)}
+                onBlur={() => role === "parent" && setSearchFocused(false)}
                 className="search-input"
                 style={{
                   width: "100%",
@@ -626,9 +693,41 @@ export default function NotificationListPage({ role = "college-admin" }) {
                   transition: "all 0.3s ease",
                   boxSizing: "border-box",
                   display: "block",
+                  ...(role === "parent"
+                    ? {
+                        minWidth: 0,
+                        flex: 1,
+                        padding: "0.65rem 0",
+                        border: 0,
+                        borderRadius: 0,
+                        outline: "none",
+                        boxShadow: "none",
+                        fontSize: "0.95rem",
+                      }
+                    : {}),
                 }}
                 aria-label="Search notifications"
               />
+              {role === "parent" && searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear notification search"
+                  style={{
+                    display: "grid",
+                    placeItems: "center",
+                    flexShrink: 0,
+                    padding: "0.35rem",
+                    border: 0,
+                    borderRadius: "6px",
+                    background: "transparent",
+                    color: "#64748b",
+                    cursor: "pointer",
+                  }}
+                >
+                  <FaTimes aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             {/* TABS */}
@@ -859,17 +958,17 @@ export default function NotificationListPage({ role = "college-admin" }) {
           {/* ================= PAGINATION ================= */}
           {totalPages > 1 && (
             <div
-              className="pagination-wrapper"
-              style={{
-                display: "flex",
-                justifyContent: "center",
-                marginTop: "2rem",
-              }}
+              // className="pagination-wrapper"
+              // // style={{
+              // //   display: "flex",
+              // //   justifyContent: "center",
+              // //   marginTop: "2rem",
+              // // }}
             >
               <Pagination
-                currentPage={currentPage}
+                page={currentPage}
                 totalPages={totalPages}
-                onPageChange={setCurrentPage}
+                setPage={handlePageChange}
               />
             </div>
           )}
@@ -894,6 +993,64 @@ export default function NotificationListPage({ role = "college-admin" }) {
         <style>{`
           /* Notification page specific mobile styles */
           @media (max-width: 767.98px) {
+            .pagination-wrapper {
+              width: 100% !important;
+              margin-top: 1.5rem !important;
+              overflow: hidden !important;
+            }
+
+            .pagination-wrapper .erp-pagination {
+              width: 100% !important;
+              min-width: 0 !important;
+              box-sizing: border-box !important;
+              flex-wrap: nowrap !important;
+              gap: 0.25rem !important;
+              padding: 0.6rem !important;
+              margin: 0 !important;
+              justify-content: center !important;
+            }
+
+            .pagination-wrapper .erp-pagination > button,
+            .pagination-wrapper .erp-pagination__pages button {
+              box-sizing: border-box !important;
+              min-width: 32px !important;
+              width: 32px !important;
+              min-height: 34px !important;
+              height: 34px !important;
+              padding: 0 !important;
+              border-radius: 9px !important;
+              font-size: 0.85rem !important;
+              line-height: 1 !important;
+              vertical-align: middle !important;
+              flex: 0 0 32px !important;
+            }
+
+            .pagination-wrapper .erp-pagination__pages {
+              display: inline-flex !important;
+              flex-wrap: nowrap !important;
+              gap: 0.35rem !important;
+              align-items: center !important;
+              align-self: center !important;
+            }
+
+            .pagination-wrapper .erp-pagination__pages button span {
+              display: inline-flex !important;
+              align-items: center !important;
+              justify-content: center !important;
+              line-height: 1 !important;
+            }
+
+            .pagination-wrapper .erp-pagination > span {
+              box-sizing: border-box !important;
+              align-self: center !important;
+              margin-left: 0.25rem !important;
+              padding: 0.4rem 0.5rem !important;
+              font-size: 0.7rem !important;
+              line-height: 1 !important;
+              white-space: nowrap !important;
+              flex: 0 0 auto !important;
+            }
+
             .search-icon,
             .filter-select-icon {
               position: relative !important;
@@ -916,22 +1073,88 @@ export default function NotificationListPage({ role = "college-admin" }) {
               justify-content: center !important;
             }
 
-            /* Stack notification row content on small screens */
+            /* Keep mobile metadata inside the card content width */
             .notification-row {
-              flex-wrap: wrap !important;
+              display: grid !important;
+              grid-template-columns: 42px minmax(0, 1fr) !important;
+              column-gap: 0.875rem !important;
+              row-gap: 0.55rem !important;
             }
 
-            .notification-row > div:last-child {
+            .notification-row-content {
+              grid-column: 2 !important;
+              min-width: 0 !important;
+            }
+
+            .notification-row-meta {
+              grid-column: 2 !important;
               width: 100% !important;
-              justify-content: flex-start !important;
-              flex-wrap: wrap !important;
-              margin-left: 3.25rem !important;
-              margin-top: 0.25rem !important;
+              display: grid !important;
+              grid-template-columns: auto auto minmax(0, 1fr) 34px !important;
+              align-items: center !important;
+              column-gap: 0.45rem !important;
+              row-gap: 0.45rem !important;
+              margin: 0 !important;
+              min-width: 0 !important;
+            }
+
+            .notification-meta-time {
+              grid-column: 1 !important;
+              grid-row: 1 !important;
+            }
+
+            .notification-meta-type {
+              grid-column: 2 !important;
+              grid-row: 1 !important;
+            }
+
+            .notification-meta-priority {
+              grid-column: 1 / 4 !important;
+              grid-row: 2 !important;
+              justify-self: start !important;
+              max-width: 100% !important;
+              overflow: hidden !important;
+              text-overflow: ellipsis !important;
+            }
+
+            .notification-row-actions {
+              grid-column: 4 !important;
+              grid-row: 1 / 3 !important;
+              align-self: center !important;
+              justify-self: end !important;
             }
           }
 
           /* Small mobile: Further reduce sizes */
           @media (max-width: 479.98px) {
+            .pagination-wrapper .erp-pagination {
+              gap: 0.15rem !important;
+              padding: 0.4rem !important;
+            }
+
+            .pagination-wrapper .erp-pagination > button,
+            .pagination-wrapper .erp-pagination__pages button,
+            .pagination-wrapper .erp-pagination__pages span {
+              box-sizing: border-box !important;
+              min-width: 24px !important;
+              width: 24px !important;
+              min-height: 28px !important;
+              height: 28px !important;
+              flex: 0 0 24px !important;
+              font-size: 0.65rem !important;
+            }
+
+            .pagination-wrapper .erp-pagination__pages {
+              gap: 0.15rem !important;
+            }
+
+            .pagination-wrapper .erp-pagination > span {
+              margin-left: 0.05rem !important;
+              padding: 0.3rem 0.35rem !important;
+              font-size: 0.6rem !important;
+              line-height: 1 !important;
+            }
+
             .search-icon,
             .filter-select-icon {
               margin-left: 0.75rem !important;

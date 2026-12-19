@@ -1,15 +1,24 @@
 const StudentFee = require("../models/studentFee.model");
 const Student = require("../models/student.model");
 const AppError = require("../utils/AppError");
+const { getActiveStudentFee, recalculateStudentFeePaidAmount } = require("../services/studentFee.service");
 
 exports.mockPaymentSuccess = async (req, res, next) => {
   try {
+    if (process.env.NODE_ENV === "production") {
+      throw new AppError(
+        "Mock payment endpoint is disabled in production",
+        403,
+        "MOCK_PAYMENT_DISABLED"
+      );
+    }
+
     const userId = req.user.id;  // This is User._id
     const collegeId = req.college_id;
     const { installmentName } = req.body;
 
-    // ✅ First find the student by user_id
-    const student = await Student.findOne({
+    // ✅ Prefer student attached by studentMiddleware, fall back to lookup
+    const student = req.student || await Student.findOne({
       user_id: userId,
       college_id: collegeId
     });
@@ -18,10 +27,8 @@ exports.mockPaymentSuccess = async (req, res, next) => {
       throw new AppError("Student not found", 404, "STUDENT_NOT_FOUND");
     }
 
-    // Find student fee record using student._id
-    const studentFee = await StudentFee.findOne({ 
-      student_id: student._id  // ✅ Use student._id
-    });
+    // Find student fee record using authoritative reader
+    const studentFee = await getActiveStudentFee(student._id, collegeId, { student });
     
     if (!studentFee) {
       throw new AppError("Student fee record not found", 404, "FEE_RECORD_NOT_FOUND");
@@ -49,10 +56,8 @@ exports.mockPaymentSuccess = async (req, res, next) => {
     installment.paymentGateway = "MOCK";
     installment.transactionId = `MOCK_TXN_${Date.now()}`;
 
-    // ✅ Recalculate paid amount
-    studentFee.paidAmount = studentFee.installments
-      .filter(i => i.status === "PAID")
-      .reduce((sum, i) => sum + i.amount, 0);
+    // ✅ Recalculate paidAmount & paymentStatus
+    recalculateStudentFeePaidAmount(studentFee);
 
     await studentFee.save();
 

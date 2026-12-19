@@ -32,30 +32,39 @@ const dropdownVariants = {
 };
 
 export default function SearchableSelect({
-   value,
-   onChange,
-   fetchOptions,
-   placeholder = "Select...",
-   searchPlaceholder = "Search...",
-   className = "",
-   style = {},
-   "aria-label": ariaLabel,
-   name,
- }) {
+  value,
+  onChange,
+  fetchOptions,
+  options: propOptions,
+  placeholder = "Select...",
+  searchPlaceholder = "Search...",
+  className = "",
+  style = {},
+  "aria-label": ariaLabel,
+  name,
+  disabled = false,
+  isInvalid = false,
+  renderOption,
+}) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [options, setOptions] = useState([]);
+  const [asyncOptions, setAsyncOptions] = useState([]);
   const [loading, setLoading] = useState(false);
   const dropdownRef = useRef(null);
+  const triggerRef = useRef(null);
   const searchInputRef = useRef(null);
   const [dropdownPosition, setDropdownPosition] = useState({
     top: 0,
     left: 0,
     width: 0,
   });
+  const [isVisible, setIsVisible] = useState(true);
+
+  const isAsync = typeof fetchOptions === "function";
+  const activeOptions = isAsync ? asyncOptions : (propOptions || []);
 
   useEffect(() => {
-    if (isOpen && fetchOptions) {
+    if (isOpen && isAsync) {
       if (searchInputRef.current) {
         searchInputRef.current.focus();
       }
@@ -63,46 +72,123 @@ export default function SearchableSelect({
         setLoading(true);
         try {
           const results = await fetchOptions(searchQuery);
-          setOptions(results || []);
+          setAsyncOptions(results || []);
         } catch (err) {
           console.error("Failed to fetch options:", err);
-          setOptions([]);
+          setAsyncOptions([]);
         } finally {
           setLoading(false);
         }
       }, 300);
       return () => clearTimeout(searchTimer);
+    } else if (isOpen && !isAsync && searchInputRef.current) {
+      searchInputRef.current.focus();
     }
-  }, [isOpen, searchQuery, fetchOptions]);
+  }, [isOpen, searchQuery, fetchOptions, isAsync]);
 
+  // Align the portal dropdown under the trigger whenever it opens, and
+  // re-measure it so its rect reflects the trigger, not the stale portal root.
   useEffect(() => {
-    if (isOpen && dropdownRef.current) {
-      const rect = dropdownRef.current.getBoundingClientRect();
+    if (!isOpen) return;
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    setDropdownPosition({
+      top: rect.bottom + 4,
+      left: rect.left,
+      width: rect.width,
+    });
+  }, [isOpen]);
+
+  // Keep the dropdown anchored to the trigger while scrolling or resizing.
+  // Tracks the page scroll container and any nested scroll container that
+  // moves content (e.g. overflow-y: auto/hidden), and re-measures on resize.
+  useEffect(() => {
+    if (!isOpen) return undefined;
+
+    const updatePosition = () => {
+      const trigger = triggerRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+
+      // Trigger fully out of the viewport: drop the floating panel instead
+      // of leaving it detached at a stale position.
+      if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) {
+        setIsVisible(false);
+        return;
+      }
+      setIsVisible(true);
       setDropdownPosition({
         top: rect.bottom + 4,
         left: rect.left,
         width: rect.width,
       });
+    };
+
+    // rAF-throttled to avoid layout thrashing on high-frequency scroll.
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        updatePosition();
+      });
+    };
+
+    // Collect the page scroll container(s) plus any nested scrollable
+    // ancestors so scrolling inside a panel still repositions the menu.
+    const scrollContainers = [window];
+    let node = document.body;
+    while (node && node !== document.documentElement) {
+      if (node.scrollHeight > node.clientHeight + 1) {
+        const style = window.getComputedStyle(node);
+        if (style.overflowY === "auto" || style.overflowY === "scroll" || style.overflowY === "hidden") {
+          scrollContainers.push(node);
+        }
+      }
+      node = node.parentElement;
     }
-}, [isOpen]);
+
+    const listeners = [];
+    for (const target of scrollContainers) {
+      target.addEventListener("scroll", schedule, { passive: true, capture: true });
+      listeners.push([target, schedule]);
+    }
+    window.addEventListener("resize", schedule);
+    window.addEventListener("orientationchange", schedule);
+
+    updatePosition();
+
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      for (const [target, fn] of listeners) {
+        target.removeEventListener("scroll", fn, { capture: true });
+      }
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("orientationchange", schedule);
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-        setIsOpen(false);
-      }
-    };
+      const target = event.target;
+      if (!(target instanceof Node)) return;
 
-    const handleScroll = () => {
+      // Trigger and its clear button toggle/keep the dropdown open themselves.
+      if (triggerRef.current && triggerRef.current.contains(target)) return;
+
+      // The list is portaled to <body>, so the wrapper ref cannot contain it.
+      // Match the portaled dropdown explicitly by its marker attribute.
+      const clickedDropdown = target.closest("[data-searchable-dropdown]");
+      if (clickedDropdown) return;
+
       setIsOpen(false);
     };
 
     document.addEventListener("mousedown", handleClickOutside);
-    window.addEventListener("scroll", handleScroll, { passive: true });
 
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
-      window.removeEventListener("scroll", handleScroll);
     };
   }, []);
 
@@ -118,19 +204,26 @@ export default function SearchableSelect({
     setSearchQuery("");
   };
 
-  const selectedOption = options.find((opt) => opt.value === value);
+  const selectedOption = activeOptions.find((opt) => String(opt.value) === String(value));
   const displayText = selectedOption?.label || placeholder;
 
-  const filteredOptions = searchQuery
-    ? options.filter((opt) =>
-        opt.label.toLowerCase().includes(searchQuery.toLowerCase()),
-      )
-    : options;
+  const filteredOptions = isAsync
+    ? activeOptions
+    : searchQuery
+    ? activeOptions.filter((opt) => {
+        const q = searchQuery.toLowerCase();
+        const matchLabel = (opt.label || "").toLowerCase().includes(q);
+        const matchSub = (opt.subLabel || "").toLowerCase().includes(q);
+        const matchKeywords = (opt.keywords || "").toLowerCase().includes(q);
+        return matchLabel || matchSub || matchKeywords;
+      })
+    : activeOptions;
 
   const dropdownMenu = (
     <AnimatePresence>
-      {isOpen && (
+      {isOpen && isVisible && (
         <MotionDiv
+          data-searchable-dropdown="true"
           variants={dropdownVariants}
           initial="hidden"
           animate="visible"
@@ -229,64 +322,105 @@ export default function SearchableSelect({
                 No results found
               </div>
             ) : (
-              filteredOptions.map((option, index) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => handleSelect(option.value)}
-                  style={{
-                    width: "100%",
-                    padding: "10px 16px",
-                    border: "none",
-                    borderBottom:
-                      index < filteredOptions.length - 1
-                        ? "1px solid #f1f5f9"
-                        : "none",
-                    backgroundColor:
-                      value === option.value ? "#f0f9ff" : "transparent",
-                    color: "#1e293b",
-                    fontSize: "0.95rem",
-                    cursor: "pointer",
-                    transition: "all 0.2s ease",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "0.5rem",
-                    textAlign: "left",
-                  }}
-                  onMouseEnter={(e) => {
-                    if (value !== option.value) {
-                      e.target.style.backgroundColor = "#f8fafc";
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    if (value !== option.value) {
-                      e.target.style.backgroundColor = "transparent";
-                    }
-                  }}
-                >
-                  <span
+              filteredOptions.map((option, index) =>
+                renderOption ? (
+                  renderOption(
+                    option,
+                    String(value) === String(option.value),
+                    () => handleSelect(option.value)
+                  )
+                ) : (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => handleSelect(option.value)}
                     style={{
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                      flex: 1,
-                      fontWeight: value === option.value ? 600 : 400,
+                      width: "100%",
+                      padding: "10px 14px",
+                      border: "none",
+                      borderBottom:
+                        index < filteredOptions.length - 1
+                          ? "1px solid #f1f5f9"
+                          : "none",
+                      backgroundColor:
+                        String(value) === String(option.value) ? "#f0f9ff" : "transparent",
+                      color: "#1e293b",
+                      fontSize: "0.92rem",
+                      cursor: "pointer",
+                      transition: "all 0.15s ease",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "0.75rem",
+                      textAlign: "left",
+                    }}
+                    onMouseEnter={(e) => {
+                      if (String(value) !== String(option.value)) {
+                        e.currentTarget.style.backgroundColor = "#f8fafc";
+                      }
+                    }}
+                    onMouseLeave={(e) => {
+                      if (String(value) !== String(option.value)) {
+                        e.currentTarget.style.backgroundColor = "transparent";
+                      }
                     }}
                   >
-                    {option.label}
-                  </span>
-                  {value === option.value && (
-                    <FaCheck
-                      style={{
-                        fontSize: "0.85rem",
-                        flexShrink: 0,
-                        color: "#1a4b6d",
-                      }}
-                    />
-                  )}
-                </button>
-              ))
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "0.5rem",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontWeight: String(value) === String(option.value) ? 600 : 500,
+                            color: "#0c2b47",
+                          }}
+                        >
+                          {option.label}
+                        </span>
+                        {option.badge && (
+                          <span
+                            style={{
+                              fontSize: "0.72rem",
+                              fontWeight: 600,
+                              padding: "2px 8px",
+                              borderRadius: "999px",
+                              backgroundColor: option.badgeBg || "#eef2f6",
+                              color: option.badgeColor || "#55677c",
+                            }}
+                          >
+                            {option.badge}
+                          </span>
+                        )}
+                      </div>
+                      {option.subLabel && (
+                        <div
+                          style={{
+                            fontSize: "0.78rem",
+                            color: "#64748b",
+                            marginTop: "2px",
+                          }}
+                        >
+                          {option.subLabel}
+                        </div>
+                      )}
+                    </div>
+                    {String(value) === String(option.value) && (
+                      <FaCheck
+                        style={{
+                          fontSize: "0.85rem",
+                          flexShrink: 0,
+                          color: "#0e93ab",
+                        }}
+                      />
+                    )}
+                  </button>
+                )
+              )
             )}
           </div>
         </MotionDiv>
@@ -302,23 +436,29 @@ export default function SearchableSelect({
         position: "relative",
         width: "100%",
         maxWidth: "100%",
+        overflow: "visible",
         ...style,
       }}
     >
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setIsOpen(!isOpen)}
+        disabled={disabled}
+        onClick={() => {
+          if (!disabled) setIsOpen(!isOpen);
+        }}
         aria-label={ariaLabel}
         aria-expanded={isOpen}
         style={{
           width: "100%",
           padding: "0.75rem 2.5rem 0.75rem 1rem",
-          border: "2px solid #e2e8f0",
+          border: isInvalid ? "2px solid #e5484d" : "2px solid #e2e8f0",
           borderRadius: "10px",
           fontSize: "0.95rem",
-          backgroundColor: "white",
-          cursor: "pointer",
-          transition: "all 0.3s ease",
+          backgroundColor: disabled ? "#f8fafc" : "white",
+          cursor: disabled ? "not-allowed" : "pointer",
+          opacity: disabled ? 0.7 : 1,
+          transition: "all 0.25s ease",
           boxSizing: "border-box",
           display: "flex",
           alignItems: "center",
@@ -328,10 +468,14 @@ export default function SearchableSelect({
           minHeight: "44px",
         }}
         onMouseEnter={(e) => {
-          e.currentTarget.style.borderColor = "#1a4b6d";
+          if (!disabled && !isInvalid) {
+            e.currentTarget.style.borderColor = "#1a4b6d";
+          }
         }}
         onMouseLeave={(e) => {
-          e.currentTarget.style.borderColor = "#e2e8f0";
+          if (!disabled && !isInvalid) {
+            e.currentTarget.style.borderColor = "#e2e8f0";
+          }
         }}
       >
         <span
@@ -373,9 +517,9 @@ export default function SearchableSelect({
         />
       </button>
 
-{typeof window !== "undefined"
-         ? createPortal(dropdownMenu, document.body)
-         : null}
+{typeof window !== "undefined" && isOpen
+          ? createPortal(dropdownMenu, document.body)
+          : null}
      </div>
    );
  }

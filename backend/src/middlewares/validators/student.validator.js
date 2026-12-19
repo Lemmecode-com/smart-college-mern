@@ -9,6 +9,7 @@
 
 const { body, param, query, validationResult } = require('express-validator');
 const { validatePassword, passwordValidationMessage, validateIndianMobile, mobileValidatorMessage, validateIndianPincode, pincodeValidatorMessage } = require('../../utils/validators');
+const normalizeEmail = require('../../utils/normalizeEmail');
 
 const validateMobileCustom = (field, optional = false) => {
   const rule = body(field)
@@ -83,7 +84,7 @@ exports.validateStudentRegistration = [
     .trim()
     .notEmpty().withMessage('Email is required')
     .isEmail().withMessage('Please provide a valid email address')
-    .normalizeEmail(),
+    .customSanitizer(normalizeEmail),
 
   body('password')
     .notEmpty().withMessage('Password is required')
@@ -157,7 +158,7 @@ exports.validateStudentRegistration = [
 
   body('category')
     .notEmpty().withMessage('Category is required')
-    .isIn(['GEN', 'OBC', 'SC', 'ST', 'OTHER']).withMessage('Category must be GEN, OBC, SC, ST, or OTHER'),
+    .isIn(['GEN', 'OBC', 'SC', 'ST', 'EWS', 'OTHER']).withMessage('Category must be GEN, OBC, SC, ST, EWS, or OTHER'),
 
   // Optional fields with validation
   validateMobileCustom('alternateMobile', true),
@@ -274,7 +275,7 @@ exports.validateStudentUpdateByAdmin = [
 
   body('category')
     .optional()
-    .isIn(['GEN', 'OBC', 'SC', 'ST', 'OTHER']).withMessage('Category must be GEN, OBC, SC, ST, or OTHER'),
+    .isIn(['GEN', 'OBC', 'SC', 'ST', 'EWS', 'OTHER']).withMessage('Category must be GEN, OBC, SC, ST, EWS, or OTHER'),
 
   body('division')
     .optional({ checkFalsy: true })

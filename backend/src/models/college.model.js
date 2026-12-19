@@ -22,6 +22,8 @@ const collegeSchema = new mongoose.Schema({
     type: String,
     required: true,
     unique: true,
+    trim: true,
+    lowercase: true,
     validate: {
       validator: validateEmail,
       message: emailValidatorMessage,
@@ -34,6 +36,8 @@ const collegeSchema = new mongoose.Schema({
   },
   adminEmail: {
     type: String,
+    trim: true,
+    lowercase: true,
   },
   adminName: {
     type: String,
@@ -49,6 +53,12 @@ const collegeSchema = new mongoose.Schema({
   address: {
     type: String,
     required: true,
+  },
+  gstin: {
+    type: String,
+    trim: true,
+    uppercase: true,
+    default: null,
   },
   establishedYear: {
     type: Number,
@@ -105,6 +115,12 @@ const collegeSchema = new mongoose.Schema({
     type: Boolean,
     default: false,
   },
+  sourceInquiryId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Inquiry",
+    default: null,
+    index: true,
+  },
 
   subscription: {
     plan: {
@@ -129,6 +145,40 @@ const collegeSchema = new mongoose.Schema({
     cancelAtPeriodEnd: {
       type: Boolean,
       default: false,
+    },
+  },
+  registrationFeeConfig: {
+    enabled: {
+      type: Boolean,
+      default: false,
+    },
+    amount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    currency: {
+      type: String,
+      default: "INR",
+      uppercase: true,
+      trim: true,
+    },
+    allowManualFeeWaiver: {
+      type: Boolean,
+      default: false,
+    },
+    enableRuleOverrides: {
+      type: Boolean,
+      default: true,
+    },
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    updatedAt: {
+      type: Date,
+      default: null,
     },
   },
 });
@@ -361,6 +411,13 @@ collegeSchema.pre("findOneAndDelete", async function (next) {
       mongoose.model("Subject").deleteMany({ college_id: collegeId }),
       mongoose.model("FeeStructure").deleteMany({ college_id: collegeId }),
       mongoose.model("StudentFee").deleteMany({ college_id: collegeId }),
+      ...(mongoose.models.RegistrationPayment
+        ? [
+            mongoose.models.RegistrationPayment.deleteMany({
+              college_id: collegeId,
+            }),
+          ]
+        : []),
       mongoose.model("Notification").deleteMany({ college_id: collegeId }),
       mongoose.model("NotificationRead").deleteMany({ college_id: collegeId }),
       mongoose.model("Timetable").deleteMany({ college_id: collegeId }),

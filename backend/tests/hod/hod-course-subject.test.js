@@ -736,4 +736,345 @@ describe('HOD Course and Subject Assignment', () => {
 
     expect(res2.body.error.code).toBe('SUBJECT_NOT_IN_COURSE');
   });
+
+  it('13. should create HOD with multiple subjects via subjectIds and keep Subject.teacher_id and Teacher.subjects in sync', async () => {
+    const college = await createCollege({ code: 'HOD-MS-13', email: `college13.${Date.now()}@test.com` });
+    const { agent, admin } = await loginAsAdmin(college._id);
+
+    const department = await createDepartment({
+      college_id: college._id,
+      name: 'Computer Science',
+      code: 'CS',
+      type: 'ACADEMIC',
+      programsOffered: ['UG'],
+      startYear: 2020,
+      sanctionedFacultyCount: 10,
+      sanctionedStudentIntake: 60,
+      createdBy: admin._id,
+    });
+
+    const course = await createCourse({
+      college_id: college._id,
+      department_id: department._id,
+      name: 'B.Tech CSE',
+      code: 'BTECH-CSE',
+      type: 'THEORY',
+      programLevel: 'UG',
+      durationSemesters: 8,
+      credits: 120,
+      maxStudents: 60,
+      createdBy: admin._id,
+    });
+
+    const [sub1, sub2, sub3] = await Promise.all([
+      createSubject({
+        college_id: college._id,
+        department_id: department._id,
+        course_id: course._id,
+        name: 'Algorithms',
+        code: 'ALG',
+        semester: 3,
+        credits: 4,
+        createdBy: admin._id,
+      }),
+      createSubject({
+        college_id: college._id,
+        department_id: department._id,
+        course_id: course._id,
+        name: 'Operating Systems',
+        code: 'OS',
+        semester: 4,
+        credits: 4,
+        createdBy: admin._id,
+      }),
+      createSubject({
+        college_id: college._id,
+        department_id: department._id,
+        course_id: course._id,
+        name: 'DBMS',
+        code: 'DBMS',
+        semester: 4,
+        credits: 4,
+        createdBy: admin._id,
+      }),
+    ]);
+
+    const res = await agent
+      .post('/api/college/staff')
+      .send(hodBasePayload({
+        departmentId: department._id,
+        courseId: course._id,
+        subjectIds: [sub1._id, sub2._id, sub3._id],
+      }))
+      .expect(201);
+
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.teacher.subjectsAssigned).toBe(3);
+
+    const hodUser = await User.findOne({ email: res.body.data.user.email });
+    const hodTeacher = await Teacher.findOne({ user_id: hodUser._id });
+    expect(hodTeacher.subjects.map(String).sort()).toEqual(
+      [sub1._id, sub2._id, sub3._id].map(String).sort(),
+    );
+
+    const assignedDocs = await Subject.find({ teacher_id: hodTeacher._id });
+    expect(assignedDocs.map((s) => s._id.toString()).sort()).toEqual(
+      [sub1._id, sub2._id, sub3._id].map(String).sort(),
+    );
+
+    const profileRes = await agent
+      .get(`/api/college/staff/profile/${hodUser._id}`)
+      .expect(200);
+    expect(profileRes.body.data.teacher.subjects).toHaveLength(3);
+  });
+
+  it('14. should update HOD subjects with diff (add, replace, remove) and unassign old subjects on course change/clear without touching other teachers', async () => {
+    const college = await createCollege({ code: 'HOD-MS-14', email: `college14.${Date.now()}@test.com` });
+    const { agent, admin } = await loginAsAdmin(college._id);
+
+    const department = await createDepartment({
+      college_id: college._id,
+      name: 'Computer Science',
+      code: 'CS',
+      type: 'ACADEMIC',
+      programsOffered: ['UG'],
+      startYear: 2020,
+      sanctionedFacultyCount: 10,
+      sanctionedStudentIntake: 60,
+      createdBy: admin._id,
+    });
+
+    const course1 = await createCourse({
+      college_id: college._id,
+      department_id: department._id,
+      name: 'B.Tech CSE',
+      code: 'BTECH-CSE',
+      type: 'THEORY',
+      programLevel: 'UG',
+      durationSemesters: 8,
+      credits: 120,
+      maxStudents: 60,
+      createdBy: admin._id,
+    });
+    const course2 = await createCourse({
+      college_id: college._id,
+      department_id: department._id,
+      name: 'M.Tech CSE',
+      code: 'MTECH-CSE',
+      type: 'THEORY',
+      programLevel: 'PG',
+      durationSemesters: 4,
+      credits: 80,
+      maxStudents: 30,
+      createdBy: admin._id,
+    });
+
+    const [s1, s2, s3, sOther, sCourse2] = await Promise.all([
+      createSubject({ college_id: college._id, department_id: department._id, course_id: course1._id, name: 'Sub 1', code: 'S1', semester: 1, credits: 4, createdBy: admin._id }),
+      createSubject({ college_id: college._id, department_id: department._id, course_id: course1._id, name: 'Sub 2', code: 'S2', semester: 1, credits: 4, createdBy: admin._id }),
+      createSubject({ college_id: college._id, department_id: department._id, course_id: course1._id, name: 'Sub 3', code: 'S3', semester: 2, credits: 4, createdBy: admin._id }),
+      createSubject({ college_id: college._id, department_id: department._id, course_id: course1._id, name: 'Other Teacher Sub', code: 'OTS', semester: 2, credits: 4, createdBy: admin._id }),
+      createSubject({ college_id: college._id, department_id: department._id, course_id: course2._id, name: 'Course 2 Sub', code: 'C2S', semester: 1, credits: 4, createdBy: admin._id }),
+    ]);
+
+    const otherUser = await createUser({
+      email: `other.${Date.now()}@test.com`,
+      role: 'TEACHER',
+      college_id: college._id,
+    });
+    const otherTeacher = await createTeacher({
+      college_id: college._id,
+      user_id: otherUser._id,
+      department_id: department._id,
+      courses: [course1._id],
+      subjects: [sOther._id],
+      email: otherUser.email,
+      createdBy: admin._id,
+    });
+    await Subject.updateOne({ _id: sOther._id }, { $set: { teacher_id: otherTeacher._id } });
+
+    const createRes = await agent
+      .post('/api/college/staff')
+      .send(hodBasePayload({
+        departmentId: department._id,
+        courseId: course1._id,
+        subjectIds: [s1._id, s2._id],
+      }))
+      .expect(201);
+    const hodUserId = createRes.body.data.user.id;
+    const hodTeacherId = createRes.body.data.teacher.id;
+
+    // Diff update: keep s2, remove s1, add s3
+    await agent
+      .put(`/api/college/staff/profile/${hodUserId}`)
+      .send({
+        courseId: course1._id,
+        subjectIds: [s2._id, s3._id],
+      })
+      .expect(200);
+
+    let hodTeacher = await Teacher.findById(hodTeacherId);
+    expect(hodTeacher.subjects.map(String).sort()).toEqual([s2._id, s3._id].map(String).sort());
+    expect((await Subject.findById(s1._id)).teacher_id).toBeUndefined();
+    expect((await Subject.findById(s2._id)).teacher_id.toString()).toBe(hodTeacherId.toString());
+    expect((await Subject.findById(s3._id)).teacher_id.toString()).toBe(hodTeacherId.toString());
+
+    // Reject assigning subject owned by another teacher without modifying anything
+    const conflictRes = await agent
+      .put(`/api/college/staff/profile/${hodUserId}`)
+      .send({
+        courseId: course1._id,
+        subjectIds: [s2._id, sOther._id],
+      })
+      .expect(409);
+    expect(conflictRes.body.error.code).toBe('SUBJECT_ALREADY_ASSIGNED');
+    expect((await Subject.findById(sOther._id)).teacher_id.toString()).toBe(otherTeacher._id.toString());
+
+    // Changing course without passing subjectIds unassigns old course subjects
+    await agent
+      .put(`/api/college/staff/profile/${hodUserId}`)
+      .send({
+        courseId: course2._id,
+      })
+      .expect(200);
+    hodTeacher = await Teacher.findById(hodTeacherId);
+    expect(hodTeacher.courses.map(String)).toEqual([String(course2._id)]);
+    expect(hodTeacher.subjects).toHaveLength(0);
+    expect((await Subject.findById(s2._id)).teacher_id).toBeUndefined();
+    expect((await Subject.findById(s3._id)).teacher_id).toBeUndefined();
+
+    // Assign subject in course2, then clear course -> unassigns course2 subject
+    await agent
+      .put(`/api/college/staff/profile/${hodUserId}`)
+      .send({
+        courseId: course2._id,
+        subjectIds: [sCourse2._id],
+      })
+      .expect(200);
+    expect((await Subject.findById(sCourse2._id)).teacher_id.toString()).toBe(hodTeacherId.toString());
+
+    await agent
+      .put(`/api/college/staff/profile/${hodUserId}`)
+      .send({
+        courseId: '',
+        subjectIds: [],
+      })
+      .expect(200);
+    hodTeacher = await Teacher.findById(hodTeacherId);
+    expect(hodTeacher.courses).toHaveLength(0);
+    expect(hodTeacher.subjects).toHaveLength(0);
+    expect((await Subject.findById(sCourse2._id)).teacher_id).toBeUndefined();
+    // Other teacher's subject untouched throughout
+    expect((await Subject.findById(sOther._id)).teacher_id.toString()).toBe(otherTeacher._id.toString());
+  });
+
+  it('15. should reject creating HOD with a subject already assigned to another teacher or from another department', async () => {
+    const college = await createCollege({ code: 'HOD-MS-15', email: `college15.${Date.now()}@test.com` });
+    const { agent, admin } = await loginAsAdmin(college._id);
+
+    const dept1 = await createDepartment({
+      college_id: college._id,
+      name: 'Computer Science',
+      code: 'CS',
+      type: 'ACADEMIC',
+      programsOffered: ['UG'],
+      startYear: 2020,
+      sanctionedFacultyCount: 10,
+      sanctionedStudentIntake: 60,
+      createdBy: admin._id,
+    });
+    const dept2 = await createDepartment({
+      college_id: college._id,
+      name: 'IT',
+      code: 'IT',
+      type: 'ACADEMIC',
+      programsOffered: ['UG'],
+      startYear: 2020,
+      sanctionedFacultyCount: 10,
+      sanctionedStudentIntake: 60,
+      createdBy: admin._id,
+    });
+
+    const course1 = await createCourse({
+      college_id: college._id,
+      department_id: dept1._id,
+      name: 'B.Tech CSE',
+      code: 'BTECH-CSE',
+      type: 'THEORY',
+      programLevel: 'UG',
+      durationSemesters: 8,
+      credits: 120,
+      maxStudents: 60,
+      createdBy: admin._id,
+    });
+    const course2 = await createCourse({
+      college_id: college._id,
+      department_id: dept2._id,
+      name: 'B.Tech IT',
+      code: 'BTECH-IT',
+      type: 'THEORY',
+      programLevel: 'UG',
+      durationSemesters: 8,
+      credits: 120,
+      maxStudents: 60,
+      createdBy: admin._id,
+    });
+
+    const assignedSub = await createSubject({
+      college_id: college._id,
+      department_id: dept1._id,
+      course_id: course1._id,
+      name: 'Taken Subject',
+      code: 'TKN',
+      semester: 3,
+      credits: 4,
+      createdBy: admin._id,
+    });
+    const otherTeacherUser = await createUser({
+      email: `taken.${Date.now()}@test.com`,
+      role: 'TEACHER',
+      college_id: college._id,
+    });
+    const otherTeacher = await createTeacher({
+      college_id: college._id,
+      user_id: otherTeacherUser._id,
+      department_id: dept1._id,
+      courses: [course1._id],
+      subjects: [assignedSub._id],
+      email: otherTeacherUser.email,
+      createdBy: admin._id,
+    });
+    await Subject.updateOne({ _id: assignedSub._id }, { $set: { teacher_id: otherTeacher._id } });
+
+    const conflictRes = await agent
+      .post('/api/college/staff')
+      .send(hodBasePayload({
+        departmentId: dept1._id,
+        courseId: course1._id,
+        subjectIds: [assignedSub._id],
+      }))
+      .expect(409);
+    expect(conflictRes.body.error.code).toBe('SUBJECT_ALREADY_ASSIGNED');
+
+    const dept2Sub = await createSubject({
+      college_id: college._id,
+      department_id: dept2._id,
+      course_id: course2._id,
+      name: 'IT Subject',
+      code: 'ITS',
+      semester: 3,
+      credits: 4,
+      createdBy: admin._id,
+    });
+
+    const crossDeptRes = await agent
+      .post('/api/college/staff')
+      .send(hodBasePayload({
+        departmentId: dept1._id,
+        courseId: course1._id,
+        subjectIds: [dept2Sub._id],
+      }))
+      .expect(400);
+    expect(crossDeptRes.body.error.code).toBe('SUBJECT_NOT_IN_COURSE');
+  });
 });

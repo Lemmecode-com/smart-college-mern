@@ -1,10 +1,11 @@
-const bcrypt = require("bcryptjs");
+const mongoose = require("mongoose");
 
 const Department = require("../models/department.model");
 const Course = require("../models/course.model");
 const Student = require("../models/student.model");
 const User = require("../models/user.model");
 const College = require("../models/college.model");
+const RegistrationPayment = require("../models/registrationPayment.model");
 const AttendanceSession = require("../models/attendanceSession.model");
 const AttendanceRecord = require("../models/attendanceRecord.model");
 const Timetable = require("../models/timetable.model");
@@ -13,12 +14,38 @@ const StudentFee = require("../models/studentFee.model");
 const DocumentConfig = require("../models/documentConfig.model");
 const AppError = require("../utils/AppError");
 const ApiResponse = require("../utils/ApiResponse");
-const { STUDENT_STATUS } = require("../utils/constants");
-const { sendRegistrationSuccessEmail } = require("../services/email.service");
+const {
+  STUDENT_STATUS,
+  REGISTRATION_PAYMENT_STATUS,
+  STUDENT_REGISTRATION_FEE_STATUS,
+  WAIVER_STATUS,
+} = require("../utils/constants");
+const emailService = require("../services/email.service");
+const {
+  generatePaymentTokenPair,
+  issueRegistrationResumeLinkToken,
+  dispatchRegistrationResumeLinkEmail,
+  resolveRegistrationFee,
+  buildFeeConfigSnapshot,
+  buildTransactionEvent,
+  getCollegePublicPaymentOptions,
+  sanitizePublicRegistrationPayment,
+} = require("../services/registrationPayment.service");
+const {
+  REGISTRATION_RESUME_LINK_MESSAGE,
+} = require("../utils/registrationResume.utils");
 const collegeService = require("../services/college.service");
 const logger = require("../utils/logger");
 const auditLogService = require("../services/auditLog.service");
+const securityAuditService = require("../services/securityAudit.service");
+const { hashRegistrationResumeEmail } = require("../utils/registrationResume.utils");
 const { getStorageProvider } = require("../services/storage");
+const { createPromotionDecision } = require("../services/promotionDecision.service");
+const { checkAlumniEligibility } = require("../services/alumniEligibility.service");
+const {
+  getActiveStudentFee,
+  mapAuthoritativeFeesByStudent,
+} = require("../services/studentFee.service");
 
 const {
   processUploadsWithStorage,
@@ -27,6 +54,32 @@ const {
 const { expandAllowedFormats } = require("../utils/fileValidation");
 const DocumentService = require("../services/document.service");
 const Document = require("../models/document.model");
+const normalizeEmail = require("../utils/normalizeEmail");
+
+async function logRegistrationResumeRequested({ req, college, email, ineligible = false }) {
+  try {
+    await securityAuditService.logEvent({
+      eventType: ineligible
+        ? "REGISTRATION_RESUME_LINK_INELIGIBLE"
+        : "REGISTRATION_RESUME_LINK_REQUESTED",
+      category: "AUTHENTICATION",
+      severity: "LOW",
+      collegeId: college?._id || null,
+      ipAddress: req.ip || req.connection?.remoteAddress || "unknown",
+      userAgent: req.get?.("user-agent"),
+      endpoint: req.originalUrl,
+      method: req.method,
+      statusCode: 200,
+      metadata: {
+        hashedEmail: hashRegistrationResumeEmail(college?.code, email),
+      },
+    });
+  } catch {
+    logger.logWarning("Could not audit registration payment resume request", {
+      collegeId: college?._id,
+    });
+  }
+}
 
 const resolveDocumentRef = async (student, fieldPath) => {
   if (!fieldPath) return null;
@@ -51,7 +104,7 @@ const resolveDocumentRef = async (student, fieldPath) => {
 
   return null;
 };
-
+ 
 // Resolve student's active documents from Document collection
 const resolveActiveStudentDocuments = async (student) => {
   if (!student || !student.documentRefs || student.documentRefs.length === 0) {
@@ -90,14 +143,276 @@ const resolveActiveStudentDocuments = async (student) => {
   }, {});
 };
 
+const cleanupUploadedStorageFiles = async (storageKeys = []) => {
+  if (!Array.isArray(storageKeys) || storageKeys.length === 0) return;
+
+  try {
+    const storageService = getStorageProvider().getAdapter();
+    await Promise.allSettled(
+      storageKeys.map((key) => storageService.deleteFile(key))
+    );
+  } catch (cleanupError) {
+    logger.logError("Failed to clean up uploaded registration files", {
+      controller: "student.controller",
+      action: "cleanupUploadedStorageFiles",
+      error: cleanupError.message,
+      storageKeysCount: storageKeys.length,
+    });
+  }
+};
+
+exports.ensureRegistrationOpen = async (req, res, next) => {
+  try {
+    const { collegeCode } = req.params;
+    const college = await collegeService.findCollegeByCode(collegeCode);
+
+    if (college.isActive === false) {
+      throw new AppError(
+        "College admissions are currently closed.",
+        403,
+        "COLLEGE_INACTIVE"
+      );
+    }
+
+    if (!college.setupCompleted) {
+      throw new AppError(
+        "College admissions are not open yet. Setup is still in progress.",
+        400,
+        "COLLEGE_SETUP_INCOMPLETE"
+      );
+    }
+
+    req.registrationCollege = college;
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.registerStudent = async (req, res, next) => {
+  const uploadedStorageKeys = [];
+
   try {
     const { collegeCode } = req.params;
 
-    // Extract category early from req.body for validation
-    const { category } = req.body;
+    const {
+      fullName,
+      email,
+      password,
+      mobileNumber,
+      gender,
+      dateOfBirth,
+      addressLine,
+      city,
+      state,
+      pincode,
+      department_id,
+      course_id,
+      admissionYear,
+      currentSemester,
+      previousQualification,
+      previousInstitute,
+      category,
+      nationality,
+      bloodGroup,
+      religion,
+      hasDisability,
+      disabilityType,
+      pwdDisability,
+      alternateMobile,
+      // Parent/Guardian Details
+      fatherName,
+      fatherMobile,
+      fatherEmail,
+      motherName,
+      motherMobile,
+      motherEmail,
+      // 10th (SSC) Academic Details
+      sscSchoolName,
+      sscBoard,
+      sscPassingYear,
+      sscPercentage,
+      sscRollNumber,
+      // 12th (HSC) Academic Details
+      hscSchoolName,
+      hscBoard,
+      hscStream: hscStreamRaw,
+      hscPassingYear,
+      hscPercentage,
+      hscRollNumber,
+    } = req.body;
 
-    // Get uploaded files
+    // Convert empty strings to undefined for enum fields to prevent validation errors
+    const hscStream = hscStreamRaw === '' ? undefined : hscStreamRaw;
+
+    // 1️⃣ Resolve college and enforce setup completion BEFORE persisting any files
+    const college = req.registrationCollege || (await collegeService.findCollegeByCode(collegeCode));
+
+    if (college.isActive === false) {
+      throw new AppError(
+        "College admissions are currently closed.",
+        403,
+        "COLLEGE_INACTIVE"
+      );
+    }
+
+    if (!college.setupCompleted) {
+      throw new AppError(
+        "College admissions are not open yet. Setup is still in progress.",
+        400,
+        "COLLEGE_SETUP_INCOMPLETE"
+      );
+    }
+
+    // 2️⃣ Validate Department & Course before touching storage
+    const department = await Department.findOne({
+      _id: department_id,
+      college_id: college._id,
+    });
+    if (!department) {
+      throw new AppError("Invalid department", 404, "DEPARTMENT_NOT_FOUND");
+    }
+    if (department.status === "INACTIVE" || department.isActive === false) {
+      throw new AppError("Department is inactive and not accepting registrations", 400, "DEPARTMENT_INACTIVE");
+    }
+
+    const course = await Course.findOne({
+      _id: course_id,
+      department_id,
+      college_id: college._id,
+    });
+    if (!course) {
+      throw new AppError("Invalid course", 404, "COURSE_NOT_FOUND");
+    }
+    if (course.status === "INACTIVE" || course.isActive === false) {
+      throw new AppError("Course is inactive and not accepting registrations", 400, "COURSE_INACTIVE");
+    }
+
+    // 3️⃣ Prevent duplicate email BEFORE touching storage, or resend a resume link for pending payment
+    const normalizedEmail = normalizeEmail(email);
+    const existingUser = await User.findOne({ email: normalizedEmail }).select("_id");
+    const exists = await Student.findOne({
+      email: normalizedEmail,
+      college_id: college._id,
+    });
+
+    if (exists && exists.status === STUDENT_STATUS.PENDING_PAYMENT) {
+      const [existingPayment, linkedUser] = await Promise.all([
+        RegistrationPayment.findOne({
+          college_id: college._id,
+          student_id: exists._id,
+        }),
+        User.findById(exists.user_id).select("isActive"),
+      ]);
+      const ineligiblePaymentStatuses = new Set([
+        REGISTRATION_PAYMENT_STATUS.SUCCESSFUL,
+        REGISTRATION_PAYMENT_STATUS.PAID,
+        REGISTRATION_PAYMENT_STATUS.WAIVED,
+        REGISTRATION_PAYMENT_STATUS.REFUNDED,
+        REGISTRATION_PAYMENT_STATUS.PARTIALLY_REFUNDED,
+        REGISTRATION_PAYMENT_STATUS.DISPUTED,
+        REGISTRATION_PAYMENT_STATUS.CHARGED_BACK,
+      ]);
+      const canIssueResumeLink = Boolean(
+        existingPayment &&
+        linkedUser?.isActive === true &&
+        exists.disputeHold === false &&
+        exists.registrationFeeStatus !== STUDENT_REGISTRATION_FEE_STATUS.WAIVER_PENDING &&
+        existingPayment.waiver?.status !== WAIVER_STATUS.PENDING_APPROVAL &&
+        !ineligiblePaymentStatuses.has(existingPayment.status) &&
+        existingPayment.dispute?.status !== "OPEN" &&
+        existingPayment.dispute?.status !== "UNDER_REVIEW",
+      );
+      await logRegistrationResumeRequested({
+        req,
+        college,
+        email: exists.email,
+        ineligible: !canIssueResumeLink,
+      });
+      if (canIssueResumeLink) {
+        try {
+          const issued = await issueRegistrationResumeLinkToken(existingPayment._id);
+          if (issued) {
+            dispatchRegistrationResumeLinkEmail({
+              rawToken: issued.rawToken,
+              payment: issued.payment,
+              student: exists,
+              college,
+            });
+          }
+        } catch {
+          logger.logError("Could not issue registration payment resume link", {
+            collegeId: college._id,
+          });
+        }
+      }
+
+      return ApiResponse.success(res, null, REGISTRATION_RESUME_LINK_MESSAGE);
+    }
+
+    if (exists || existingUser) {
+      throw new AppError(
+        "Student already registered with this email",
+        409,
+        "DUPLICATE_EMAIL",
+      );
+    }
+
+    // Check Phase-1 registration fee policy (with Department/Course/Category rules) BEFORE touching GridFS storage
+    const feePolicy = await resolveRegistrationFee({
+      college,
+      departmentId: department_id,
+      courseId: course_id,
+      category,
+    });
+    const paymentOptions = await getCollegePublicPaymentOptions(college._id);
+    const requiresPayment = Boolean(feePolicy.enabled && feePolicy.amount > 0);
+    const effectiveFeeAmount = requiresPayment ? Number(feePolicy.amount) : 0;
+
+    // Protect applicant if displayed quote differs from server-computed registration fee
+    const rawExpectedFeeAmount = req.body?.expectedFeeAmount;
+    if (
+      rawExpectedFeeAmount !== undefined &&
+      rawExpectedFeeAmount !== null &&
+      String(rawExpectedFeeAmount).trim() !== ""
+    ) {
+      const parsedExpected = Number(rawExpectedFeeAmount);
+      if (!Number.isFinite(parsedExpected) || parsedExpected < 0) {
+        throw new AppError(
+          "Invalid expectedFeeAmount value",
+          400,
+          "VALIDATION_ERROR",
+        );
+      }
+      if (Math.abs(parsedExpected - effectiveFeeAmount) > 0.01) {
+        const feeChangedMsg =
+          "The applicable registration fee has changed since you opened the form. Please review the updated fee and submit again.";
+        return res.status(409).json({
+          success: false,
+          code: "FEE_CHANGED",
+          message: feeChangedMsg,
+          error: {
+            code: "FEE_CHANGED",
+            message: feeChangedMsg,
+          },
+          data: {
+            amount: effectiveFeeAmount,
+            currency: feePolicy.currency,
+            required: requiresPayment && paymentOptions.hasActiveGateway,
+          },
+        });
+      }
+    }
+
+    if (requiresPayment && !paymentOptions.hasActiveGateway) {
+      throw new AppError(
+        "Online registration fee payment is currently unavailable because no payment gateway is active for this college.",
+        503,
+        "PAYMENT_GATEWAY_UNAVAILABLE",
+      );
+    }
+
+    // Get uploaded files from memory
     const files = req.files || {};
 
     // Load document configuration for this college
@@ -105,9 +420,6 @@ exports.registerStudent = async (req, res, next) => {
       collegeCode,
       isActive: true,
     });
-    if (docConfig) {
-      // Document config loaded successfully
-    }
 
     // Map document type to field name (backward compatibility)
     const documentFieldMap = {
@@ -131,19 +443,14 @@ exports.registerStudent = async (req, res, next) => {
       affidavit: "affidavit",
     };
 
-    // Upload all files through Storage Service
-    const storageResults = await processUploadsWithStorage(files, "student");
-
-    // Build document paths object dynamically
-    const documentPaths = {};
-
+    // Validate uploaded file formats & mandatory documents BEFORE persisting to storage
     if (docConfig && docConfig.documents) {
-      // Validate uploaded files against Document Configuration (extension + MIME type)
-      const allFiles = [];
-      for (const [fieldName, fileList] of Object.entries(storageResults)) {
+      const allRawFiles = [];
+      for (const [fieldName, fileList] of Object.entries(files)) {
         const filesArray = Array.isArray(fileList) ? fileList : [fileList];
         for (const file of filesArray) {
-          allFiles.push({
+          if (!file?.buffer) continue;
+          allRawFiles.push({
             fieldname: fieldName,
             originalname: file.originalname,
             mimetype: file.mimetype,
@@ -151,9 +458,9 @@ exports.registerStudent = async (req, res, next) => {
         }
       }
 
-      if (allFiles.length > 0) {
+      if (allRawFiles.length > 0) {
         const validation = validateFilesAgainstConfig(
-          allFiles,
+          allRawFiles,
           docConfig.documents,
           documentFieldMap,
         );
@@ -168,15 +475,12 @@ exports.registerStudent = async (req, res, next) => {
         }
       }
 
-      // First pass: Check mandatory documents and validate
       for (const doc of docConfig.documents) {
-        // Map document type to backend field name
         const backendFieldName = documentFieldMap[doc.type] || doc.type;
-        const fieldFiles = storageResults[backendFieldName];
+        const fieldFiles = files[backendFieldName];
+        const fileList = Array.isArray(fieldFiles) ? fieldFiles : (fieldFiles ? [fieldFiles] : []);
 
-        // Check mandatory documents (only if enabled)
-        if (doc.enabled && doc.mandatory && !(fieldFiles && fieldFiles.length && fieldFiles[0]?.storagePath)) {
-          // Skip category certificate if category is GEN
+        if (doc.enabled && doc.mandatory && !(fileList.length > 0 && fileList[0]?.buffer)) {
           if (doc.type === "category_certificate" && category === "GEN") {
             continue;
           }
@@ -185,8 +489,24 @@ exports.registerStudent = async (req, res, next) => {
           });
         }
       }
+    }
 
-      // Second pass: Save ALL uploaded files (regardless of config)
+    // Upload all files through Storage Service only after all gates pass
+    const storageResults = await processUploadsWithStorage(files, "student");
+    for (const fileList of Object.values(storageResults || {})) {
+      const filesArray = Array.isArray(fileList) ? fileList : [fileList];
+      for (const item of filesArray) {
+        if (item?.storagePath) {
+          uploadedStorageKeys.push(item.storagePath);
+        }
+      }
+    }
+
+    // Build document paths object dynamically
+    const documentPaths = {};
+
+    if (docConfig && docConfig.documents) {
+      // Save ALL uploaded files (regardless of config)
       // This ensures every uploaded document is saved to database
       const reverseFieldMap = Object.entries(documentFieldMap).reduce(
         (acc, [key, value]) => {
@@ -197,14 +517,12 @@ exports.registerStudent = async (req, res, next) => {
       );
 
       for (const [fieldName, fieldFiles] of Object.entries(storageResults)) {
-        // Map backend field name to document type
         let docType = fieldName;
 
         if (reverseFieldMap[fieldName]) {
           docType = reverseFieldMap[fieldName];
         }
 
-        // Save the file if it exists
         if (fieldFiles && fieldFiles[0]?.storagePath) {
           documentPaths[docType] = fieldFiles[0].storagePath;
         }
@@ -241,98 +559,10 @@ exports.registerStudent = async (req, res, next) => {
       }
     }
 
-    const {
-      fullName,
-      email,
-      password,
-      mobileNumber,
-      gender,
-      dateOfBirth,
-      addressLine,
-      city,
-      state,
-      pincode,
-      department_id,
-      course_id,
-      admissionYear,
-      currentSemester,
-      previousQualification,
-       previousInstitute,
-       // category is extracted earlier for validation
-       nationality,
-       bloodGroup,
-       religion,
-       hasDisability,
-       disabilityType,
-       pwdDisability,
-       alternateMobile,
-       // Parent/Guardian Details
-       fatherName,
-       fatherMobile,
-       fatherEmail,
-       motherName,
-       motherMobile,
-       motherEmail,
-       // 10th (SSC) Academic Details
-      sscSchoolName,
-      sscBoard,
-      sscPassingYear,
-      sscPercentage,
-      sscRollNumber,
-      // 12th (HSC) Academic Details
-      hscSchoolName,
-      hscBoard,
-      hscStream: hscStreamRaw,
-      hscPassingYear,
-      hscPercentage,
-      hscRollNumber,
-    } = req.body;
-    
-    // Convert empty strings to undefined for enum fields to prevent validation errors
-    let hscStream = hscStreamRaw === '' ? undefined : hscStreamRaw;
-
-    // 1️⃣ Resolve college (using service)
-    const college = await collegeService.findCollegeByCode(collegeCode);
-
-    // 2️⃣ Validate department & course (same as before)
-
-    // Validate Department
-    const department = await Department.findOne({
-      _id: department_id,
-      college_id: college._id,
-    });
-    if (!department) {
-      throw new AppError("Invalid department", 404, "DEPARTMENT_NOT_FOUND");
-    }
-
-    // Validate course
-    const course = await Course.findOne({
-      _id: course_id,
-      department_id,
-      college_id: college._id,
-    });
-    if (!course) {
-      throw new AppError("Invalid course", 404, "COURSE_NOT_FOUND");
-    }
-
-    // 3️⃣ Prevent duplicate
-    const existingUser = await User.findOne({ email });
-    const exists = await Student.findOne({
-      email,
-      college_id: college._id,
-    });
-    if (exists || existingUser) {
-      throw new AppError(
-        "Student already registered with this email",
-        409,
-        "DUPLICATE_EMAIL",
-      );
-    }
-
     // ✅ 4️⃣ Create User FIRST (with password hashing)
     const user = await User.create({
       name: fullName,
-      email,
+      email: normalizedEmail,
       password, // User model will hash this automatically
       role: "STUDENT",
       college_id: college._id,
@@ -345,7 +575,7 @@ exports.registerStudent = async (req, res, next) => {
        registeredStud = await Student.create({
          user_id: user._id, // ← Link to User
          fullName,
-         email,
+         email: normalizedEmail,
          mobileNumber,
          gender,
          dateOfBirth,
@@ -371,10 +601,10 @@ exports.registerStudent = async (req, res, next) => {
          // Parent/Guardian Details
          fatherName,
          fatherMobile,
-         fatherEmail,
+         fatherEmail: fatherEmail ? normalizeEmail(fatherEmail) : fatherEmail,
          motherName,
          motherMobile,
-         motherEmail,
+         motherEmail: motherEmail ? normalizeEmail(motherEmail) : motherEmail,
          // 10th (SSC) Academic Details
          sscSchoolName,
          sscBoard,
@@ -389,7 +619,12 @@ exports.registerStudent = async (req, res, next) => {
          hscPercentage,
          hscRollNumber,
           // Document records created below — no legacy path fields written
-          status: "PENDING",
+          status: requiresPayment
+            ? STUDENT_STATUS.PENDING_PAYMENT
+            : STUDENT_STATUS.PENDING,
+          registrationFeeStatus: requiresPayment
+            ? STUDENT_REGISTRATION_FEE_STATUS.PENDING
+            : STUDENT_REGISTRATION_FEE_STATUS.NOT_REQUIRED,
        });
       } catch (studentError) {
         // 🧹 Rollback: Delete orphaned User if Student creation fails
@@ -457,50 +692,158 @@ exports.registerStudent = async (req, res, next) => {
         }
       }
 
-      // 📧 Send registration success email (non-blocking)
-     (async () => {
-       try {
-         const college = await College.findById(
-           registeredStud.college_id,
-         ).select("name");
-         const course = await Course.findById(registeredStud.course_id).select(
-           "name",
-         );
+      let registrationPaymentRecord = null;
+      let rawPaymentToken = null;
+      let paymentTokenExpiresAt = null;
 
-         await sendRegistrationSuccessEmail({
-           to: registeredStud.email,
-           studentName: registeredStud.fullName,
-           collegeName: college?.name || "Our College",
-           courseName: course?.name,
-           admissionYear: registeredStud.admissionYear,
-           collegeId: registeredStud.college_id,
-         });
-       } catch (emailError) {
-         logger.logError("Failed to send registration success email", {
-           controller: "student.controller",
-           action: "registerStudent",
-           error: emailError.message,
-           stack: emailError.stack,
-           studentEmail: registeredStud.email,
-           collegeId: registeredStud.college_id,
-         });
-       }
-     })();
+      if (requiresPayment) {
+        const feeSnapshot = buildFeeConfigSnapshot(college, feePolicy, {
+          departmentId: department_id,
+          courseId: course_id,
+          category,
+        });
+        const tokenPair = generatePaymentTokenPair();
+        rawPaymentToken = tokenPair.rawToken;
+        paymentTokenExpiresAt = tokenPair.expiresAt;
+
+        try {
+          registrationPaymentRecord = await RegistrationPayment.create({
+            college_id: college._id,
+            student_id: registeredStud._id,
+            feeConfigSnapshot: feeSnapshot,
+            amount: feeSnapshot.amount,
+            currency: feeSnapshot.currency,
+            status: REGISTRATION_PAYMENT_STATUS.INITIATED,
+            paymentTokenHash: tokenPair.tokenHash,
+            paymentTokenExpiresAt: tokenPair.expiresAt,
+            events: [
+              buildTransactionEvent({
+                eventType: "REGISTRATION_PAYMENT_INITIATED",
+                source: "REGISTRATION_INIT",
+                previousStatus: null,
+                newStatus: REGISTRATION_PAYMENT_STATUS.INITIATED,
+                notes: `Snapshotted Phase-1 flat registration fee ${feeSnapshot.amount} ${feeSnapshot.currency}`,
+                metadata: { feeConfigSnapshot: feeSnapshot },
+              }),
+            ],
+          });
+
+          registeredStud.registrationPaymentId = registrationPaymentRecord._id;
+          await registeredStud.save();
+
+          try {
+            const resumeLink = await issueRegistrationResumeLinkToken(
+              registrationPaymentRecord._id,
+            );
+            if (resumeLink) {
+              await logRegistrationResumeRequested({
+                req,
+                college,
+                email: registeredStud.email,
+              });
+              dispatchRegistrationResumeLinkEmail({
+                rawToken: resumeLink.rawToken,
+                payment: resumeLink.payment,
+                student: registeredStud,
+                college,
+              });
+            }
+          } catch {
+            logger.logError("Could not issue registration payment resume link", {
+              collegeId: college._id,
+            });
+          }
+        } catch (regPayError) {
+          await Student.deleteOne({ _id: registeredStud._id });
+          await User.deleteOne({ _id: user._id });
+          throw regPayError;
+        }
+
+        try {
+          await auditLogService.logRegistrationFeeEvent({
+            collegeId: college._id,
+            user: { id: user._id, email: user.email, role: "STUDENT" },
+            req,
+            action: "REGISTRATION_PAYMENT_INITIATED",
+            resourceType: "RegistrationPayment",
+            resourceId: registrationPaymentRecord._id,
+            newValues: {
+              amount: registrationPaymentRecord.amount,
+              currency: registrationPaymentRecord.currency,
+              status: registrationPaymentRecord.status,
+              feeConfigSnapshot: registrationPaymentRecord.feeConfigSnapshot,
+            },
+          });
+        } catch (auditErr) {
+          console.error("Failed to audit REGISTRATION_PAYMENT_INITIATED:", auditErr.message);
+        }
+      }
+
+      // 📧 Send registration success email immediately ONLY when no fee is required;
+      // fee-enabled applications send confirmation + receipt once payment is settled or waived.
+      if (!requiresPayment) {
+        (async () => {
+          try {
+            const collegeDoc = await College.findById(
+              registeredStud.college_id,
+            ).select("name");
+            const courseDoc = await Course.findById(registeredStud.course_id).select(
+              "name",
+            );
+
+            await emailService.sendRegistrationSuccessEmail({
+              to: registeredStud.email,
+              studentName: registeredStud.fullName,
+              collegeName: collegeDoc?.name || "Our College",
+              courseName: courseDoc?.name,
+              admissionYear: registeredStud.admissionYear,
+              collegeId: registeredStud.college_id,
+            });
+          } catch (emailError) {
+            logger.logError("Failed to send registration success email", {
+              controller: "student.controller",
+              action: "registerStudent",
+              error: emailError.message,
+              stack: emailError.stack,
+              studentEmail: registeredStud.email,
+              collegeId: registeredStud.college_id,
+            });
+          }
+        })();
+      }
 
     logger.logInfo("Student registration successful", {
       controller: "student.controller",
       action: "registerStudent",
       collegeCode,
+      requiresPayment,
     });
+
+    const responsePayload = requiresPayment
+      ? {
+          student: registeredStud,
+          requiresPayment: true,
+          registrationPayment: sanitizePublicRegistrationPayment(
+            registrationPaymentRecord,
+          ),
+          paymentToken: rawPaymentToken,
+          paymentTokenExpiresAt,
+          paymentOptions,
+        }
+      : {
+          student: registeredStud,
+          requiresPayment: false,
+        };
 
     ApiResponse.created(
       res,
-      {
-        student: registeredStud,
-      },
-      "Registration successful. Await college approval.",
+      responsePayload,
+      requiresPayment
+        ? "Registration saved. Please complete the registration fee payment to submit your application."
+        : "Registration successful. Await college approval.",
     );
   } catch (error) {
+    await cleanupUploadedStorageFiles(uploadedStorageKeys);
     logger.logError("Student registration failed", {
       controller: "student.controller",
       action: "registerStudent",
@@ -550,7 +893,9 @@ exports.getMyFullProfile = async (req, res, next) => {
     const department = await Department.findById(student.department_id).select(
       "name code",
     );
-    const course = await Course.findById(student.course_id).select("name code");
+    const course = await Course.findById(student.course_id).select(
+      "name code durationSemesters durationYears yearLabels programLevel",
+    );
 
     // 3️⃣ Document Config (to determine which fields to show)
     const docConfig = await DocumentConfig.findOne({
@@ -613,7 +958,7 @@ exports.getMyFullProfile = async (req, res, next) => {
             foreignField: "_id",
             as: "subject",
           },
-        },
+        }, 
         {
           $unwind: {
             path: "$subject",
@@ -706,8 +1051,9 @@ exports.getMyFullProfile = async (req, res, next) => {
 
       const timetableFilters = {
         college_id: student.college_id,
-        status: { $in: ["PUBLISHED", "DRAFT"] },
+        status: "PUBLISHED",
         semester,
+        academicYear: student.currentAcademicYear,
       };
 
       if (student.course_id) {
@@ -808,6 +1154,7 @@ hscPassingYear: student.hscPassingYear,
         department,
         course,
         attendance: attendanceSummary,
+        todaysTimetable,
         documentConfig: (docConfig?.documents || []).map((doc) => {
           const docObj = doc.toObject ? doc.toObject() : doc;
           return {
@@ -895,7 +1242,7 @@ exports.updateMyProfile = async (req, res, next) => {
 };
 
 /**
- * COLLEGE ADMIN: Update student profile (SAFE)
+ * COLLEGE ADMIN / ADMISSION_OFFICER: Update student profile (SAFE)
  */
 exports.updateStudentByAdmin = async (req, res, next) => {
   try {
@@ -1047,7 +1394,7 @@ exports.updateStudentByAdmin = async (req, res, next) => {
 };
 
 /**
- * COLLEGE ADMIN: Get valid divisions for a student's academic context
+ * COLLEGE ADMIN / ADMISSION_OFFICER: Get valid divisions for a student's academic context
  * GET /api/students/:id/valid-divisions
  */
 exports.getValidDivisionsForStudent = async (req, res, next) => {
@@ -1079,25 +1426,30 @@ exports.getValidDivisionsForStudent = async (req, res, next) => {
 
     // Get distinct non-null, non-empty divisions from timetables
     // matching the student's exact academic context
-    const divisions = await Timetable.find({
+    const rawDivisions = await Timetable.find({
       college_id: student.college_id,
       department_id: student.department_id,
       course_id: student.course_id,
       semester: student.currentSemester,
       academicYear: student.currentAcademicYear,
-      division: { $ne: null, $ne: "" },
+      division: { $nin: [null, ""] },
       status: { $ne: "ARCHIVED" },
-    })
-      .distinct("division")
-      .sort();
+    }).distinct("division");
+
+    const divisionSet = new Set(
+      rawDivisions
+        .filter((d) => typeof d === "string" && d.trim().length > 0)
+        .map((d) => d.trim().toUpperCase()),
+    );
 
     // Include student's current division if set (even if no matching timetable exists)
     // so the admin can preserve an existing assignment
     const currentDivision = student.division?.toString().trim().toUpperCase() || null;
-    if (currentDivision && !divisions.includes(currentDivision)) {
-      divisions.push(currentDivision);
-      divisions.sort();
+    if (currentDivision) {
+      divisionSet.add(currentDivision);
     }
+
+    const divisions = Array.from(divisionSet).sort();
 
     ApiResponse.success(
       res,
@@ -1139,7 +1491,7 @@ exports.getApprovedStudents = async (req, res) => {
   try {
     // 📄 Pagination parameters
     const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
+    const limit = Math.min(Math.max(parseInt(req.query.limit) || 20, 1), 1000);
     const skip = (page - 1) * limit;
 
     // 🔍 Filter options
@@ -1180,7 +1532,7 @@ exports.getApprovedStudents = async (req, res) => {
       college_id: req.college_id,
     });
 
-    const feeMap = new Map(fees.map((f) => [f.student_id.toString(), f]));
+    const feeMap = mapAuthoritativeFeesByStudent(fees);
 
     const studentsWithFee = students.map((student) => ({
       ...student.toObject(),
@@ -1219,10 +1571,11 @@ exports.getStudentById = async (req, res, next) => {
       throw new AppError("Student not found", 404, "STUDENT_NOT_FOUND");
     }
 
-    // 🔧 OPTIMIZATION: Use Promise.race to prevent hanging on fee query
-    const feePromise = StudentFee.findOne({
-      student_id: student._id,
-    }).select("totalFee paidAmount installments");
+    // Use authoritative reader for student fee details
+    const feePromise = getActiveStudentFee(student._id, student.college_id, {
+      student,
+      select: "totalFee paidAmount installments",
+    });
 
     // Timeout after 5 seconds to prevent hanging
     const timeoutPromise = new Promise((resolve) => {
@@ -1253,46 +1606,647 @@ exports.getStudentById = async (req, res, next) => {
   }
 };
 
+const REGISTERED_BLOCKED_FEE_STATUSES = [
+  STUDENT_REGISTRATION_FEE_STATUS.PENDING,
+  "PENDING_PAYMENT",
+  STUDENT_REGISTRATION_FEE_STATUS.WAIVER_PENDING,
+  STUDENT_REGISTRATION_FEE_STATUS.WAIVER_REJECTED,
+  STUDENT_REGISTRATION_FEE_STATUS.DISPUTE_HOLD,
+  STUDENT_REGISTRATION_FEE_STATUS.CHARGED_BACK,
+  STUDENT_REGISTRATION_FEE_STATUS.REFUNDED,
+  STUDENT_REGISTRATION_FEE_STATUS.PARTIALLY_REFUNDED,
+];
+
+const REGISTERED_BLOCKED_PAYMENT_STATUSES = [
+  REGISTRATION_PAYMENT_STATUS.INITIATED,
+  REGISTRATION_PAYMENT_STATUS.PROCESSING,
+  REGISTRATION_PAYMENT_STATUS.FAILED,
+  REGISTRATION_PAYMENT_STATUS.CANCELLED,
+  REGISTRATION_PAYMENT_STATUS.EXPIRED,
+  REGISTRATION_PAYMENT_STATUS.DISPUTED,
+  REGISTRATION_PAYMENT_STATUS.CHARGED_BACK,
+  REGISTRATION_PAYMENT_STATUS.REFUNDED,
+  REGISTRATION_PAYMENT_STATUS.PARTIALLY_REFUNDED,
+];
+
+const REGISTERED_BLOCKED_WAIVER_STATUSES = [
+  WAIVER_STATUS.PENDING_APPROVAL,
+  "REQUESTED",
+];
+
+// REGISTERED STUDENTS SUMMARY (ACCURATE COUNTS & STATS ACROSS ALL PAGES)
+exports.getRegisteredStudentsSummary = async (req, res, next) => {
+  try {
+    const collegeObjectId = new mongoose.Types.ObjectId(String(req.college_id));
+
+    const [summary] = await Student.aggregate([
+      {
+        $match: {
+          college_id: collegeObjectId,
+          status: {
+            $in: [STUDENT_STATUS.PENDING, STUDENT_STATUS.PENDING_PAYMENT],
+          },
+        },
+      },
+      {
+        $lookup: {
+          from: RegistrationPayment.collection.name,
+          let: { sid: "$_id" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    { $eq: ["$student_id", "$$sid"] },
+                    { $eq: ["$college_id", collegeObjectId] },
+                  ],
+                },
+              },
+            },
+            {
+              $project: {
+                status: 1,
+                waiverStatus: "$waiver.status",
+              },
+            },
+            { $limit: 1 },
+          ],
+          as: "regPay",
+        },
+      },
+      {
+        $addFields: {
+          regPayDoc: { $arrayElemAt: ["$regPay", 0] },
+        },
+      },
+      {
+        $addFields: {
+          isReady: {
+            $and: [
+              { $eq: ["$status", STUDENT_STATUS.PENDING] },
+              { $ne: ["$disputeHold", true] },
+              {
+                $not: [
+                  {
+                    $in: [
+                      { $ifNull: ["$registrationFeeStatus", "__NONE__"] },
+                      REGISTERED_BLOCKED_FEE_STATUSES,
+                    ],
+                  },
+                ],
+              },
+              {
+                $not: [
+                  {
+                    $in: [
+                      { $ifNull: ["$regPayDoc.status", "__NONE__"] },
+                      REGISTERED_BLOCKED_PAYMENT_STATUSES,
+                    ],
+                  },
+                ],
+              },
+              {
+                $not: [
+                  {
+                    $in: [
+                      { $ifNull: ["$regPayDoc.waiverStatus", "__NONE__"] },
+                      REGISTERED_BLOCKED_WAIVER_STATUSES,
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      {
+        $facet: {
+          counts: [
+            {
+              $group: {
+                _id: null,
+                total: { $sum: 1 },
+                READY: { $sum: { $cond: ["$isReady", 1, 0] } },
+                AWAITING_PAYMENT: {
+                  $sum: {
+                    $cond: [
+                      { $eq: ["$status", STUDENT_STATUS.PENDING_PAYMENT] },
+                      1,
+                      0,
+                    ],
+                  },
+                },
+                WAIVER_PENDING: {
+                  $sum: {
+                    $cond: [
+                      {
+                        $in: [
+                          { $ifNull: ["$regPayDoc.waiverStatus", "__NONE__"] },
+                          REGISTERED_BLOCKED_WAIVER_STATUSES,
+                        ],
+                      },
+                      1,
+                      0,
+                    ],
+                  },
+                },
+                DISPUTE_HOLD: {
+                  $sum: {
+                    $cond: [{ $eq: ["$disputeHold", true] }, 1, 0],
+                  },
+                },
+              },
+            },
+          ],
+          byDepartment: [
+            {
+              $group: {
+                _id: "$department_id",
+                count: { $sum: 1 },
+              },
+            },
+            {
+              $lookup: {
+                from: Department.collection.name,
+                let: { did: "$_id" },
+                pipeline: [
+                  {
+                    $match: {
+                      $expr: {
+                        $and: [
+                          { $eq: ["$_id", "$$did"] },
+                          { $eq: ["$college_id", collegeObjectId] },
+                        ],
+                      },
+                    },
+                  },
+                  { $project: { name: 1 } },
+                  { $limit: 1 },
+                ],
+                as: "dept",
+              },
+            },
+            {
+              $project: {
+                name: {
+                  $ifNull: [{ $arrayElemAt: ["$dept.name", 0] }, "Unknown"],
+                },
+                count: 1,
+              },
+            },
+          ],
+          byCourse: [
+            {
+              $group: {
+                _id: "$course_id",
+                count: { $sum: 1 },
+              },
+            },
+            {
+              $lookup: {
+                from: Course.collection.name,
+                let: { cid: "$_id" },
+                pipeline: [
+                  {
+                    $match: {
+                      $expr: {
+                        $and: [
+                          { $eq: ["$_id", "$$cid"] },
+                          { $eq: ["$college_id", collegeObjectId] },
+                        ],
+                      },
+                    },
+                  },
+                  { $project: { name: 1 } },
+                  { $limit: 1 },
+                ],
+                as: "course",
+              },
+            },
+            {
+              $project: {
+                name: {
+                  $ifNull: [{ $arrayElemAt: ["$course.name", 0] }, "Unknown"],
+                },
+                count: 1,
+              },
+            },
+          ],
+          byYear: [
+            {
+              $group: {
+                _id: { $ifNull: ["$admissionYear", "Unknown"] },
+                count: { $sum: 1 },
+              },
+            },
+          ],
+        },
+      },
+    ]);
+
+    const countRow = summary?.counts?.[0] || {};
+    const byDepartment = {};
+    for (const row of summary?.byDepartment || []) {
+      const key = row.name || "Unknown";
+      byDepartment[key] = (byDepartment[key] || 0) + row.count;
+    }
+
+    const byCourse = {};
+    for (const row of summary?.byCourse || []) {
+      const key = row.name || "Unknown";
+      byCourse[key] = (byCourse[key] || 0) + row.count;
+    }
+
+    const byYear = {};
+    for (const row of summary?.byYear || []) {
+      const key = String(row._id ?? "Unknown");
+      byYear[key] = (byYear[key] || 0) + row.count;
+    }
+
+    return ApiResponse.success(
+      res,
+      {
+        counts: {
+          READY: countRow.READY || 0,
+          AWAITING_PAYMENT: countRow.AWAITING_PAYMENT || 0,
+          WAIVER_PENDING: countRow.WAIVER_PENDING || 0,
+          DISPUTE_HOLD: countRow.DISPUTE_HOLD || 0,
+        },
+        stats: {
+          total: countRow.total || 0,
+          byDepartment,
+          byCourse,
+          byYear,
+        },
+      },
+      "Registered students summary fetched successfully",
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
 // REGISTERED (PENDING) STUDENTS - WITH PAGINATION
 exports.getRegisteredStudents = async (req, res, next) => {
   try {
     // 📄 Pagination parameters
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 1000);
     const skip = (page - 1) * limit;
 
     // 🔍 Filter options
-    const { department_id, course_id, search } = req.query;
+    const {
+      department_id,
+      course_id,
+      search,
+      status,
+      waiverStatus,
+      disputeHold,
+      queue,
+      readyOnly,
+    } = req.query;
 
-    // Build filter
+    const allowedStatuses = [
+      STUDENT_STATUS.PENDING,
+      STUDENT_STATUS.PENDING_PAYMENT,
+    ];
+    const allowedQueues = new Set([
+      "READY",
+      "AWAITING_PAYMENT",
+      "WAIVER_PENDING",
+      "DISPUTE_HOLD",
+    ]);
+    const normalizedQueue = queue
+      ? String(queue).toUpperCase()
+      : readyOnly === "true"
+        ? "READY"
+        : null;
+    const resolvedQueue =
+      normalizedQueue && allowedQueues.has(normalizedQueue)
+        ? normalizedQueue
+        : null;
+
+    // Build filter (default stays PENDING so unpaid/abandoned drafts stay isolated from Approval Queue)
+    let statusFilter = STUDENT_STATUS.PENDING;
+    if (resolvedQueue === "READY") {
+      statusFilter = STUDENT_STATUS.PENDING;
+    } else if (resolvedQueue === "AWAITING_PAYMENT") {
+      statusFilter = STUDENT_STATUS.PENDING_PAYMENT;
+    } else if (
+      resolvedQueue === "WAIVER_PENDING" ||
+      resolvedQueue === "DISPUTE_HOLD" ||
+      status === "ALL"
+    ) {
+      statusFilter = { $in: allowedStatuses };
+    } else if (status && allowedStatuses.includes(status)) {
+      statusFilter = status;
+    }
+
     const filter = {
       college_id: req.college_id,
-      status: "PENDING",
+      status: statusFilter,
     };
 
     if (department_id) filter.department_id = department_id;
     if (course_id) filter.course_id = course_id;
-    if (search) {
-      filter.$or = [
-        { fullName: { $regex: search, $options: "i" } },
-        { email: { $regex: search, $options: "i" } },
-      ];
+
+    if (resolvedQueue === "READY") {
+      filter.disputeHold = { $ne: true };
+      filter.registrationFeeStatus = { $nin: REGISTERED_BLOCKED_FEE_STATUSES };
+    } else if (resolvedQueue === "DISPUTE_HOLD" || disputeHold === "true") {
+      filter.disputeHold = true;
     }
 
-    // Get total count
-    const total = await Student.countDocuments(filter);
+    if (resolvedQueue === "WAIVER_PENDING") {
+      const matchedStudentIds = await RegistrationPayment.find({
+        college_id: req.college_id,
+        "waiver.status": { $in: REGISTERED_BLOCKED_WAIVER_STATUSES },
+      }).distinct("student_id");
+      filter._id = { $in: matchedStudentIds };
+    } else if (!resolvedQueue && waiverStatus) {
+      const normalizedWaiverStatus =
+        String(waiverStatus).toUpperCase() === "REQUESTED"
+          ? "PENDING_APPROVAL"
+          : String(waiverStatus).toUpperCase();
+      const matchedStudentIds = await RegistrationPayment.find({
+        college_id: req.college_id,
+        "waiver.status": normalizedWaiverStatus,
+      }).distinct("student_id");
+      filter._id = { $in: matchedStudentIds };
+    }
 
-    // Get paginated students
-    const students = await Student.find(filter)
-      .populate("department_id", "name code")
-      .populate("course_id", "name")
-      .limit(limit)
-      .skip(skip)
-      .sort({ createdAt: -1 });
+    if (search && String(search).trim()) {
+      const trimmedSearch = String(search).trim();
+      const escapedSearch = trimmedSearch.replace(
+        /[.*+?^${}()|[\]\\]/g,
+        "\\$&",
+      );
+      const regex = new RegExp(escapedSearch, "i");
+      const [matchingDepts, matchingCourses] = await Promise.all([
+        Department.find({ college_id: req.college_id, name: regex })
+          .select("_id")
+          .lean(),
+        Course.find({ college_id: req.college_id, name: regex })
+          .select("_id")
+          .lean(),
+      ]);
+
+      const searchOr = [{ fullName: regex }, { email: regex }];
+      if (matchingDepts.length > 0) {
+        searchOr.push({
+          department_id: { $in: matchingDepts.map((d) => d._id) },
+        });
+      }
+      if (matchingCourses.length > 0) {
+        searchOr.push({
+          course_id: { $in: matchingCourses.map((c) => c._id) },
+        });
+      }
+      const numericYear = Number(trimmedSearch);
+      if (
+        Number.isInteger(numericYear) &&
+        String(numericYear) === trimmedSearch
+      ) {
+        searchOr.push({ admissionYear: numericYear });
+      }
+      filter.$or = searchOr;
+    }
+
+    let total = 0;
+    let students = [];
+
+    if (resolvedQueue === "READY") {
+      const collegeObjectId = new mongoose.Types.ObjectId(
+        String(req.college_id),
+      );
+      const aggMatch = {
+        ...filter,
+        college_id: collegeObjectId,
+      };
+      if (department_id) {
+        if (!mongoose.Types.ObjectId.isValid(department_id)) {
+          return ApiResponse.paginate(
+            res,
+            [],
+            { page, limit, total: 0, pages: 0, hasMore: false },
+            "Pending students fetched successfully",
+          );
+        }
+        aggMatch.department_id = new mongoose.Types.ObjectId(
+          String(department_id),
+        );
+      }
+      if (course_id) {
+        if (!mongoose.Types.ObjectId.isValid(course_id)) {
+          return ApiResponse.paginate(
+            res,
+            [],
+            { page, limit, total: 0, pages: 0, hasMore: false },
+            "Pending students fetched successfully",
+          );
+        }
+        aggMatch.course_id = new mongoose.Types.ObjectId(String(course_id));
+      }
+
+      const [aggResult] = await Student.aggregate([
+        { $match: aggMatch },
+        {
+          $lookup: {
+            from: RegistrationPayment.collection.name,
+            let: { sid: "$_id" },
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $and: [
+                      { $eq: ["$student_id", "$$sid"] },
+                      { $eq: ["$college_id", collegeObjectId] },
+                    ],
+                  },
+                },
+              },
+              {
+                $project: {
+                  status: 1,
+                  waiverStatus: "$waiver.status",
+                },
+              },
+              { $limit: 1 },
+            ],
+            as: "regPay",
+          },
+        },
+        {
+          $addFields: {
+            regPayDoc: { $arrayElemAt: ["$regPay", 0] },
+          },
+        },
+        {
+          $match: {
+            $and: [
+              {
+                $expr: {
+                  $not: [
+                    {
+                      $in: [
+                        { $ifNull: ["$regPayDoc.status", "__NONE__"] },
+                        REGISTERED_BLOCKED_PAYMENT_STATUSES,
+                      ],
+                    },
+                  ],
+                },
+              },
+              {
+                $expr: {
+                  $not: [
+                    {
+                      $in: [
+                        { $ifNull: ["$regPayDoc.waiverStatus", "__NONE__"] },
+                        REGISTERED_BLOCKED_WAIVER_STATUSES,
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        {
+          $facet: {
+            metadata: [{ $count: "total" }],
+            ids: [
+              { $sort: { createdAt: -1, _id: -1 } },
+              { $skip: skip },
+              { $limit: limit },
+              { $project: { _id: 1 } },
+            ],
+          },
+        },
+      ]);
+
+      total = aggResult?.metadata?.[0]?.total || 0;
+      const pageIds = (aggResult?.ids || []).map((doc) => doc._id);
+      if (pageIds.length > 0) {
+        students = await Student.find({
+          _id: { $in: pageIds },
+          college_id: req.college_id,
+        })
+          .populate("department_id", "name code")
+          .populate("course_id", "name")
+          .sort({ createdAt: -1, _id: -1 });
+      }
+    } else {
+      // Get total count
+      total = await Student.countDocuments(filter);
+
+      // Get paginated students
+      students = await Student.find(filter)
+        .populate("department_id", "name code")
+        .populate("course_id", "name")
+        .limit(limit)
+        .skip(skip)
+        .sort({ createdAt: -1, _id: -1 });
+    }
+
+    // Fetch required document types for the college
+    const requiredTypes = await DocumentService.getRequiredDocumentTypes(req.college_id);
+
+    // Batch query active documents belonging to this page of students
+    const studentIds = students.map((s) => s._id);
+    const [allDocs, regPayments] = await Promise.all([
+      Document.find({
+        ownerType: "Student",
+        ownerId: { $in: studentIds },
+        status: "ACTIVE",
+      })
+        .select("ownerId documentType verificationStatus")
+        .lean(),
+      RegistrationPayment.find({
+        college_id: req.college_id,
+        student_id: { $in: studentIds },
+      })
+        .select("-paymentTokenHash -resumeLinkTokenHash -resumeLinkTokenExpiresAt -resumeLinkTokenUsedAt")
+        .lean(),
+    ]);
+
+    const paymentByStudent = {};
+    for (const p of regPayments) {
+      paymentByStudent[p.student_id.toString()] = p;
+    }
+
+    const docsByStudent = {};
+    for (const doc of allDocs) {
+      const sid = doc.ownerId.toString();
+      if (!docsByStudent[sid]) docsByStudent[sid] = {};
+      docsByStudent[sid][doc.documentType] = doc;
+    }
+
+    const studentsWithSummary = students.map((s) => {
+      const studentObj = s.toObject();
+      const studentDocs = docsByStudent[s._id.toString()] || {};
+
+      const totalRequired = requiredTypes.length;
+      let uploadedRequired = 0;
+      let verifiedRequired = 0;
+      const missingTypes = [];
+      const unverifiedTypes = [];
+      let hasRejected = false;
+
+      for (const doc of Object.values(studentDocs)) {
+        if (doc.verificationStatus === "REJECTED") {
+          hasRejected = true;
+        }
+      }
+
+      if (totalRequired > 0) {
+        for (const type of requiredTypes) {
+          const doc = studentDocs[type];
+          if (doc) {
+            uploadedRequired++;
+            if (doc.verificationStatus === "VERIFIED") {
+              verifiedRequired++;
+            } else {
+              unverifiedTypes.push(type);
+            }
+          } else {
+            missingTypes.push(type);
+            unverifiedTypes.push(type);
+          }
+        }
+      } else {
+        const uploadedList = Object.values(studentDocs);
+        uploadedRequired = uploadedList.length;
+        verifiedRequired = uploadedList.filter((d) => d.verificationStatus === "VERIFIED").length;
+      }
+
+      let docStatus = "ALL_VERIFIED";
+      if (hasRejected) {
+        docStatus = "REJECTED";
+      } else if (missingTypes.length > 0) {
+        docStatus = "MISSING";
+      } else if (unverifiedTypes.length > 0 || (totalRequired > 0 && verifiedRequired < totalRequired)) {
+        docStatus = "PENDING_VERIFICATION";
+      }
+
+      studentObj.documentSummary = {
+        totalRequired,
+        uploadedRequired,
+        verifiedRequired,
+        missingTypes,
+        unverifiedTypes,
+        hasRejected,
+        status: docStatus,
+      };
+
+      studentObj.registrationPayment =
+        paymentByStudent[s._id.toString()] || null;
+
+      return studentObj;
+    });
 
     ApiResponse.paginate(
       res,
-      students,
+      studentsWithSummary,
       {
         page,
         limit,
@@ -1313,7 +2267,7 @@ exports.getRegisteredStudentById = async (req, res) => {
     const student = await Student.findOne({
       _id: req.params.id,
       college_id: req.college_id,
-      status: "PENDING",
+      status: { $in: [STUDENT_STATUS.PENDING, STUDENT_STATUS.PENDING_PAYMENT] },
     })
       .populate("college_id", "name code")
       .populate("department_id", "name")
@@ -1324,6 +2278,13 @@ exports.getRegisteredStudentById = async (req, res) => {
         message: "Registered student not found",
       });
     }
+
+    const registrationPayment = await RegistrationPayment.findOne({
+      college_id: req.college_id,
+      student_id: student._id,
+    })
+      .select("-paymentTokenHash -resumeLinkTokenHash -resumeLinkTokenExpiresAt -resumeLinkTokenUsedAt")
+      .lean();
 
 // Format student data — legacy file path fields removed (now GridFS-based)
     const studentData = {
@@ -1348,6 +2309,7 @@ exports.getRegisteredStudentById = async (req, res) => {
         affidavitPath: null,
 documentRefs: student.documentRefs || [],
         documents: await resolveActiveStudentDocuments(student),
+        registrationPayment: registrationPayment || null,
       };
 
     ApiResponse.success(
@@ -1370,7 +2332,7 @@ exports.getStudentsForTeacher = async (req, res) => {
   try {
     // 📄 Pagination parameters
     const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
+    const limit = Math.min(Math.max(parseInt(req.query.limit) || 20, 1), 1000);
     const skip = (page - 1) * limit;
 
     // First, get the teacher's profile to find their assigned subjects
@@ -1467,7 +2429,7 @@ exports.moveToAlumni = async (req, res, next) => {
     const student = await Student.findOne({
       _id: studentId,
       college_id: req.college_id,
-      status: "APPROVED",
+      status: { $in: ["APPROVED", "ENROLLED"] },
     }).populate("course_id", "name code durationSemesters");
 
     if (!student) {
@@ -1488,6 +2450,20 @@ exports.moveToAlumni = async (req, res, next) => {
       );
     }
 
+    // Revalidate authoritative Alumni Eligibility using dedicated service
+    const eligibility = await checkAlumniEligibility(student._id, req.college_id);
+    if (!eligibility.eligible) {
+      const reasonMsg =
+        eligibility.blockers?.map((b) => b.message).join("; ") ||
+        eligibility.message ||
+        "Student is not eligible for Alumni status.";
+      throw new AppError(
+        `Student not eligible for Alumni: ${reasonMsg}`,
+        409,
+        "ALUMNI_ELIGIBILITY_FAILED",
+      );
+    }
+
     // Move to Alumni status
     student.status = "ALUMNI";
     student.alumniStatus = true;
@@ -1495,6 +2471,33 @@ exports.moveToAlumni = async (req, res, next) => {
     student.graduationYear = graduationYear || new Date().getFullYear();
 
     await student.save();
+
+    const attendanceMode = eligibility.checks?.attendance?.isFallback
+      ? "cumulative (fallback)"
+      : "final-semester";
+
+    auditLogService
+      .logAudit({
+        collegeId: req.college_id,
+        userId: req.user?.id || req.user?._id,
+        userEmail: req.user?.email || "admin@college.com",
+        userRole: req.user?.role || "COLLEGE_ADMIN",
+        ipAddress: req.ip || "127.0.0.1",
+        action: "UPDATE",
+        resourceType: "Student",
+        resourceId: student._id,
+        details: {
+          studentId: student._id,
+          graduationYear: student.graduationYear,
+          status: "ALUMNI",
+          attendanceMode,
+          attendancePercentage: eligibility.checks?.attendance?.actualPercentage,
+          attendanceStatus: eligibility.checks?.attendance?.status,
+        },
+      })
+      .catch((auditErr) => {
+        logger.warn(`Failed to create audit log for moveToAlumni: ${auditErr.message}`);
+      });
 
     ApiResponse.success(
       res,
@@ -1507,6 +2510,7 @@ exports.moveToAlumni = async (req, res, next) => {
           alumniDate: student.alumniDate,
           graduationYear: student.graduationYear,
           course_id: student.course_id,
+          attendanceMode,
         },
       },
       `${student.fullName} has been moved to Alumni successfully`,
@@ -1759,5 +2763,145 @@ exports.searchStudents = async (req, res) => {
       success: false,
       message: "Failed to search students"
     });
+  }
+};
+
+/**
+ * COLLEGE ADMIN / ADMISSION_OFFICER / PRINCIPAL: Get all distinct divisions defined in college timetables
+ * GET /api/students/college-divisions
+ */
+exports.getCollegeDivisions = async (req, res, next) => {
+  try {
+    const rawDivisions = await Timetable.find({
+      college_id: req.college_id,
+      division: { $nin: [null, ""] },
+      status: { $ne: "ARCHIVED" },
+    }).distinct("division");
+
+    const divisions = Array.from(
+      new Set(
+        rawDivisions
+          .filter((d) => typeof d === "string" && d.trim().length > 0)
+          .map((d) => d.trim().toUpperCase()),
+      ),
+    ).sort();
+
+    ApiResponse.success(
+      res,
+      { divisions },
+      "College divisions fetched successfully"
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * COLLEGE ADMIN / ADMISSION_OFFICER / PRINCIPAL: Bulk assign division to students
+ * POST /api/students/bulk-assign-division
+ * Body: { studentIds: [...], division: "A" }
+ */
+exports.bulkAssignDivision = async (req, res, next) => {
+  try {
+    const { studentIds, division } = req.body;
+
+    if (!Array.isArray(studentIds) || studentIds.length === 0) {
+      throw new AppError("Provide studentIds array in request body", 400, "INVALID_INPUT");
+    }
+
+    if (studentIds.length > 200) {
+      throw new AppError("Cannot process more than 200 students at a time", 400, "BATCH_LIMIT_EXCEEDED");
+    }
+
+    const divisionValue = division?.toString().trim().toUpperCase() || null;
+    if (!divisionValue) {
+      throw new AppError("Division is required", 400, "INVALID_INPUT");
+    }
+
+    const validStudentIds = studentIds.filter((id) => mongoose.Types.ObjectId.isValid(id));
+    if (validStudentIds.length === 0) {
+      throw new AppError("No valid student IDs provided", 400, "INVALID_INPUT");
+    }
+
+    const students = await Student.find({
+      _id: { $in: validStudentIds },
+      college_id: req.college_id,
+      status: { $ne: "DELETED" },
+    });
+
+    if (students.length === 0) {
+      throw new AppError("No matching students found", 404, "STUDENT_NOT_FOUND");
+    }
+
+    const DIVISION_ASSIGNABLE_STATUSES = [
+      STUDENT_STATUS.APPROVED,
+      STUDENT_STATUS.OFFER_MADE,
+      STUDENT_STATUS.SEAT_CONFIRMED,
+    ];
+
+    const results = { updated: [], failed: [] };
+
+    for (const student of students) {
+      if (!DIVISION_ASSIGNABLE_STATUSES.includes(student.status)) {
+        results.failed.push({
+          studentId: student._id,
+          fullName: student.fullName,
+          reason: `Division can only be assigned to approved students. Current status: ${student.status}`,
+        });
+        continue;
+      }
+
+      // Check if student's course/semester has timetables configured
+      const courseTimetablesCount = await Timetable.countDocuments({
+        college_id: student.college_id,
+        course_id: student.course_id,
+        semester: student.currentSemester,
+        status: { $ne: "ARCHIVED" },
+      });
+
+      if (courseTimetablesCount > 0) {
+        const validTimetable = await Timetable.findOne({
+          college_id: student.college_id,
+          department_id: student.department_id,
+          course_id: student.course_id,
+          semester: student.currentSemester,
+          academicYear: student.currentAcademicYear,
+          division: divisionValue,
+          status: { $ne: "ARCHIVED" },
+        });
+
+        if (!validTimetable) {
+          results.failed.push({
+            studentId: student._id,
+            fullName: student.fullName,
+            reason: `Division "${divisionValue}" is not valid for timetable in this student's course/semester`,
+          });
+          continue;
+        }
+      }
+
+      student.division = divisionValue;
+      await student.save();
+
+      results.updated.push({
+        studentId: student._id,
+        fullName: student.fullName,
+        division: divisionValue,
+      });
+    }
+
+    ApiResponse.success(
+      res,
+      {
+        totalRequested: studentIds.length,
+        updatedCount: results.updated.length,
+        failedCount: results.failed.length,
+        updated: results.updated,
+        failed: results.failed,
+      },
+      `Successfully assigned Division ${divisionValue} to ${results.updated.length} student(s)`
+    );
+  } catch (error) {
+    next(error);
   }
 };

@@ -105,7 +105,22 @@ exports.initializeDefaultPermissions = async () => {
       { role: ROLE.EXAM_COORDINATOR, resource: 'exam', action: 'MANAGE' },
 
       // PARENT_GUARDIAN - parent functions
-      { role: ROLE.PARENT_GUARDIAN, resource: 'parent', action: 'READ' }
+      { role: ROLE.PARENT_GUARDIAN, resource: 'parent', action: 'READ' },
+
+      // Enquiry form config & enquiry management (#615)
+      { role: ROLE.COLLEGE_ADMIN, resource: 'enquiry-config', action: 'READ' },
+      { role: ROLE.COLLEGE_ADMIN, resource: 'enquiry-config', action: 'UPDATE' },
+      { role: ROLE.COLLEGE_ADMIN, resource: 'enquiry', action: 'READ' },
+      { role: ROLE.COLLEGE_ADMIN, resource: 'enquiry', action: 'UPDATE' },
+      { role: ROLE.COLLEGE_ADMIN, resource: 'enquiry', action: 'DELETE' },
+      { role: ROLE.COLLEGE_ADMIN, resource: 'enquiry', action: 'MANAGE' },
+      { role: ROLE.ADMISSION_OFFICER, resource: 'enquiry-config', action: 'READ' },
+      { role: ROLE.ADMISSION_OFFICER, resource: 'enquiry', action: 'READ' },
+      { role: ROLE.ADMISSION_OFFICER, resource: 'enquiry', action: 'UPDATE' },
+      { role: ROLE.ADMISSION_OFFICER, resource: 'enquiry', action: 'DELETE' },
+      { role: ROLE.ADMISSION_OFFICER, resource: 'enquiry', action: 'MANAGE' },
+      { role: ROLE.PRINCIPAL, resource: 'enquiry-config', action: 'READ' },
+      { role: ROLE.PRINCIPAL, resource: 'enquiry', action: 'READ' }
     ];
 
     await Permission.insertMany(defaultPermissions);

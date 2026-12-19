@@ -1,5 +1,6 @@
 const { body, validationResult } = require("express-validator");
 const { validateEmail, validatePassword, passwordValidationMessage } = require("../../utils/validators");
+const normalizeEmail = require("../../utils/normalizeEmail");
 
 const handleValidationErrors = (req, res, next) => {
   const errors = validationResult(req);
@@ -21,7 +22,7 @@ exports.validateLogin = [
     .trim()
     .notEmpty().withMessage("Email is required")
     .isEmail().withMessage("Invalid email format")
-    .normalizeEmail(),
+    .customSanitizer(normalizeEmail),
 
   body("password")
     .notEmpty().withMessage("Password is required"),
@@ -34,7 +35,7 @@ exports.validatePasswordReset = [
     .trim()
     .notEmpty().withMessage("Email is required")
     .isEmail().withMessage("Invalid email format")
-    .normalizeEmail(),
+    .customSanitizer(normalizeEmail),
 
   handleValidationErrors,
 ];
@@ -44,7 +45,7 @@ exports.validateVerifyOTP = [
     .trim()
     .notEmpty().withMessage("Email is required")
     .isEmail().withMessage("Invalid email format")
-    .normalizeEmail(),
+    .customSanitizer(normalizeEmail),
 
   body("otp")
     .notEmpty().withMessage("OTP is required")
@@ -73,7 +74,7 @@ exports.validateEmailChangeRequest = [
     .trim()
     .notEmpty().withMessage("New email is required")
     .isEmail().withMessage("Invalid email format")
-    .normalizeEmail(),
+    .customSanitizer(normalizeEmail),
 
   body("currentPassword")
     .notEmpty().withMessage("Current password is required"),
@@ -86,7 +87,7 @@ exports.validateEmailChangeVerify = [
     .trim()
     .notEmpty().withMessage("New email is required")
     .isEmail().withMessage("Invalid email format")
-    .normalizeEmail(),
+    .customSanitizer(normalizeEmail),
 
   body("otp")
     .notEmpty().withMessage("OTP is required")

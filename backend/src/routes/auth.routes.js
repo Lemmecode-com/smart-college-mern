@@ -11,7 +11,7 @@ router.post("/login", authLimiter, validateLogin, login);
 router.post("/logout", auth, logout);
 
 // 🔐 Refresh access token (requires valid refresh token cookie)
-router.post("/refresh", authLimiter, refreshToken);
+router.post("/refresh", sessionLimiter, refreshToken);
 
 // Get user info (for checking authentication status) - DYNAMIC
 router.get("/me", auth, async (req, res) => {
@@ -63,6 +63,17 @@ router.get("/me", auth, async (req, res) => {
       }
     }
 
+    const permService = require("../services/permission.service");
+    const perms = await permService.getRolePermissions(role, college_id);
+    const seenPerms = new Set();
+    userData.permissions = [];
+    for (const p of perms) {
+      const key = `${p.resource}:${p.action}`;
+      if (!seenPerms.has(key)) {
+        seenPerms.add(key);
+        userData.permissions.push({ resource: p.resource, action: p.action });
+      }
+    }
     res.json(userData);
   } catch (error) {
     console.error("/auth/me error:", error.message);
@@ -83,6 +94,6 @@ router.post("/change-password", authLimiter, validateChangePassword, changePassw
 
 // 🔐 Centralized Email Change
 router.post("/change-email/request", auth, validateEmailChangeRequest, requestEmailChange);
-router.post("/change-email/verify", auth, validateEmailChangeVerify, verifyEmailChange);
+router.post("/change-email/verify", auth, authLimiter, validateEmailChangeVerify, verifyEmailChange);
 
 module.exports = router;

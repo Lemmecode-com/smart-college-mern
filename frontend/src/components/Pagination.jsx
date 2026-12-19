@@ -7,10 +7,11 @@ import {
 } from "react-icons/fa";
 
 const COLORS = {
-  primary: "#3db5e6",
-  primaryDark: "#1a4b6d",
+  primary: "#0f3a4a",
+  primaryDark: "#0c2d3a",
+  accent: "#3db5e6",
   text: "#1e293b",
-  textMuted: "#64748b",
+  textMuted: "#475569",
   border: "#cbd5e1",
   track: "#e2e8f0",
   bg: "#f8fafc",
@@ -59,8 +60,8 @@ const btnStyle = ({ isCurrent, isDisabled, hovered, focused }) => {
       borderColor: COLORS.primary,
       fontWeight: 600,
       boxShadow: interactive
-        ? `0 0 0 3px ${COLORS.primary}44`
-        : `0 2px 6px ${COLORS.primary}33`,
+        ? `0 0 0 3px rgba(61, 181, 230, 0.45)`
+        : `0 2px 6px rgba(15, 58, 74, 0.25)`,
     };
   }
 
@@ -71,12 +72,12 @@ const btnStyle = ({ isCurrent, isDisabled, hovered, focused }) => {
           transform: "translateY(-1px)",
           borderColor: COLORS.primary,
           color: COLORS.primaryDark,
-          boxShadow: `0 4px 12px ${COLORS.primary}22`,
+          boxShadow: `0 4px 12px rgba(15, 58, 74, 0.14)`,
         }
       : {}),
     ...(focused
       ? {
-          boxShadow: `0 0 0 3px ${COLORS.primary}33, 0 1px 2px ${COLORS.shadowInset}`,
+          boxShadow: `0 0 0 3px rgba(61, 181, 230, 0.45), 0 1px 2px ${COLORS.shadowInset}`,
         }
       : {}),
   };
@@ -111,6 +112,7 @@ const containerStyle = {
 const pageRowStyle = {
   display: "inline-flex",
   flexWrap: "wrap",
+  justifyContent: "center",
   gap: "6px",
   alignItems: "center",
 };
@@ -164,7 +166,71 @@ function NavButton({
     </button>
   );
 }
+const responsivePaginationStyle = `
+  .erp-pagination button:focus-visible {
+    outline: 3px solid #3db5e6 !important;
+    outline-offset: 2px !important;
+  }
 
+  @media (max-width: 992px) {
+    .erp-pagination {
+      flex-wrap: wrap !important;
+      justify-content: center !important;
+      align-items: center !important;
+      gap: 6px !important;
+      width: 100%;
+      box-sizing: border-box;
+      margin-bottom: 12px !important;
+    }
+
+    .erp-pagination > button,
+    .erp-pagination__pages > button {
+      min-width: 40px !important;
+      min-height: 40px !important;
+      padding: 6px 10px !important;
+      font-size: 13px !important;
+    }
+
+    .erp-pagination__pages {
+      display: inline-flex !important;
+      flex-wrap: wrap !important;
+      justify-content: center !important;
+      gap: 4px !important;
+    }
+
+    .erp-pagination__info {
+      margin-left: 0 !important;
+      padding: 5px 14px !important;
+      font-size: 12px !important;
+      white-space: nowrap !important;
+    }
+  }
+
+  @media (max-width: 576px) {
+    .erp-pagination {
+      gap: 4px !important;
+      padding: 10px 8px !important;
+    }
+
+    .erp-pagination > button,
+    .erp-pagination__pages > button {
+      min-width: 36px !important;
+      min-height: 38px !important;
+      padding: 4px 8px !important;
+      font-size: 12px !important;
+    }
+
+    .erp-pagination__pages {
+      gap: 4px !important;
+    }
+
+    .erp-pagination__info {
+      flex-basis: auto;
+      font-size: 12px !important;
+      padding: 4px 12px !important;
+    }
+  }
+`;
 export default function Pagination({ page, totalPages, setPage }) {
   const [hovered, setHovered] = useState(null);
   const [focused, setFocused] = useState(null);
@@ -202,11 +268,19 @@ export default function Pagination({ page, totalPages, setPage }) {
     return pages;
   };
 
-  const handlePageChange = (newPage) => {
-    if (newPage >= 1 && newPage <= totalPages && newPage !== page) {
-      setPage(newPage);
+const handlePageChange = (newPage) => {
+  if (newPage >= 1 && newPage <= totalPages && newPage !== page) {
+    setPage(newPage);
+
+    // Scroll to top only on tablet and mobile
+    if (window.innerWidth <= 992) {
+      window.scrollTo({
+        top: 0,
+        behavior: "smooth",
+      });
     }
-  };
+  }
+};
 
   const pageNumbers = getPageNumbers();
 
@@ -214,6 +288,8 @@ export default function Pagination({ page, totalPages, setPage }) {
   if (totalPages <= 1) return null;
 
   return (
+    <>
+    <style>{responsivePaginationStyle}</style>
     <div
       className="erp-pagination"
       role="navigation"
@@ -301,9 +377,10 @@ export default function Pagination({ page, totalPages, setPage }) {
       />
 
       {/* Page info badge */}
-      <span style={infoStyle}>
-        Page {page} of {totalPages}
-      </span>
+     <span className="erp-pagination__info" style={infoStyle}>
+       Page {page} of {totalPages}
+    </span>
     </div>
+    </>
   );
 }
