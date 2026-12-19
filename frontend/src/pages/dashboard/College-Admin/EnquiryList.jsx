@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useContext } from "react";
+import React, { useState, useEffect, useCallback, useRef, useContext } from "react";
 import { useNavigate, Link, useSearchParams, useLocation } from "react-router-dom";
 import {
   Container,
@@ -8,7 +8,6 @@ import {
   Table,
   Form,
   Button,
-  ButtonGroup,
   Badge,
   InputGroup,
   Alert,
@@ -22,14 +21,18 @@ import {
   FaExclamationTriangle,
   FaFileCsv,
   FaFileExcel,
-  FaSpinner,
   FaWpforms,
+  FaChevronDown,
   FaTimes,
   FaSort,
   FaSortUp,
   FaSortDown,
   FaArrowRight,
   FaSlidersH,
+  FaClock,
+  FaUserSlash,
+  FaUser,
+  FaCalendarAlt,
 } from "react-icons/fa";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
@@ -177,6 +180,9 @@ export default function EnquiryList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [exporting, setExporting] = useState(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [hoveredExportItem, setHoveredExportItem] = useState(null);
+  const exportRef = useRef(null);
   const [rowBusyId, setRowBusyId] = useState(null);
 
   const auth = useContext(AuthContext);
@@ -389,6 +395,25 @@ export default function EnquiryList() {
     loadEnquiries();
   }, [loadEnquiries]);
 
+  useEffect(() => {
+    const handleMousedown = (e) => {
+      if (exportRef.current && !exportRef.current.contains(e.target)) {
+        setExportOpen(false);
+      }
+    };
+    const handleKeydown = (e) => {
+      if (e.key === "Escape") {
+        setExportOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleMousedown);
+    document.addEventListener("keydown", handleKeydown);
+    return () => {
+      document.removeEventListener("mousedown", handleMousedown);
+      document.removeEventListener("keydown", handleKeydown);
+    };
+  }, []);
+
   const handleClearFilters = () => {
     setSearchInput("");
     setDebouncedQuery("");
@@ -452,9 +477,12 @@ export default function EnquiryList() {
 
   const advancedFilterCount = [
     Boolean(sourceFilter),
-    Boolean(assigneeFilter),
-    Boolean(dateFrom),
-    Boolean(dateTo),
+    Boolean(
+      assigneeFilter &&
+        assigneeFilter !== "unassigned" &&
+        assigneeFilter !== currentUserId
+    ),
+    Boolean(dateFrom || dateTo),
   ].filter(Boolean).length;
 
   const activeFilterCount = [
@@ -540,44 +568,86 @@ export default function EnquiryList() {
               Refresh
             </Button>
             {canExport && (
-              <ButtonGroup size="sm" aria-label="Export enquiries">
+              <div ref={exportRef} style={{ position: "relative", display: "inline-flex" }}>
                 <Button
                   size="sm"
                   className="enq-header-btn"
-                  disabled={loading || exporting === "csv"}
-                  onClick={() => handleExport("csv")}
+                  onClick={() => setExportOpen((prev) => !prev)}
                 >
-                  {exporting === "csv" ? (
-                    <>
-                      <FaSpinner className="spin-icon me-1" aria-hidden="true" />
-                      Exporting...
-                    </>
-                  ) : (
-                    <>
-                      <FaFileCsv className="me-1" aria-hidden="true" />
-                      Export CSV
-                    </>
-                  )}
+                  <FaFileCsv className="me-1" aria-hidden="true" />
+                  Export
+                  <FaChevronDown className="ms-1" aria-hidden="true" />
                 </Button>
-                <Button
-                  size="sm"
-                  className="enq-header-btn"
-                  disabled={loading || exporting === "xlsx"}
-                  onClick={() => handleExport("xlsx")}
-                >
-                  {exporting === "xlsx" ? (
-                    <>
-                      <FaSpinner className="spin-icon me-1" aria-hidden="true" />
-                      Exporting...
-                    </>
-                  ) : (
-                    <>
-                      <FaFileExcel className="me-1" aria-hidden="true" />
-                      Export Excel
-                    </>
-                  )}
-                </Button>
-              </ButtonGroup>
+                {exportOpen && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      right: 0,
+                      top: "calc(100% + 6px)",
+                      minWidth: "180px",
+                      background: "#ffffff",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: "10px",
+                      boxShadow: "0 8px 24px rgba(0, 0, 0, 0.12)",
+                      padding: "4px",
+                      zIndex: 1000,
+                      display: "flex",
+                      flexDirection: "column",
+                    }}
+                  >
+                    <Button
+                      onClick={() => {
+                        setExportOpen(false);
+                        handleExport("csv");
+                      }}
+                      disabled={loading || exporting === "csv"}
+                      className="w-100 text-start"
+                      style={{
+                        padding: "8px 12px",
+                        borderRadius: "8px",
+                        textAlign: "left",
+                        width: "100%",
+                        border: "none",
+                        background:
+                          hoveredExportItem === "csv" ? "#f1f5f9" : "transparent",
+                        color: "#1e293b",
+                        fontSize: "0.9rem",
+                        cursor: "pointer",
+                      }}
+                      onMouseEnter={() => setHoveredExportItem("csv")}
+                      onMouseLeave={() => setHoveredExportItem(null)}
+                    >
+                      <FaFileCsv className="me-2" aria-hidden="true" />
+                      Export as CSV
+                    </Button>
+                    <Button
+                      onClick={() => {
+                        setExportOpen(false);
+                        handleExport("xlsx");
+                      }}
+                      disabled={loading || exporting === "xlsx"}
+                      className="w-100 text-start"
+                      style={{
+                        padding: "8px 12px",
+                        borderRadius: "8px",
+                        textAlign: "left",
+                        width: "100%",
+                        border: "none",
+                        background:
+                          hoveredExportItem === "xlsx" ? "#f1f5f9" : "transparent",
+                        color: "#1e293b",
+                        fontSize: "0.9rem",
+                        cursor: "pointer",
+                      }}
+                      onMouseEnter={() => setHoveredExportItem("xlsx")}
+                      onMouseLeave={() => setHoveredExportItem(null)}
+                    >
+                      <FaFileExcel className="me-2" aria-hidden="true" />
+                      Export as Excel
+                    </Button>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         }
@@ -603,81 +673,101 @@ export default function EnquiryList() {
             data-testid="kpi-total"
           >
             <Card.Body className="py-2 px-3">
-              <div className="d-flex justify-content-between align-items-center mb-1">
-                <span
-                  className="text-uppercase fw-bold"
-                  style={{ fontSize: "0.7rem", letterSpacing: "0.05em", color: "#0f3a4a" }}
-                >
-                  TOTAL
-                </span>
-                {!statusFilter && (
-                  <span className="small fw-semibold" style={{ fontSize: "0.68rem", color: "#0f3a4a" }}>
-                    All
-                  </span>
-                )}
+              <div className="enq-kpi-head">
+                <span className="enq-status-pill enq-kpi-total-pill">TOTAL</span>
               </div>
-              <div className="fs-4 fw-bold" style={{ color: "#0f3a4a", lineHeight: 1.1 }}>
-                {kpiStats.total ?? 0}
+              <div className="enq-kpi-num">{kpiStats.total ?? 0}</div>
+              <div className="enq-kpi-sub" data-testid="kpi-total-sublabel">
+                {(() => {
+                  const dupCount = kpiStats.duplicateCount ?? 0;
+                  const uniqCount =
+                    kpiStats.uniqueCount ??
+                    Math.max(0, (kpiStats.total ?? 0) - dupCount);
+                  return `${uniqCount} Unique · ${dupCount} Duplicates`;
+                })()}
               </div>
-              {(() => {
-                const dupCount = kpiStats.duplicateCount ?? 0;
-                const uniqCount =
-                  kpiStats.uniqueCount ??
-                  Math.max(0, (kpiStats.total ?? 0) - dupCount);
-                return (
-                  <div
-                    className="text-muted mt-1"
-                    style={{ fontSize: "0.68rem", lineHeight: 1.2 }}
-                    data-testid="kpi-total-sublabel"
-                  >
-                    {dupCount} {dupCount === 1 ? "duplicate" : "duplicates"} · {uniqCount} unique
-                  </div>
-                );
-              })()}
             </Card.Body>
           </Card>
         </div>
-        {ENQUIRY_STATUSES.map((status) => (
-          <div key={status}>
-            <Card
-              role="button"
-              tabIndex={0}
-              aria-pressed={statusFilter === status}
-              title={`Filter by ${formatStatusLabel(status)}`}
-              className={`h-100 enq-kpi-card enq-kpi-${status} ${
-                statusFilter === status ? "is-active" : ""
-              }`}
-              onClick={() => {
-                setStatusFilter((prev) => (prev === status ? "" : status));
-                setPage(1);
-              }}
-              onKeyDown={activateOnKey(() => {
-                setStatusFilter((prev) => (prev === status ? "" : status));
-                setPage(1);
-              })}
-              data-testid={`kpi-${status}`}
-            >
-              <Card.Body className="py-2 px-3">
-                <div className="d-flex justify-content-between align-items-center mb-1 gap-1">
-                  <span className={`enq-status-pill enq-status-${status}`}>
-                    {formatStatusLabel(status)}
-                  </span>
-                </div>
-                <div className="fs-4 fw-bold text-dark" style={{ lineHeight: 1.1 }}>
-                  {kpiStats.byStatus?.[status] ?? 0}
-                </div>
-              </Card.Body>
-            </Card>
-          </div>
-        ))}
+        {ENQUIRY_STATUSES.map((status) => {
+          const count = kpiStats.byStatus?.[status] ?? 0;
+          const isActive = statusFilter === status;
+          const isEmpty = count === 0 && !isActive;
+          const needsAttention = (status === "NEW" || status === "FOLLOW_UP") && count > 0;
+          const dueLine =
+            status === "FOLLOW_UP" && kpiStats.followUpDueCount && kpiStats.followUpDueCount > 0
+              ? `${kpiStats.followUpDueCount} due today`
+              : null;
+          return (
+            <div key={status}>
+              <Card
+                role="button"
+                tabIndex={0}
+                aria-pressed={isActive}
+                title={isActive ? "Click to clear filter" : `Click to filter by ${formatStatusLabel(status)}`}
+                className={`h-100 enq-kpi-card enq-kpi-${status} ${isActive ? "is-active position-relative" : ""} ${isEmpty ? "is-empty" : ""} ${needsAttention ? "needs-attention" : ""}`}
+                onClick={() => {
+                  setStatusFilter((prev) => (prev === status ? "" : status));
+                  setPage(1);
+                }}
+                onKeyDown={activateOnKey(() => {
+                  setStatusFilter((prev) => (prev === status ? "" : status));
+                  setPage(1);
+                })}
+                data-testid={`kpi-${status}`}
+              >
+                <Card.Body className="py-2 px-3">
+                  <div className="enq-kpi-head">
+                    <span className={`enq-status-pill enq-status-${status}`}>
+                      {formatStatusLabel(status)}
+                    </span>
+                    {isActive && <span className="enq-kpi-clear" aria-hidden="true">✕</span>}
+                  </div>
+                  <div className="enq-kpi-num">{count}</div>
+                  <div className="enq-kpi-sub">
+                    {dueLine && <span className="enq-kpi-due">{dueLine}</span>}
+                  </div>
+                </Card.Body>
+              </Card>
+            </div>
+          );
+        })}
       </div>
 
       {/* Compact Filters + Expandable More Filters */}
-      <Card className="enq-card mb-3">
+      <Card className="enq-card enq-filter-card mb-3">
+        <div className="enq-filter-head">
+          <span className="enq-filter-head-icon" aria-hidden="true">
+            <FaFilter />
+          </span>
+          <div className="enq-filter-head-text">
+            <div className="enq-filter-head-title">Filter Enquiries</div>
+            <div className="enq-filter-head-sub">
+              Search and narrow enquiries by status, source, staff or date
+            </div>
+          </div>
+          <button
+            type="button"
+            className={`enq-toggle-btn ${showMoreFilters ? "is-open" : ""}`}
+            aria-expanded={showMoreFilters || dateRangeInvalid}
+            aria-controls="enq-more-filters"
+            onClick={() => setShowMoreFilters((prev) => !prev)}
+            data-testid="toggle-more-filters"
+          >
+            <FaSlidersH aria-hidden="true" />
+            <span className="enq-toggle-label">Filters</span>
+            {advancedFilterCount > 0 && (
+              <span className="enq-toggle-count" aria-label={`${advancedFilterCount} advanced filters applied`}>
+                {advancedFilterCount}
+              </span>
+            )}
+            <FaChevronDown className="enq-toggle-chevron" aria-hidden="true" />
+          </button>
+        </div>
         <Card.Body className="p-3">
-          <Row className="g-2 align-items-center">
-            <Col xs={12} md={5} xl={4}>
-              <InputGroup size="sm">
+          <div className="enq-filter-row1">
+            <div className="enq-filter-search">
+              <InputGroup>
                 <InputGroup.Text className="bg-light border-end-0 text-muted" aria-hidden="true">
                   <FaSearch />
                 </InputGroup.Text>
@@ -703,11 +793,9 @@ export default function EnquiryList() {
                   </Button>
                 )}
               </InputGroup>
-            </Col>
-
-            <Col xs={12} sm={6} md={3} xl={2}>
+            </div>
+            <div className="enq-filter-status">
               <Form.Select
-                size="sm"
                 value={statusFilter}
                 onChange={(e) => {
                   setStatusFilter(e.target.value);
@@ -722,218 +810,330 @@ export default function EnquiryList() {
                   </option>
                 ))}
               </Form.Select>
-            </Col>
-
-            <Col xs={12} md={4} xl={6} className="d-flex flex-wrap align-items-center gap-2">
+            </div>
+          </div>
+          <div className="enq-filter-row2">
+            <button
+              type="button"
+              className={`enq-chip-btn ${followUpDue ? "is-active" : ""}`}
+              aria-pressed={followUpDue}
+              onClick={() => {
+                setFollowUpDue((prev) => !prev);
+                setPage(1);
+              }}
+            >
+              <FaClock className="me-1" aria-hidden="true" />
+              Follow-up Due
+            </button>
+            <button
+              type="button"
+              className={`enq-chip-btn ${duplicatesOnly ? "is-active" : ""}`}
+              aria-pressed={duplicatesOnly}
+              onClick={() => {
+                setDuplicatesOnly((prev) => !prev);
+                setPage(1);
+              }}
+            >
+              <FaExclamationTriangle className="me-1" aria-hidden="true" />
+              Duplicates
+              <span className="enq-chip-count">{kpiStats.duplicateCount ?? 0}</span>
+            </button>
+            <button
+              type="button"
+              className={`enq-chip-btn ${assigneeFilter === "unassigned" ? "is-active" : ""}`}
+              aria-pressed={assigneeFilter === "unassigned"}
+              onClick={() => {
+                setAssigneeFilter((prev) =>
+                  prev === "unassigned" ? "" : "unassigned"
+                );
+                setPage(1);
+              }}
+            >
+              <FaUserSlash className="me-1" aria-hidden="true" />
+              Unassigned
+            </button>
+            {canFilterMyEnquiries && (
               <button
                 type="button"
-                className={`enq-chip-btn ${followUpDue ? "is-active" : ""}`}
-                aria-pressed={followUpDue}
-                onClick={() => {
-                  setFollowUpDue((prev) => !prev);
-                  setPage(1);
-                }}
-              >
-                Follow-up Due
-              </button>
-              <button
-                type="button"
-                className={`enq-chip-btn ${duplicatesOnly ? "is-active" : ""}`}
-                aria-pressed={duplicatesOnly}
-                onClick={() => {
-                  setDuplicatesOnly((prev) => !prev);
-                  setPage(1);
-                }}
-              >
-                {`Duplicates (${kpiStats.duplicateCount ?? 0})`}
-              </button>
-              <button
-                type="button"
-                className={`enq-chip-btn ${assigneeFilter === "unassigned" ? "is-active" : ""}`}
-                aria-pressed={assigneeFilter === "unassigned"}
+                className={`enq-chip-btn ${assigneeFilter === currentUserId ? "is-active" : ""}`}
+                aria-pressed={assigneeFilter === currentUserId}
                 onClick={() => {
                   setAssigneeFilter((prev) =>
-                    prev === "unassigned" ? "" : "unassigned"
+                    prev === currentUserId ? "" : currentUserId
                   );
                   setPage(1);
                 }}
               >
-                Unassigned
+                <FaUser className="me-1" aria-hidden="true" />
+                My Enquiries
               </button>
-              {canFilterMyEnquiries && (
-                <button
-                  type="button"
-                  className={`enq-chip-btn ${assigneeFilter === currentUserId ? "is-active" : ""}`}
-                  aria-pressed={assigneeFilter === currentUserId}
-                  onClick={() => {
-                    setAssigneeFilter((prev) =>
-                      prev === currentUserId ? "" : currentUserId
-                    );
-                    setPage(1);
-                  }}
-                >
-                  My Enquiries
-                </button>
-              )}
-
-              <Button
-                size="sm"
-                variant={showMoreFilters ? "dark" : "outline-secondary"}
-                className="rounded-pill px-3 ms-auto"
-                aria-expanded={showMoreFilters || dateRangeInvalid}
-                aria-controls="enq-more-filters"
-                onClick={() => setShowMoreFilters((prev) => !prev)}
-                data-testid="toggle-more-filters"
-              >
-                <FaSlidersH className="me-1" aria-hidden="true" />
-                Filters
-                {advancedFilterCount > 0 && (
-                  <Badge bg="info" text="dark" pill className="ms-1">
-                    {advancedFilterCount}
-                  </Badge>
-                )}
-              </Button>
-
-              {hasActiveFilters && (
-                <Button
-                  variant="outline-secondary"
-                  size="sm"
-                  className="rounded-pill px-3"
-                  onClick={handleClearFilters}
-                >
-                  <FaTimes className="me-1" aria-hidden="true" />
-                  Clear ({activeFilterCount})
-                </Button>
-              )}
-            </Col>
-          </Row>
+            )}
+          </div>
 
           <Collapse in={showMoreFilters || dateRangeInvalid}>
-            <div id="enq-more-filters" className="mt-3 pt-3 border-top">
-              <Row className="g-3">
-                <Col xs={12} sm={6} lg={3}>
-                  <Form.Group controlId="enq-filter-source">
-                    <Form.Label className="small fw-semibold text-muted mb-1">
-                      Source Channel
-                    </Form.Label>
-                    <Form.Select
-                      size="sm"
-                      value={sourceFilter}
-                      onChange={(e) => {
-                        setSourceFilter(e.target.value);
-                        setPage(1);
-                      }}
-                      aria-label="Filter by source"
-                    >
-                      <option value="">All Sources</option>
-                      {ENQUIRY_CHANNELS.map((ch) => (
-                        <option key={ch} value={ch}>
-                          {CHANNEL_LABELS[ch] || ch}
-                        </option>
-                      ))}
-                    </Form.Select>
-                  </Form.Group>
-                </Col>
+            <div id="enq-more-filters" className="enq-filter-panel">
+          <Row className="g-3">
+            <Col xs={12} className="d-flex align-items-center flex-wrap gap-2">
+              <span className="small text-muted fw-semibold me-1">
+                Quick date
+              </span>
+              <button
+                type="button"
+                className={`enq-chip-btn ${dateFrom === toIsoDay(0) && dateTo === toIsoDay(0) ? "is-active" : ""}`}
+                onClick={() => applyDatePreset(0)}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                className={`enq-chip-btn ${dateFrom === toIsoDay(-7) && dateTo === toIsoDay(0) ? "is-active" : ""}`}
+                onClick={() => applyDatePreset(7)}
+              >
+                Last 7 Days
+              </button>
+              <button
+                type="button"
+                className={`enq-chip-btn ${dateFrom === toIsoDay(-30) && dateTo === toIsoDay(0) ? "is-active" : ""}`}
+                onClick={() => applyDatePreset(30)}
+              >
+                Last 30 Days
+              </button>
+            </Col>
 
-                <Col xs={12} sm={6} lg={3}>
-                  <Form.Group controlId="enq-filter-assignee">
-                    <Form.Label className="small fw-semibold text-muted mb-1">
-                      Assigned Staff
-                    </Form.Label>
-                    <Form.Select
-                      size="sm"
-                      value={assigneeFilter}
-                      onChange={(e) => {
-                        setAssigneeFilter(e.target.value);
-                        setPage(1);
-                      }}
-                      aria-label="Filter by assignee"
-                    >
-                      <option value="">All Staff</option>
-                      <option value="unassigned">Unassigned</option>
-                      {staffList.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          {st.name || st.id} ({ROLE_LABELS[st.role] || st.role})
-                        </option>
-                      ))}
-                    </Form.Select>
-                  </Form.Group>
-                </Col>
+            <Col xs={12} sm={6} lg={3}>
+              <Form.Group controlId="enq-filter-source">
+                <Form.Label className="enq-field-label">
+                  Source Channel
+                </Form.Label>
+                <Form.Select
+                  value={sourceFilter}
+                  onChange={(e) => {
+                    setSourceFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  aria-label="Filter by source"
+                >
+                  <option value="">All Sources</option>
+                  {ENQUIRY_CHANNELS.map((ch) => (
+                    <option key={ch} value={ch}>
+                      {CHANNEL_LABELS[ch] || ch}
+                    </option>
+                  ))}
+                </Form.Select>
+              </Form.Group>
+            </Col>
 
-                <Col xs={12} sm={6} lg={3}>
-                  <Form.Group controlId="enq-filter-date-from">
-                    <Form.Label className="small fw-semibold text-muted mb-1">
-                      From Date
-                    </Form.Label>
-                    <Form.Control
-                      size="sm"
-                      type="date"
-                      value={dateFrom}
-                      isInvalid={dateRangeInvalid}
-                      onChange={(e) => {
-                        setDateFrom(e.target.value);
-                        setPage(1);
-                      }}
-                      aria-label="Filter from date"
-                    />
-                  </Form.Group>
-                </Col>
+            <Col xs={12} sm={6} lg={3}>
+              <Form.Group controlId="enq-filter-assignee">
+                <Form.Label className="enq-field-label">
+                  Assigned Staff
+                </Form.Label>
+                <Form.Select
+                  value={assigneeFilter}
+                  onChange={(e) => {
+                    setAssigneeFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  aria-label="Filter by assignee"
+                >
+                  <option value="">All Staff</option>
+                  <option value="unassigned">Unassigned</option>
+                  {staffList.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.name || st.id} ({ROLE_LABELS[st.role] || st.role})
+                    </option>
+                  ))}
+                </Form.Select>
+              </Form.Group>
+            </Col>
 
-                <Col xs={12} sm={6} lg={3}>
-                  <Form.Group controlId="enq-filter-date-to">
-                    <Form.Label className="small fw-semibold text-muted mb-1">
-                      To Date
-                    </Form.Label>
-                    <Form.Control
-                      size="sm"
-                      type="date"
-                      value={dateTo}
-                      isInvalid={dateRangeInvalid}
-                      onChange={(e) => {
-                        setDateTo(e.target.value);
-                        setPage(1);
-                      }}
-                      aria-label="Filter to date"
-                    />
-                    {dateRangeInvalid && (
-                      <Form.Control.Feedback type="invalid" className="d-block" role="alert">
-                        From Date must be on or before To Date.
-                      </Form.Control.Feedback>
-                    )}
-                  </Form.Group>
-                </Col>
+            <Col xs={12} sm={6} lg={3}>
+              <Form.Group controlId="enq-filter-date-from">
+                <Form.Label className="enq-field-label">
+                  From Date
+                </Form.Label>
+                <div className="enq-date-wrap">
+                  <Form.Control
+                    type="date"
+                    value={dateFrom}
+                  isInvalid={dateRangeInvalid}
+                  onChange={(e) => {
+                    setDateFrom(e.target.value);
+                    setPage(1);
+                  }}
+                  aria-label="Filter from date"
+                  />
+                  <FaCalendarAlt className="enq-date-icon" aria-hidden="true" />
+                </div>
+              </Form.Group>
+            </Col>
 
-                <Col xs={12} className="d-flex align-items-center flex-wrap gap-2">
-                  <span className="small text-muted fw-semibold me-1">
-                    <FaFilter className="me-1" aria-hidden="true" />
-                    Quick Date:
-                  </span>
-                  <button
-                    type="button"
-                    className="enq-chip-btn"
-                    onClick={() => applyDatePreset(0)}
-                  >
-                    Today
-                  </button>
-                  <button
-                    type="button"
-                    className="enq-chip-btn"
-                    onClick={() => applyDatePreset(7)}
-                  >
-                    Last 7 Days
-                  </button>
-                  <button
-                    type="button"
-                    className="enq-chip-btn"
-                    onClick={() => applyDatePreset(30)}
-                  >
-                    Last 30 Days
-                  </button>
-                </Col>
-              </Row>
+            <Col xs={12} sm={6} lg={3}>
+              <Form.Group controlId="enq-filter-date-to">
+                <Form.Label className="enq-field-label">
+                  To Date
+                </Form.Label>
+                <div className="enq-date-wrap">
+                  <Form.Control
+                    type="date"
+                    value={dateTo}
+                  isInvalid={dateRangeInvalid}
+                  onChange={(e) => {
+                    setDateTo(e.target.value);
+                    setPage(1);
+                  }}
+                  aria-label="Filter to date"
+                  />
+                  {dateRangeInvalid && (
+                    <Form.Control.Feedback type="invalid" className="d-block" role="alert">
+                      From Date must be on or before To Date.
+                    </Form.Control.Feedback>
+                  )}
+                  <FaCalendarAlt className="enq-date-icon" aria-hidden="true" />
+                </div>
+              </Form.Group>
+            </Col>
+          </Row>
             </div>
           </Collapse>
         </Card.Body>
+        <div className="enq-filter-foot" data-testid="enq-active-filters">
+          <span className="enq-active-summary">
+            Showing {pagination.total ?? enquiries.length} of {kpiStats.total ?? 0} {(kpiStats.total ?? 0) === 1 ? "enquiry" : "enquiries"}
+          </span>
+          {hasActiveFilters && (
+            <div className="enq-filter-tags">
+              {debouncedQuery && (
+            <span className="enq-filter-tag">
+              Search: {debouncedQuery}
+              <button
+                type="button"
+                aria-label="Remove Search"
+                onClick={() => {
+                  setSearchInput("");
+                  setDebouncedQuery("");
+                  setPage(1);
+                }}
+              >
+                <FaTimes aria-hidden="true" />
+              </button>
+            </span>
+          )}
+          {statusFilter && (
+            <span className="enq-filter-tag">
+              Status: {formatStatusLabel(statusFilter)}
+              <button
+                type="button"
+                aria-label={`Remove Status: ${formatStatusLabel(statusFilter)}`}
+                onClick={() => {
+                  setStatusFilter("");
+                  setPage(1);
+                }}
+              >
+                <FaTimes aria-hidden="true" />
+              </button>
+            </span>
+          )}
+          {followUpDue && (
+            <span className="enq-filter-tag">
+              Follow-up due
+              <button
+                type="button"
+                aria-label="Remove Follow-up due"
+                onClick={() => {
+                  setFollowUpDue(false);
+                  setPage(1);
+                }}
+              >
+                <FaTimes aria-hidden="true" />
+              </button>
+            </span>
+          )}
+          {duplicatesOnly && (
+            <span className="enq-filter-tag">
+              Duplicates
+              <button
+                type="button"
+                aria-label="Remove Duplicates"
+                onClick={() => {
+                  setDuplicatesOnly(false);
+                  setPage(1);
+                }}
+              >
+                <FaTimes aria-hidden="true" />
+              </button>
+            </span>
+          )}
+          {assigneeFilter && (
+            <span className="enq-filter-tag">
+              {assigneeFilter === "unassigned"
+                ? "Unassigned"
+                : assigneeFilter === currentUserId
+                  ? "My enquiries"
+                  : `Staff: ${staffList.find((s) => s.id === assigneeFilter)?.name || "Selected"}`}
+              <button
+                type="button"
+                aria-label={`Remove ${assigneeFilter === "unassigned" ? "Unassigned" : assigneeFilter === currentUserId ? "My enquiries" : "Staff"}`}
+                onClick={() => {
+                  setAssigneeFilter("");
+                  setPage(1);
+                }}
+              >
+                <FaTimes aria-hidden="true" />
+              </button>
+            </span>
+          )}
+          {sourceFilter && (
+            <span className="enq-filter-tag">
+              Source: {CHANNEL_LABELS[sourceFilter] || sourceFilter}
+              <button
+                type="button"
+                aria-label={`Remove Source: ${CHANNEL_LABELS[sourceFilter] || sourceFilter}`}
+                onClick={() => {
+                  setSourceFilter("");
+                  setPage(1);
+                }}
+              >
+                <FaTimes aria-hidden="true" />
+              </button>
+            </span>
+          )}
+          {dateFrom && (
+            <span className="enq-filter-tag">
+              From {formatDate(dateFrom)}
+              <button
+                type="button"
+                aria-label={`Remove From ${formatDate(dateFrom)}`}
+                onClick={() => {
+                  setDateFrom("");
+                  setPage(1);
+                }}
+              >
+                <FaTimes aria-hidden="true" />
+              </button>
+            </span>
+          )}
+          {dateTo && (
+            <span className="enq-filter-tag">
+              To {formatDate(dateTo)}
+              <button
+                type="button"
+                aria-label={`Remove To ${formatDate(dateTo)}`}
+                onClick={() => {
+                  setDateTo("");
+                  setPage(1);
+                }}
+              >
+                <FaTimes aria-hidden="true" />
+              </button>
+            </span>
+          )}
+          <button type="button" className="enq-reset-btn" onClick={handleClearFilters}>
+            Reset filters
+          </button>
+            </div>
+          )}
+        </div>
       </Card>
 
       {/* Inline Filter / Query Error */}
@@ -957,7 +1157,7 @@ export default function EnquiryList() {
       )}
 
       {/* Table */}
-      <Card className="enq-card">
+      <Card className="enq-card enq-table-card">
         <Card.Header className="enq-card-header flex-wrap">
           <h6 className="enq-section-title">
             <span className="enq-section-icon" aria-hidden="true">
@@ -973,6 +1173,7 @@ export default function EnquiryList() {
               <Form.Select
                 id="enq-page-size"
                 size="sm"
+                className="enq-show-select"
                 style={{ width: "auto" }}
                 value={pageSize}
                 onChange={(e) => {
@@ -1182,21 +1383,22 @@ export default function EnquiryList() {
                           onClick={(e) => e.stopPropagation()}
                         >
                           {canWriteCRM && item.status !== "CONVERTED" ? (
-                            <Form.Select
-                              size="sm"
-                              value={item.status}
-                              disabled={isRowBusy}
-                              aria-label={`Quick status for ${item.enquiryNumber}`}
-                              onChange={(e) =>
-                                handleQuickStatusChange(item, e.target.value)
-                              }
-                            >
-                              {editableStatuses.map((s) => (
-                                <option key={s} value={s}>
-                                  {formatStatusLabel(s)}
-                                </option>
-                              ))}
-                            </Form.Select>
+                            <div className={`enq-sel enq-sel-${item.status}`}>
+                              <Form.Select
+                                value={item.status}
+                                disabled={isRowBusy}
+                                aria-label={`Quick status for ${item.enquiryNumber}`}
+                                onChange={(e) =>
+                                  handleQuickStatusChange(item, e.target.value)
+                                }
+                              >
+                                {editableStatuses.map((s) => (
+                                  <option key={s} value={s}>
+                                    {formatStatusLabel(s)}
+                                  </option>
+                                ))}
+                              </Form.Select>
+                            </div>
                           ) : (
                             <span className={`enq-status-pill enq-status-${item.status}`}>
                               {formatStatusLabel(item.status)}
@@ -1210,7 +1412,7 @@ export default function EnquiryList() {
                           <Link
                             to={`/enquiries/${item._id}`}
                             state={{ fromSearch: location.search }}
-                            className="btn btn-sm enq-btn-outline-teal d-inline-flex align-items-center gap-1"
+                            className="enq-view-btn"
                             aria-label={`View ${item.enquiryNumber}`}
                           >
                             View <FaArrowRight size={10} aria-hidden="true" />
@@ -1226,17 +1428,21 @@ export default function EnquiryList() {
         </Card.Body>
 
         {!loading && enquiries.length > 0 && (
-          <Card.Footer className="bg-white border-top py-3 px-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
-            <span className="small text-muted fw-medium" data-testid="enquiry-pagination-summary">
+          <>
+            <div
+              className="small text-muted fw-medium"
+              style={{ padding: "1rem 1.25rem 0" }}
+              data-testid="enquiry-pagination-summary"
+            >
               {(() => {
                 const currentPage = pagination.page || page;
                 const currentLimit = pagination.limit || pageSize;
                 const total = pagination.total ?? enquiries.length;
                 const from = (currentPage - 1) * currentLimit + 1;
-                const to = Math.min(currentPage * currentLimit, total);
-                return `Showing ${from} to ${to} of ${total} ${total === 1 ? "enquiry" : "enquiries"}`;
+                // const to = Math.min(currentPage * currentLimit, total);
+                // return `Showing ${from} to ${to} of ${total} ${total === 1 ? "enquiry" : "enquiries"}`;
               })()}
-            </span>
+            </div>
             {pagination.pages > 1 && (
               <Pagination
                 page={pagination.page || page}
@@ -1244,7 +1450,7 @@ export default function EnquiryList() {
                 setPage={setPage}
               />
             )}
-          </Card.Footer>
+          </>
         )}
       </Card>
     </Container>
