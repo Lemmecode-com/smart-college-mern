@@ -605,6 +605,8 @@ export default function EnquiryList() {
                 <Button
                   size="sm"
                   className="enq-header-btn"
+                  aria-expanded={exportOpen}
+                  aria-haspopup="menu"
                   onClick={() => setExportOpen((prev) => !prev)}
                 >
                   <FaFileCsv className="me-1" aria-hidden="true" />
@@ -1483,8 +1485,8 @@ export default function EnquiryList() {
                 const currentLimit = pagination.limit || pageSize;
                 const total = pagination.total ?? enquiries.length;
                 const from = (currentPage - 1) * currentLimit + 1;
-                // const to = Math.min(currentPage * currentLimit, total);
-                // return `Showing ${from} to ${to} of ${total} ${total === 1 ? "enquiry" : "enquiries"}`;
+                const to = Math.min(currentPage * currentLimit, total);
+                return `Showing ${from} to ${to} of ${total} ${total === 1 ? "enquiry" : "enquiries"}`;
               })()}
             </div>
             {pagination.pages > 1 && (

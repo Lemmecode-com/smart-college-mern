@@ -207,4 +207,18 @@ describe("Enquiry Models — validation & defaults", () => {
       "CONVERTED",
     ]);
   });
+
+  it("isPastDay compares calendar dates numerically across single/double-digit months and days", () => {
+    const { isPastDay } = require("../../src/constants/enquiry.constants");
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date(2026, 2, 2, 12, 0, 0)); // March 2, 2026
+      expect(isPastDay("2026-03-01")).toBe(true);
+      expect(isPastDay("2026-03-02")).toBe(false);
+      expect(isPastDay("2026-03-10")).toBe(false);
+      expect(isPastDay("2026-11-05")).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

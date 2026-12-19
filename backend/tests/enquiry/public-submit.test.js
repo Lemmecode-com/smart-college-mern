@@ -289,6 +289,12 @@ describe("Public Enquiry Submission API (#615 Step 4)", () => {
       .expect(200);
     expect(okCourses.body.data).toHaveLength(1);
 
+    const allCourses = await request(app)
+      .get("/api/public/enquiry/COLA/courses")
+      .expect(200);
+    expect(allCourses.body.data).toHaveLength(1);
+    expect(allCourses.body.data[0]._id).toBeDefined();
+
     const res = await request(app)
       .post("/api/public/enquiry/COLA/submit")
       .send({

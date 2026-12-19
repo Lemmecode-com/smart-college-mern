@@ -4,6 +4,7 @@ const AppError = require("../../utils/AppError");
 const {
   ENQUIRY_STATUSES,
   ENQUIRY_CHANNELS,
+  isPastDay,
 } = require("../../constants/enquiry.constants");
 
 const handleValidation = (req, res, next) => {
@@ -73,13 +74,6 @@ const validateAssignEnquiry = (req, res, next) => {
     return next(new AppError("assignedTo must be a valid id or null", 400, "VALIDATION_ERROR"));
   }
   next();
-};
-
-const isPastDay = (date) => {
-  const d = new Date(date);
-  if (Number.isNaN(d.getTime())) return false;
-  const day = (x) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
-  return day(d) < day(new Date());
 };
 
 const validateFollowUpDateValue = (value) => {

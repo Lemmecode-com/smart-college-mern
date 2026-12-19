@@ -1230,11 +1230,7 @@
 .enq-detail .enq-act-btn--wa:hover { background:#e8f7f1; border-color:#0f6e56; color:#0f6e56; }
 .enq-detail .enq-act-btn:disabled { opacity:0.55; cursor:not-allowed; }
 
-/* Header */
-.enq-detail .enq-convert-btn { opacity:0.8; }
-
 /* Enquiry Detail header action buttons - scoped, does not affect other pages */
-.enq-detail .enq-header-btn.enq-convert-btn,
 .enq-detail .standard-page-header-back {
   display: inline-flex;
   align-items: center;
@@ -1246,21 +1242,6 @@
   text-decoration: none;
   white-space: nowrap;
   transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-}
-
-.enq-detail .enq-header-btn.enq-convert-btn {
-  height: 40px !important;
-  min-height: 40px !important;
-  padding: 0 16px !important;
-  border-radius: 10px !important;
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.28);
-  color: #ffffff;
-  cursor: not-allowed;
-  opacity: 0.8;
-}
-.enq-detail .enq-header-btn.enq-convert-btn svg {
-  font-size: 0.9rem;
 }
 
 .enq-detail .standard-page-header-back {

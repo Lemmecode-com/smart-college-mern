@@ -295,4 +295,36 @@ describe("DynamicEnquiryForm (#615 Step 3)", () => {
 
     expect(document.activeElement).toBe(container.querySelector('input[name="email"]'));
   });
+
+  it("loads courses automatically when course field is enabled without a department field", async () => {
+    const loadCourses = vi.fn().mockResolvedValue([
+      { _id: "course-all-1", name: "BTech CSE" },
+      { _id: "course-all-2", name: "BSc Physics" },
+    ]);
+
+    function CourseOnlyHarness() {
+      const [values, setValues] = useState({});
+      return (
+        <DynamicEnquiryForm
+          fields={[
+            { fieldId: "f1", key: "course", type: "course", label: "Course", required: false, enabled: true, order: 0 },
+          ]}
+          loadCourses={loadCourses}
+          values={values}
+          onChange={(k, v) => setValues((prev) => ({ ...prev, [k]: v }))}
+          onSubmit={vi.fn()}
+        />
+      );
+    }
+
+    await act(async () => {
+      root.render(<CourseOnlyHarness />);
+    });
+
+    expect(loadCourses).toHaveBeenCalledWith("");
+    const courseSelect = container.querySelector('select[name="course"]');
+    expect(courseSelect.disabled).toBe(false);
+    expect(courseSelect.textContent).toContain("BTech CSE");
+    expect(courseSelect.textContent).toContain("BSc Physics");
+  });
 });

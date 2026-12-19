@@ -29,10 +29,14 @@ const getPublicForm = async (req, res, next) => {
 const getPublicCourses = async (req, res, next) => {
   try {
     res.setHeader("Cache-Control", "no-store");
-    const data = await enquirySubmissionService.getPublicDepartmentCourses(
-      req.params.collegeCode,
-      req.params.departmentId
-    );
+    const data = req.params.departmentId
+      ? await enquirySubmissionService.getPublicDepartmentCourses(
+          req.params.collegeCode,
+          req.params.departmentId
+        )
+      : await enquirySubmissionService.getPublicCollegeCourses(
+          req.params.collegeCode
+        );
     return ApiResponse.success(
       res,
       data,

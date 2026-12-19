@@ -137,6 +137,7 @@ describe("Enquiry CRM API", () => {
     expect(stats.body.data.byStatus.NEW).toBe(2);
     expect(stats.body.data.byStatus.CONTACTED).toBe(1);
     expect(stats.body.data.byStatus.FOLLOW_UP).toBe(1);
+    expect(stats.body.data.followUpDueCount).toBe(1);
   });
 
   it("list: enriches departmentName and courseName scoped to collegeId", async () => {

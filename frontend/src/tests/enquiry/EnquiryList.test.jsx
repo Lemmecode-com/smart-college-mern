@@ -180,11 +180,19 @@ describe("EnquiryList (#615 Step 7)", () => {
       );
     });
 
+    const exportToggle = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.trim() === "Export"
+    );
+    expect(exportToggle).toBeDefined();
+    await act(async () => {
+      exportToggle.click();
+    });
+
     const csvBtn = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent.includes("Export CSV")
+      b.textContent.includes("Export as CSV")
     );
     const excelBtn = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent.includes("Export Excel")
+      b.textContent.includes("Export as Excel")
     );
     expect(csvBtn).toBeDefined();
     expect(excelBtn).toBeDefined();
@@ -215,8 +223,15 @@ describe("EnquiryList (#615 Step 7)", () => {
       );
     });
 
+    const exportToggle = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent.trim() === "Export"
+    );
+    await act(async () => {
+      exportToggle.click();
+    });
+
     const csvBtn = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent.includes("Export CSV")
+      b.textContent.includes("Export as CSV")
     );
     await act(async () => {
       csvBtn.click();
@@ -311,7 +326,8 @@ describe("EnquiryList (#615 Step 7)", () => {
     const dupChip = Array.from(container.querySelectorAll("button")).find((b) =>
       b.textContent.trim().startsWith("Duplicates")
     );
-    expect(dupChip.textContent.trim()).toBe("Duplicates (2)");
+    expect(dupChip.textContent).toContain("Duplicates");
+    expect(dupChip.querySelector(".enq-chip-count")?.textContent).toBe("2");
     await act(async () => {
       dupChip.click();
     });
@@ -426,12 +442,13 @@ describe("EnquiryList (#615 Step 7)", () => {
     });
 
     expect(container.querySelector('[data-testid="kpi-total-sublabel"]').textContent).toBe(
-      "2 duplicates · 3 unique"
+      "3 Unique · 2 Duplicates"
     );
     const dupChip = Array.from(container.querySelectorAll("button")).find((b) =>
       b.textContent.includes("Duplicates")
     );
-    expect(dupChip.textContent.trim()).toBe("Duplicates (2)");
+    expect(dupChip.textContent).toContain("Duplicates");
+    expect(dupChip.querySelector(".enq-chip-count")?.textContent).toBe("2");
 
     const phoneRow = container.querySelector('[data-testid="enquiry-row-dup-phone"]');
     expect(phoneRow.className).toContain("enq-row-duplicate");
