@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -48,27 +49,53 @@ import {
 } from "react-icons/fa";
 
 const PAGE_SIZE = 10;
+const BULK_APPROVE_BATCH_SIZE = 200;
+const AUTH_ERROR_CODES = new Set([
+  "TOKEN_MISSING",
+  "TOKEN_EXPIRED",
+  "INVALID_TOKEN",
+  "TOKEN_BLACKLISTED",
+  "TOKEN_INVALIDATED",
+  "USER_NOT_FOUND",
+  "ACCOUNT_DEACTIVATED",
+  "UNAUTHORIZED",
+]);
+const NON_WAIVABLE_PAYMENT_STATUSES = new Set([
+  "SUCCESSFUL",
+  "PAID",
+  "WAIVED",
+  "PROCESSING",
+  "DISPUTED",
+  "CHARGED_BACK",
+  "REFUNDED",
+  "PARTIALLY_REFUNDED",
+]);
+
+const matchesStudentSearch = (student, query = "") => {
+  const normalized = String(query || "").trim().toLowerCase();
+  if (!normalized) return true;
+  return `${student?.fullName || ""} ${student?.email || ""} ${student?.department_id?.name || ""} ${student?.course_id?.name || ""} ${student?.admissionYear || ""}`
+    .toLowerCase()
+    .includes(normalized);
+};
 
 export default function PendingApprovals({ admissionOfficerMode = false }) {
   const { user } = useContext(AuthContext);
   const navigate = useNavigate();
   const { canEdit } = useRole();
   const canApprove = canEdit('students');
-
-  const AUTH_ERROR_CODES = new Set([
-    "TOKEN_MISSING",
-    "TOKEN_EXPIRED",
-    "INVALID_TOKEN",
-    "TOKEN_BLACKLISTED",
-    "TOKEN_INVALIDATED",
-    "USER_NOT_FOUND",
-    "ACCOUNT_DEACTIVATED",
-    "UNAUTHORIZED",
-  ]);
+  const isAuthorized = Boolean(
+    user &&
+      (admissionOfficerMode ||
+        user.role === "COLLEGE_ADMIN" ||
+        user.role === "PRINCIPAL"),
+  );
 
   const [students, setStudents] = useState([]);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [serverPagination, setServerPagination] = useState(null);
   const [loading, setLoading] = useState(true);
   const [tableLoading, setTableLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -76,7 +103,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [selectedStudentId, setSelectedStudentId] = useState(null);
-  const [selectedStudents, setSelectedStudents] = useState(new Set());
+  const [selectedStudentMap, setSelectedStudentMap] = useState(() => new Map());
   const [bulkApproving, setBulkApproving] = useState(false);
   const [bulkVerifyingDocs, setBulkVerifyingDocs] = useState(false);
   const [showApproveModal, setShowApproveModal] = useState(false);
@@ -114,14 +141,21 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   const tableSectionRef = useRef(null);
   const hasLoadedOnceRef = useRef(false);
   const latestFetchIdRef = useRef(0);
+  const latestSummaryIdRef = useRef(0);
+
+  const selectedStudents = useMemo(() => {
+    return new Set(selectedStudentMap.keys());
+  }, [selectedStudentMap]);
 
   const selectedStudentList = useMemo(() => {
-    return students.filter((s) => selectedStudents.has(s._id));
-  }, [students, selectedStudents]);
+    return Array.from(selectedStudentMap.values());
+  }, [selectedStudentMap]);
 
   const readyForApprovalCount = useMemo(() => {
     return selectedStudentList.filter(
-      (s) => s.documentSummary?.status === "ALL_VERIFIED"
+      (s) =>
+        s.documentSummary?.status === "ALL_VERIFIED" &&
+        !isRegistrationFeeBlocked(s),
     ).length;
   }, [selectedStudentList]);
 
@@ -131,46 +165,82 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
 
   const missingDocsCount = useMemo(() => {
     return selectedStudentList.filter(
-      (s) => s.documentSummary?.status === "MISSING"
+      (s) => s.documentSummary?.status === "MISSING",
     ).length;
   }, [selectedStudentList]);
 
-  /* ================= SECURITY ================= */
-  if (!user) return <Navigate to="/login" />;
-  if (!admissionOfficerMode && user.role !== "COLLEGE_ADMIN" && user.role !== "PRINCIPAL") {
-    return <Navigate to="/dashboard" />;
-  }
+  const canRequestWaiverForStudent = (student) => {
+    if (!canApprove || !student) return false;
+    if (!student.registrationPayment) return false;
+    if (student.disputeHold) return false;
+    if (!["PENDING", "PENDING_PAYMENT"].includes(student.status)) return false;
+    if (
+      !["PENDING", "PENDING_PAYMENT", "WAIVER_REJECTED"].includes(
+        student.registrationFeeStatus,
+      )
+    ) {
+      return false;
+    }
+    if (NON_WAIVABLE_PAYMENT_STATUSES.has(student.registrationPayment?.status)) {
+      return false;
+    }
+    if (
+      ["PENDING_APPROVAL", "REQUESTED", "APPROVED"].includes(
+        student.registrationPayment?.waiver?.status,
+      )
+    ) {
+      return false;
+    }
+    return (
+      student.registrationPayment?.feeConfigSnapshot?.allowManualFeeWaiver === true ||
+      collegeAllowManualFeeWaiver
+    );
+  };
 
   /* ================= FETCH PENDING STUDENTS ================= */
-  const fetchQueueSummary = async () => {
+  const fetchQueueSummary = useCallback(async () => {
+    const summaryId = ++latestSummaryIdRef.current;
     try {
       const res = await Promise.resolve(
-        api.get("/students/registered?status=ALL&limit=200"),
+        api.get("/students/registered-summary"),
       ).catch(() => null);
-      const raw = res?.data?.data || (Array.isArray(res?.data) ? res.data : null);
-      if (!Array.isArray(raw)) return;
+      if (summaryId !== latestSummaryIdRef.current) return;
 
-      const nextCounts = {
-        READY: raw.filter(
-          (s) => s.status === "PENDING" && !isRegistrationFeeBlocked(s),
-        ).length,
-        AWAITING_PAYMENT: raw.filter((s) => s.status === "PENDING_PAYMENT").length,
-        WAIVER_PENDING: raw.filter((s) =>
-          ["PENDING_APPROVAL", "REQUESTED"].includes(
-            s.registrationPayment?.waiver?.status,
-          ),
-        ).length,
-        DISPUTE_HOLD: raw.filter((s) => Boolean(s.disputeHold)).length,
-      };
-      setQueueCounts(nextCounts);
-      calculateStats(raw);
+      const payload = res?.data?.data || res?.data;
+      if (payload && typeof payload === "object" && !Array.isArray(payload) && payload.counts) {
+        setQueueCounts({
+          READY: payload.counts.READY ?? 0,
+          AWAITING_PAYMENT: payload.counts.AWAITING_PAYMENT ?? 0,
+          WAIVER_PENDING: payload.counts.WAIVER_PENDING ?? 0,
+          DISPUTE_HOLD: payload.counts.DISPUTE_HOLD ?? 0,
+        });
+        if (payload.stats) {
+          setStats({
+            total: payload.stats.total ?? 0,
+            byDepartment: payload.stats.byDepartment || {},
+            byCourse: payload.stats.byCourse || {},
+            byYear: payload.stats.byYear || {},
+          });
+        }
+      }
     } catch {
       // Keep counts non-blocking if summary endpoint fails
     }
-  };
+  }, []);
 
-  const fetchPendingStudents = async (tabOverride = activeQueueTab) => {
+  const fetchPendingStudents = useCallback(async (
+    tabOverride = activeQueueTab,
+    pageOverride = page,
+    searchOverride = debouncedSearch,
+  ) => {
     const resolvedTab = typeof tabOverride === "string" ? tabOverride : activeQueueTab;
+    const resolvedPage =
+      typeof pageOverride === "number" && Number.isFinite(pageOverride) && pageOverride >= 1
+        ? pageOverride
+        : page;
+    const resolvedSearch =
+      typeof searchOverride === "string" ? searchOverride : debouncedSearch;
+    const trimmedSearch = resolvedSearch.trim();
     const fetchId = ++latestFetchIdRef.current;
 
     try {
@@ -181,36 +251,61 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
       }
       setError("");
 
-      let endpoint = "/students/registered";
-      if (resolvedTab === "AWAITING_PAYMENT") {
-        endpoint = "/students/registered?status=PENDING_PAYMENT";
-      } else if (resolvedTab === "WAIVER_PENDING") {
-        endpoint = "/students/registered?status=ALL&waiverStatus=PENDING_APPROVAL";
-      } else if (resolvedTab === "DISPUTE_HOLD") {
-        endpoint = "/students/registered?status=ALL&disputeHold=true";
+      const params = {
+        queue: resolvedTab,
+        page: resolvedPage,
+        limit: PAGE_SIZE,
+      };
+      if (trimmedSearch) {
+        params.search = trimmedSearch;
       }
 
-      const res = await api.get(endpoint, { params: { limit: 500 } });
+      const res = await api.get("/students/registered", { params });
       if (fetchId !== latestFetchIdRef.current) return;
 
       let data;
-      if (res.data.data) {
-        data = res.data.data;
-      } else if (Array.isArray(res.data)) {
+      if (Array.isArray(res.data)) {
         data = res.data;
+      } else if (Array.isArray(res.data?.data)) {
+        data = res.data.data;
       } else {
         data = [];
       }
 
+      const pagination = res.data?.pagination || null;
       const list =
         resolvedTab === "READY"
           ? data.filter((s) => s.status === "PENDING" && !isRegistrationFeeBlocked(s))
           : data;
       setStudents(list);
-      setQueueCounts((prev) => ({ ...prev, [resolvedTab]: list.length }));
+      setServerPagination(pagination);
 
-      if (!hasLoadedOnceRef.current) {
-        calculateStats(list);
+      if (pagination) {
+        const nextTotal = pagination.total ?? list.length;
+        const nextPages = pagination.pages ?? Math.ceil(nextTotal / PAGE_SIZE);
+        if (!trimmedSearch) {
+          setQueueCounts((prev) => ({ ...prev, [resolvedTab]: nextTotal }));
+        }
+        const clampedMaxPage = Math.max(1, nextPages);
+        if (resolvedPage > clampedMaxPage) {
+          setPage(clampedMaxPage);
+        }
+      } else if (!trimmedSearch) {
+        setQueueCounts((prev) => ({ ...prev, [resolvedTab]: list.length }));
+        const visibleIds = new Set(list.map((s) => s._id));
+        setSelectedStudentMap((prev) => {
+          if (prev.size === 0) return prev;
+          let changed = false;
+          const next = new Map();
+          prev.forEach((student, id) => {
+            if (visibleIds.has(id)) {
+              next.set(id, student);
+            } else {
+              changed = true;
+            }
+          });
+          return changed ? next : prev;
+        });
       }
     } catch (err) {
       if (fetchId !== latestFetchIdRef.current) return;
@@ -241,52 +336,43 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
         setTableLoading(false);
       }
     }
-  };
-
-  /* ================= CALCULATE STATS ================= */
-  const calculateStats = (studentList) => {
-    const byDepartment = {};
-    const byCourse = {};
-    const byYear = {};
-
-    studentList.forEach((student) => {
-      const dept = student.department_id?.name || "Unknown";
-      byDepartment[dept] = (byDepartment[dept] || 0) + 1;
-
-      const course = student.course_id?.name || "Unknown";
-      byCourse[course] = (byCourse[course] || 0) + 1;
-
-      const year = student.admissionYear || "Unknown";
-      byYear[year] = (byYear[year] || 0) + 1;
-    });
-
-    setStats({
-      total: studentList.length,
-      byDepartment,
-      byCourse,
-      byYear,
-    });
-  };
+  }, [activeQueueTab, page, debouncedSearch]);
 
   /* ================= SELECTION HANDLERS ================= */
   const toggleStudent = (id) => {
-    const target = students.find((s) => s._id === id);
+    if (!canApprove || activeQueueTab !== "READY") return;
+    const target = students.find((s) => s._id === id) || selectedStudentMap.get(id);
     if (target && isRegistrationFeeBlocked(target)) return;
-    const next = new Set(selectedStudents);
-    next.has(id) ? next.delete(id) : next.add(id);
-    setSelectedStudents(next);
+    setSelectedStudentMap((prev) => {
+      const next = new Map(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else if (target) {
+        next.set(id, target);
+      }
+      return next;
+    });
   };
 
   const toggleSelectAll = () => {
+    if (!canApprove || activeQueueTab !== "READY") return;
     const selectable = paginatedStudents.filter((s) => !isRegistrationFeeBlocked(s));
-    if (selectable.length > 0 && selectedStudents.size === selectable.length) {
-      setSelectedStudents(new Set());
-    } else {
-      setSelectedStudents(new Set(selectable.map((s) => s._id)));
-    }
+    if (selectable.length === 0) return;
+
+    const allOnPageSelected = selectable.every((s) => selectedStudents.has(s._id));
+    setSelectedStudentMap((prev) => {
+      const next = new Map(prev);
+      if (allOnPageSelected) {
+        selectable.forEach((s) => next.delete(s._id));
+      } else {
+        selectable.forEach((s) => next.set(s._id, s));
+      }
+      return next;
+    });
   };
 
   const handleBulkApprove = async () => {
+    if (!canApprove) return;
     if (selectedStudents.size === 0) {
       toast.warning("No students selected");
       return;
@@ -302,6 +388,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   };
 
   const executeBulkApprove = async () => {
+    if (!canApprove) return;
     setBulkApproving(true);
     try {
       let targetIds = selectedStudentList
@@ -318,7 +405,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
           .map((s) => s._id);
       }
 
-      if (targetIds.length === 0) {
+      if (readyForApprovalCount === 0 || targetIds.length === 0) {
         toast.warning(
           "Selected students cannot be approved (verify documents and ensure registration fee is paid or waived).",
         );
@@ -327,12 +414,38 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
         return;
       }
 
-      const { data } = await api.post("/students/bulk-approve", {
-        studentIds: targetIds,
-      });
+      const chunks = [];
+      for (let i = 0; i < targetIds.length; i += BULK_APPROVE_BATCH_SIZE) {
+        chunks.push(targetIds.slice(i, i + BULK_APPROVE_BATCH_SIZE));
+      }
 
-      const approvedList = data.approved || [];
-      const failedList = data.failed || [];
+      const approvedList = [];
+      const failedList = [];
+      for (let idx = 0; idx < chunks.length; idx++) {
+        try {
+          const { data } = await api.post("/students/bulk-approve", {
+            studentIds: chunks[idx],
+          });
+          if (Array.isArray(data?.approved)) {
+            approvedList.push(...data.approved);
+          }
+          if (Array.isArray(data?.failed)) {
+            failedList.push(...data.failed);
+          }
+        } catch (chunkErr) {
+          const chunkReason =
+            chunkErr.response?.data?.message ||
+            `Batch ${idx + 1} of ${chunks.length} failed`;
+          chunks[idx].forEach((id) => {
+            const matched = selectedStudentMap.get(id);
+            failedList.push({
+              studentId: id,
+              ...(matched?.fullName ? { fullName: matched.fullName } : {}),
+              reason: chunkReason,
+            });
+          });
+        }
+      }
 
       if (approvedList.length > 0) {
         toast.success(
@@ -383,9 +496,11 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
           { autoClose: 12000 },
         );
       }
-      setSelectedStudents(new Set());
-      fetchPendingStudents();
-      fetchQueueSummary();
+      setSelectedStudentMap(new Map());
+      await Promise.all([
+        fetchPendingStudents(activeQueueTab, page, debouncedSearch),
+        fetchQueueSummary(),
+      ]);
     } catch (err) {
       toast.error(err.response?.data?.message || "Bulk approve failed");
     } finally {
@@ -396,6 +511,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
 
   /* ================= BULK VERIFY DOCUMENTS HANDLER ================= */
   const handleBulkVerifyDocs = () => {
+    if (!canApprove) return;
     if (selectedStudents.size === 0) {
       toast.warning("No students selected");
       return;
@@ -404,6 +520,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   };
 
   const executeBulkVerifyDocs = async () => {
+    if (!canApprove) return;
     setBulkVerifyingDocs(true);
     try {
       const { data } = await api.post("/students/bulk-verify-documents", {
@@ -416,7 +533,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
         data?.message || `Successfully verified ${docCount} document(s) for ${processed} student(s)!`,
         { autoClose: 5000 }
       );
-      fetchPendingStudents();
+      await fetchPendingStudents(activeQueueTab, page, debouncedSearch);
     } catch (err) {
       toast.error(err.response?.data?.message || "Bulk document verification failed");
     } finally {
@@ -426,6 +543,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   };
 
   useEffect(() => {
+    if (!isAuthorized) return;
     fetchQueueSummary();
     Promise.resolve(api.get("/college/registration-fee-settings"))
       .then((res) => {
@@ -433,11 +551,23 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
         setCollegeAllowManualFeeWaiver(Boolean(cfg.allowManualFeeWaiver));
       })
       .catch(() => {});
-  }, []);
+  }, [isAuthorized, fetchQueueSummary]);
 
   useEffect(() => {
-    fetchPendingStudents(activeQueueTab);
-  }, [activeQueueTab]);
+    if (!search.trim()) {
+      setDebouncedSearch("");
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    if (!isAuthorized) return;
+    fetchPendingStudents(activeQueueTab, page, debouncedSearch);
+  }, [isAuthorized, activeQueueTab, page, debouncedSearch, fetchPendingStudents]);
 
   useLayoutEffect(() => {
     if (loading || tableLoading) return;
@@ -450,6 +580,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
 
   /* ================= WAIVER REQUEST HANDLER ================= */
   const handleOpenWaiverModal = (student) => {
+    if (!canRequestWaiverForStudent(student)) return;
     setWaiverTargetStudent(student);
     setWaiverCategory("ECONOMIC_HARDSHIP");
     setWaiverDetails("");
@@ -458,7 +589,12 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
 
   const executeWaiverRequest = async (e) => {
     e.preventDefault();
-    if (!waiverTargetStudent?._id) return;
+    if (submittingWaiver || !waiverTargetStudent?._id) return;
+    if (!canRequestWaiverForStudent(waiverTargetStudent)) {
+      setShowWaiverModal(false);
+      setWaiverTargetStudent(null);
+      return;
+    }
     if (waiverDetails.trim().length < 10) {
       toast.error("Provide detailed justification (at least 10 characters).");
       return;
@@ -466,8 +602,9 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
 
     setSubmittingWaiver(true);
     try {
+      const targetId = waiverTargetStudent._id;
       await api.post(
-        `/students/${waiverTargetStudent._id}/registration-waiver/request`,
+        `/students/${targetId}/registration-waiver/request`,
         {
           reasonCategory: waiverCategory,
           reasonDetails: waiverDetails.trim(),
@@ -476,10 +613,18 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
       toast.success(
         "Waiver request submitted for Principal / College Admin approval.",
       );
+      setSelectedStudentMap((prev) => {
+        if (!prev.has(targetId)) return prev;
+        const next = new Map(prev);
+        next.delete(targetId);
+        return next;
+      });
       setShowWaiverModal(false);
       setWaiverTargetStudent(null);
-      fetchPendingStudents(activeQueueTab);
-      fetchQueueSummary();
+      await Promise.all([
+        fetchPendingStudents(activeQueueTab, page, debouncedSearch),
+        fetchQueueSummary(),
+      ]);
     } catch (err) {
       toast.error(
         err.response?.data?.message || "Failed to submit waiver request",
@@ -491,6 +636,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
 
   /* ================= APPROVE HANDLER ================= */
   const handleApprove = (studentId) => {
+    if (!canApprove) return;
     const target = students.find((s) => s._id === studentId);
     if (target && isRegistrationFeeBlocked(target)) {
       toast.error(
@@ -505,11 +651,12 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   };
 
   const executeApprove = async () => {
-    if (!pendingApproveId) return;
+    if (!canApprove || !pendingApproveId) return;
 
-    setProcessingId(pendingApproveId);
+    const approvedId = pendingApproveId;
+    setProcessingId(approvedId);
     try {
-      const response = await api.put(`/students/${pendingApproveId}/approve`);
+      const response = await api.put(`/students/${approvedId}/approve`);
 
       // Show success message
       const approvalMsg =
@@ -544,8 +691,16 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
         );
       }
 
-      await fetchPendingStudents();
-      fetchQueueSummary();
+      setSelectedStudentMap((prev) => {
+        if (!prev.has(approvedId)) return prev;
+        const next = new Map(prev);
+        next.delete(approvedId);
+        return next;
+      });
+      await Promise.all([
+        fetchPendingStudents(activeQueueTab, page, debouncedSearch),
+        fetchQueueSummary(),
+      ]);
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to approve student", {
         position: "top-right",
@@ -571,9 +726,10 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
       return;
     }
 
-    setProcessingId(selectedStudentId);
+    const rejectedId = selectedStudentId;
+    setProcessingId(rejectedId);
     try {
-      await api.put(`/students/${selectedStudentId}/reject`, {
+      await api.put(`/students/${rejectedId}/reject`, {
         reason: rejectReason,
         allowReapply: true,
       });
@@ -581,9 +737,17 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
         position: "top-right",
         autoClose: 3000,
       });
+      setSelectedStudentMap((prev) => {
+        if (!prev.has(rejectedId)) return prev;
+        const next = new Map(prev);
+        next.delete(rejectedId);
+        return next;
+      });
       setShowRejectModal(false);
-      fetchPendingStudents();
-      fetchQueueSummary();
+      await Promise.all([
+        fetchPendingStudents(activeQueueTab, page, debouncedSearch),
+        fetchQueueSummary(),
+      ]);
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to reject student", {
         position: "top-right",
@@ -596,6 +760,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   };
 
   /* ================= DIVISION ASSIGNMENT HANDLERS ================= */
+  // eslint-disable-next-line no-unused-vars
   const handleOpenDivisionModal = async (studentId) => {
     setShowDivisionModal(true);
     setAssigningStudentId(studentId);
@@ -624,7 +789,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
         autoClose: 3000,
       });
       setShowDivisionModal(false);
-      fetchPendingStudents();
+      fetchPendingStudents(activeQueueTab, page, debouncedSearch);
     } catch (err) {
       const message =
         err.response?.data?.message || "Failed to assign division";
@@ -640,19 +805,41 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
 
   /* ================= SEARCH ================= */
   const filteredStudents = useMemo(() => {
-    return students.filter((s) =>
-      `${s.fullName} ${s.email} ${s.department_id?.name || ""} ${s.course_id?.name || ""} ${s.admissionYear || ""}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-    );
-  }, [students, search]);
+    if (serverPagination) {
+      return students;
+    }
+    return students.filter((s) => matchesStudentSearch(s, search));
+  }, [students, search, serverPagination]);
 
   /* ================= PAGINATION ================= */
-  const totalPages = Math.ceil(filteredStudents.length / PAGE_SIZE);
-  const paginatedStudents = filteredStudents.slice(
-    (page - 1) * PAGE_SIZE,
-    page * PAGE_SIZE,
-  );
+  const totalItems = serverPagination
+    ? (serverPagination.total ?? filteredStudents.length)
+    : filteredStudents.length;
+  const totalPages = serverPagination
+    ? (serverPagination.pages ?? Math.ceil(totalItems / PAGE_SIZE))
+    : Math.ceil(filteredStudents.length / PAGE_SIZE);
+  const paginatedStudents = serverPagination
+    ? filteredStudents
+    : filteredStudents.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  const selectableOnPage = useMemo(() => {
+    if (activeQueueTab !== "READY") return [];
+    return paginatedStudents.filter((s) => !isRegistrationFeeBlocked(s));
+  }, [activeQueueTab, paginatedStudents]);
+
+  const allSelectableOnPageSelected = useMemo(() => {
+    return (
+      selectableOnPage.length > 0 &&
+      selectableOnPage.every((s) => selectedStudents.has(s._id))
+    );
+  }, [selectableOnPage, selectedStudents]);
+
+  useEffect(() => {
+    const maxPage = Math.max(1, totalPages);
+    if (page > maxPage) {
+      setPage(maxPage);
+    }
+  }, [page, totalPages]);
 
   /* ================= STANDARD TABLE COLUMNS ================= */
 
@@ -910,19 +1097,7 @@ const tableActions = {
       fontWeight: "600",
       gap: "5px",
         },
-      show: (student) =>
-        canEdit("students") &&
-        ["PENDING", "PENDING_PAYMENT", "WAIVER_REJECTED"].includes(
-          student.registrationFeeStatus,
-        ) &&
-        !["SUCCESSFUL", "PAID", "WAIVED", "PROCESSING", "DISPUTED", "CHARGED_BACK", "REFUNDED", "PARTIALLY_REFUNDED"].includes(
-          student.registrationPayment?.status,
-        ) &&
-        !["PENDING_APPROVAL", "REQUESTED"].includes(
-          student.registrationPayment?.waiver?.status,
-        ) &&
-        (student.registrationPayment?.feeConfigSnapshot?.allowManualFeeWaiver === true ||
-          collegeAllowManualFeeWaiver),
+      show: (student) => canRequestWaiverForStudent(student),
       title: "Submit Maker-Checker Fee Waiver Request",
       onClick: (student) => handleOpenWaiverModal(student),
     },
@@ -956,6 +1131,12 @@ const tableActions = {
       .map((part) => part[0]?.toUpperCase())
       .join("") || "?";
 
+  /* ================= SECURITY ================= */
+  if (!user) return <Navigate to="/login" />;
+  if (!admissionOfficerMode && user.role !== "COLLEGE_ADMIN" && user.role !== "PRINCIPAL") {
+    return <Navigate to="/dashboard" />;
+  }
+
   const isDashboardRole =
     !admissionOfficerMode &&
     (user.role === "PRINCIPAL" || user.role === "COLLEGE_ADMIN");
@@ -982,7 +1163,7 @@ const tableActions = {
           <button
             type="button"
             onClick={() => {
-              fetchPendingStudents(activeQueueTab);
+              fetchPendingStudents(activeQueueTab, page, debouncedSearch);
               fetchQueueSummary();
             }}
             aria-label="Refresh list"
@@ -1182,7 +1363,7 @@ const tableActions = {
                     aria-selected={isActive}
                     onClick={() => {
                       if (tab.key === activeQueueTab) return;
-                      setSelectedStudents(new Set());
+                      setSelectedStudentMap(new Map());
                       setPage(1);
                       setActiveQueueTab(tab.key);
                     }}
@@ -1211,8 +1392,19 @@ const tableActions = {
                 placeholder="Search by name, email, department, or course…"
                 value={search}
                 onChange={(e) => {
-                  setSearch(e.target.value);
+                  const nextSearch = e.target.value;
+                  setSearch(nextSearch);
                   setPage(1);
+                  setSelectedStudentMap((prev) => {
+                    if (prev.size === 0) return prev;
+                    const next = new Map();
+                    prev.forEach((student, id) => {
+                      if (matchesStudentSearch(student, nextSearch)) {
+                        next.set(id, student);
+                      }
+                    });
+                    return next;
+                  });
                 }}
                 aria-label="Search pending students"
               />
@@ -1220,27 +1412,25 @@ const tableActions = {
           </div>
 
           <div className="toolbar-right">
-            {filteredStudents.length > 0 && (
+            {activeQueueTab === "READY" && canApprove && filteredStudents.length > 0 && (
               <div className="toolbar-selection">
                 <label className="select-all-label">
                   <input
                     type="checkbox"
-                    checked={
-                      paginatedStudents.length > 0 &&
-                      selectedStudents.size === paginatedStudents.length
-                    }
+                    checked={allSelectableOnPageSelected}
+                    disabled={selectableOnPage.length === 0}
                     onChange={toggleSelectAll}
                     className="select-all-checkbox"
                   />
                   <span>
                     Select all on page{" "}
                     <span className="select-all-count">
-                      ({paginatedStudents.length})
+                      ({selectableOnPage.length})
                     </span>
                   </span>
                 </label>
 
-                {selectedStudents.size > 0 && canEdit('students') && (
+                {selectedStudents.size > 0 && canApprove && (
                   <>
                     <div className="selection-summary">
                       <FaUserCheck className="selection-icon" />
@@ -1303,11 +1493,11 @@ const tableActions = {
             : "Ready for Review"
     }
     icon={FaClock}
-    count={filteredStudents.length}
+    count={totalItems}
     columns={columns}
     data={paginatedStudents}
     selection={{
-      enabled: activeQueueTab === "READY",
+      enabled: activeQueueTab === "READY" && canApprove,
       selectedIds: selectedStudents,
       getRowId: (student) => student._id,
       onToggle: toggleStudent,
@@ -1383,6 +1573,7 @@ const tableActions = {
         }
         cancelText="Cancel"
         isLoading={bulkApproving}
+        confirmDisabled={readyForApprovalCount === 0}
         customContent={
           notReadyForApprovalCount > 0 ? (
             <div style={{ marginTop: "1rem", textAlign: "left", fontSize: "0.9rem" }}>

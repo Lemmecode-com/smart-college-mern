@@ -24,6 +24,7 @@ const {
   getApprovedStudents,
   getStudentById,
   getRegisteredStudents,
+  getRegisteredStudentsSummary,
   getRegisteredStudentById,
   getStudentsForTeacher,
   moveToAlumni,
@@ -66,6 +67,14 @@ router.post(
 );
 
 // 🔐 COLLEGE ADMIN / ADMISSION_OFFICER / PRINCIPAL → LIST REGISTERED STUDENTS (PENDING)
+router.get(
+  "/registered-summary",
+  auth,
+  role(ROLE.COLLEGE_ADMIN, ROLE.ADMISSION_OFFICER, ROLE.PRINCIPAL),
+  collegeMiddleware,
+  getRegisteredStudentsSummary,
+);
+
 router.get(
   "/registered",
   auth,

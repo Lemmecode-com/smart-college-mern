@@ -1606,12 +1606,292 @@ exports.getStudentById = async (req, res, next) => {
   }
 };
 
+const REGISTERED_BLOCKED_FEE_STATUSES = [
+  STUDENT_REGISTRATION_FEE_STATUS.PENDING,
+  "PENDING_PAYMENT",
+  STUDENT_REGISTRATION_FEE_STATUS.WAIVER_PENDING,
+  STUDENT_REGISTRATION_FEE_STATUS.WAIVER_REJECTED,
+  STUDENT_REGISTRATION_FEE_STATUS.DISPUTE_HOLD,
+  STUDENT_REGISTRATION_FEE_STATUS.CHARGED_BACK,
+  STUDENT_REGISTRATION_FEE_STATUS.REFUNDED,
+  STUDENT_REGISTRATION_FEE_STATUS.PARTIALLY_REFUNDED,
+];
+
+const REGISTERED_BLOCKED_PAYMENT_STATUSES = [
+  REGISTRATION_PAYMENT_STATUS.INITIATED,
+  REGISTRATION_PAYMENT_STATUS.PROCESSING,
+  REGISTRATION_PAYMENT_STATUS.FAILED,
+  REGISTRATION_PAYMENT_STATUS.CANCELLED,
+  REGISTRATION_PAYMENT_STATUS.EXPIRED,
+  REGISTRATION_PAYMENT_STATUS.DISPUTED,
+  REGISTRATION_PAYMENT_STATUS.CHARGED_BACK,
+  REGISTRATION_PAYMENT_STATUS.REFUNDED,
+  REGISTRATION_PAYMENT_STATUS.PARTIALLY_REFUNDED,
+];
+
+const REGISTERED_BLOCKED_WAIVER_STATUSES = [
+  WAIVER_STATUS.PENDING_APPROVAL,
+  "REQUESTED",
+];
+
+// REGISTERED STUDENTS SUMMARY (ACCURATE COUNTS & STATS ACROSS ALL PAGES)
+exports.getRegisteredStudentsSummary = async (req, res, next) => {
+  try {
+    const collegeObjectId = new mongoose.Types.ObjectId(String(req.college_id));
+
+    const [summary] = await Student.aggregate([
+      {
+        $match: {
+          college_id: collegeObjectId,
+          status: {
+            $in: [STUDENT_STATUS.PENDING, STUDENT_STATUS.PENDING_PAYMENT],
+          },
+        },
+      },
+      {
+        $lookup: {
+          from: RegistrationPayment.collection.name,
+          let: { sid: "$_id" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    { $eq: ["$student_id", "$$sid"] },
+                    { $eq: ["$college_id", collegeObjectId] },
+                  ],
+                },
+              },
+            },
+            {
+              $project: {
+                status: 1,
+                waiverStatus: "$waiver.status",
+              },
+            },
+            { $limit: 1 },
+          ],
+          as: "regPay",
+        },
+      },
+      {
+        $addFields: {
+          regPayDoc: { $arrayElemAt: ["$regPay", 0] },
+        },
+      },
+      {
+        $addFields: {
+          isReady: {
+            $and: [
+              { $eq: ["$status", STUDENT_STATUS.PENDING] },
+              { $ne: ["$disputeHold", true] },
+              {
+                $not: [
+                  {
+                    $in: [
+                      { $ifNull: ["$registrationFeeStatus", "__NONE__"] },
+                      REGISTERED_BLOCKED_FEE_STATUSES,
+                    ],
+                  },
+                ],
+              },
+              {
+                $not: [
+                  {
+                    $in: [
+                      { $ifNull: ["$regPayDoc.status", "__NONE__"] },
+                      REGISTERED_BLOCKED_PAYMENT_STATUSES,
+                    ],
+                  },
+                ],
+              },
+              {
+                $not: [
+                  {
+                    $in: [
+                      { $ifNull: ["$regPayDoc.waiverStatus", "__NONE__"] },
+                      REGISTERED_BLOCKED_WAIVER_STATUSES,
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      {
+        $facet: {
+          counts: [
+            {
+              $group: {
+                _id: null,
+                total: { $sum: 1 },
+                READY: { $sum: { $cond: ["$isReady", 1, 0] } },
+                AWAITING_PAYMENT: {
+                  $sum: {
+                    $cond: [
+                      { $eq: ["$status", STUDENT_STATUS.PENDING_PAYMENT] },
+                      1,
+                      0,
+                    ],
+                  },
+                },
+                WAIVER_PENDING: {
+                  $sum: {
+                    $cond: [
+                      {
+                        $in: [
+                          { $ifNull: ["$regPayDoc.waiverStatus", "__NONE__"] },
+                          REGISTERED_BLOCKED_WAIVER_STATUSES,
+                        ],
+                      },
+                      1,
+                      0,
+                    ],
+                  },
+                },
+                DISPUTE_HOLD: {
+                  $sum: {
+                    $cond: [{ $eq: ["$disputeHold", true] }, 1, 0],
+                  },
+                },
+              },
+            },
+          ],
+          byDepartment: [
+            {
+              $group: {
+                _id: "$department_id",
+                count: { $sum: 1 },
+              },
+            },
+            {
+              $lookup: {
+                from: Department.collection.name,
+                let: { did: "$_id" },
+                pipeline: [
+                  {
+                    $match: {
+                      $expr: {
+                        $and: [
+                          { $eq: ["$_id", "$$did"] },
+                          { $eq: ["$college_id", collegeObjectId] },
+                        ],
+                      },
+                    },
+                  },
+                  { $project: { name: 1 } },
+                  { $limit: 1 },
+                ],
+                as: "dept",
+              },
+            },
+            {
+              $project: {
+                name: {
+                  $ifNull: [{ $arrayElemAt: ["$dept.name", 0] }, "Unknown"],
+                },
+                count: 1,
+              },
+            },
+          ],
+          byCourse: [
+            {
+              $group: {
+                _id: "$course_id",
+                count: { $sum: 1 },
+              },
+            },
+            {
+              $lookup: {
+                from: Course.collection.name,
+                let: { cid: "$_id" },
+                pipeline: [
+                  {
+                    $match: {
+                      $expr: {
+                        $and: [
+                          { $eq: ["$_id", "$$cid"] },
+                          { $eq: ["$college_id", collegeObjectId] },
+                        ],
+                      },
+                    },
+                  },
+                  { $project: { name: 1 } },
+                  { $limit: 1 },
+                ],
+                as: "course",
+              },
+            },
+            {
+              $project: {
+                name: {
+                  $ifNull: [{ $arrayElemAt: ["$course.name", 0] }, "Unknown"],
+                },
+                count: 1,
+              },
+            },
+          ],
+          byYear: [
+            {
+              $group: {
+                _id: { $ifNull: ["$admissionYear", "Unknown"] },
+                count: { $sum: 1 },
+              },
+            },
+          ],
+        },
+      },
+    ]);
+
+    const countRow = summary?.counts?.[0] || {};
+    const byDepartment = {};
+    for (const row of summary?.byDepartment || []) {
+      const key = row.name || "Unknown";
+      byDepartment[key] = (byDepartment[key] || 0) + row.count;
+    }
+
+    const byCourse = {};
+    for (const row of summary?.byCourse || []) {
+      const key = row.name || "Unknown";
+      byCourse[key] = (byCourse[key] || 0) + row.count;
+    }
+
+    const byYear = {};
+    for (const row of summary?.byYear || []) {
+      const key = String(row._id ?? "Unknown");
+      byYear[key] = (byYear[key] || 0) + row.count;
+    }
+
+    return ApiResponse.success(
+      res,
+      {
+        counts: {
+          READY: countRow.READY || 0,
+          AWAITING_PAYMENT: countRow.AWAITING_PAYMENT || 0,
+          WAIVER_PENDING: countRow.WAIVER_PENDING || 0,
+          DISPUTE_HOLD: countRow.DISPUTE_HOLD || 0,
+        },
+        stats: {
+          total: countRow.total || 0,
+          byDepartment,
+          byCourse,
+          byYear,
+        },
+      },
+      "Registered students summary fetched successfully",
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
 // REGISTERED (PENDING) STUDENTS - WITH PAGINATION
 exports.getRegisteredStudents = async (req, res, next) => {
   try {
     // 📄 Pagination parameters
-    const page = parseInt(req.query.page) || 1;
-    const limit = Math.min(Math.max(parseInt(req.query.limit) || 20, 1), 1000);
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 1000);
     const skip = (page - 1) * limit;
 
     // 🔍 Filter options
@@ -1622,15 +1902,41 @@ exports.getRegisteredStudents = async (req, res, next) => {
       status,
       waiverStatus,
       disputeHold,
+      queue,
+      readyOnly,
     } = req.query;
 
-    // Build filter (default stays PENDING so unpaid/abandoned drafts stay isolated from Approval Queue)
     const allowedStatuses = [
       STUDENT_STATUS.PENDING,
       STUDENT_STATUS.PENDING_PAYMENT,
     ];
+    const allowedQueues = new Set([
+      "READY",
+      "AWAITING_PAYMENT",
+      "WAIVER_PENDING",
+      "DISPUTE_HOLD",
+    ]);
+    const normalizedQueue = queue
+      ? String(queue).toUpperCase()
+      : readyOnly === "true"
+        ? "READY"
+        : null;
+    const resolvedQueue =
+      normalizedQueue && allowedQueues.has(normalizedQueue)
+        ? normalizedQueue
+        : null;
+
+    // Build filter (default stays PENDING so unpaid/abandoned drafts stay isolated from Approval Queue)
     let statusFilter = STUDENT_STATUS.PENDING;
-    if (status === "ALL") {
+    if (resolvedQueue === "READY") {
+      statusFilter = STUDENT_STATUS.PENDING;
+    } else if (resolvedQueue === "AWAITING_PAYMENT") {
+      statusFilter = STUDENT_STATUS.PENDING_PAYMENT;
+    } else if (
+      resolvedQueue === "WAIVER_PENDING" ||
+      resolvedQueue === "DISPUTE_HOLD" ||
+      status === "ALL"
+    ) {
       statusFilter = { $in: allowedStatuses };
     } else if (status && allowedStatuses.includes(status)) {
       statusFilter = status;
@@ -1643,9 +1949,21 @@ exports.getRegisteredStudents = async (req, res, next) => {
 
     if (department_id) filter.department_id = department_id;
     if (course_id) filter.course_id = course_id;
-    if (disputeHold === "true") filter.disputeHold = true;
 
-    if (waiverStatus) {
+    if (resolvedQueue === "READY") {
+      filter.disputeHold = { $ne: true };
+      filter.registrationFeeStatus = { $nin: REGISTERED_BLOCKED_FEE_STATUSES };
+    } else if (resolvedQueue === "DISPUTE_HOLD" || disputeHold === "true") {
+      filter.disputeHold = true;
+    }
+
+    if (resolvedQueue === "WAIVER_PENDING") {
+      const matchedStudentIds = await RegistrationPayment.find({
+        college_id: req.college_id,
+        "waiver.status": { $in: REGISTERED_BLOCKED_WAIVER_STATUSES },
+      }).distinct("student_id");
+      filter._id = { $in: matchedStudentIds };
+    } else if (!resolvedQueue && waiverStatus) {
       const normalizedWaiverStatus =
         String(waiverStatus).toUpperCase() === "REQUESTED"
           ? "PENDING_APPROVAL"
@@ -1657,23 +1975,178 @@ exports.getRegisteredStudents = async (req, res, next) => {
       filter._id = { $in: matchedStudentIds };
     }
 
-    if (search) {
-      filter.$or = [
-        { fullName: { $regex: search, $options: "i" } },
-        { email: { $regex: search, $options: "i" } },
-      ];
+    if (search && String(search).trim()) {
+      const trimmedSearch = String(search).trim();
+      const escapedSearch = trimmedSearch.replace(
+        /[.*+?^${}()|[\]\\]/g,
+        "\\$&",
+      );
+      const regex = new RegExp(escapedSearch, "i");
+      const [matchingDepts, matchingCourses] = await Promise.all([
+        Department.find({ college_id: req.college_id, name: regex })
+          .select("_id")
+          .lean(),
+        Course.find({ college_id: req.college_id, name: regex })
+          .select("_id")
+          .lean(),
+      ]);
+
+      const searchOr = [{ fullName: regex }, { email: regex }];
+      if (matchingDepts.length > 0) {
+        searchOr.push({
+          department_id: { $in: matchingDepts.map((d) => d._id) },
+        });
+      }
+      if (matchingCourses.length > 0) {
+        searchOr.push({
+          course_id: { $in: matchingCourses.map((c) => c._id) },
+        });
+      }
+      const numericYear = Number(trimmedSearch);
+      if (
+        Number.isInteger(numericYear) &&
+        String(numericYear) === trimmedSearch
+      ) {
+        searchOr.push({ admissionYear: numericYear });
+      }
+      filter.$or = searchOr;
     }
 
-    // Get total count
-    const total = await Student.countDocuments(filter);
+    let total = 0;
+    let students = [];
 
-    // Get paginated students
-    const students = await Student.find(filter)
-      .populate("department_id", "name code")
-      .populate("course_id", "name")
-      .limit(limit)
-      .skip(skip)
-      .sort({ createdAt: -1 });
+    if (resolvedQueue === "READY") {
+      const collegeObjectId = new mongoose.Types.ObjectId(
+        String(req.college_id),
+      );
+      const aggMatch = {
+        ...filter,
+        college_id: collegeObjectId,
+      };
+      if (department_id) {
+        if (!mongoose.Types.ObjectId.isValid(department_id)) {
+          return ApiResponse.paginate(
+            res,
+            [],
+            { page, limit, total: 0, pages: 0, hasMore: false },
+            "Pending students fetched successfully",
+          );
+        }
+        aggMatch.department_id = new mongoose.Types.ObjectId(
+          String(department_id),
+        );
+      }
+      if (course_id) {
+        if (!mongoose.Types.ObjectId.isValid(course_id)) {
+          return ApiResponse.paginate(
+            res,
+            [],
+            { page, limit, total: 0, pages: 0, hasMore: false },
+            "Pending students fetched successfully",
+          );
+        }
+        aggMatch.course_id = new mongoose.Types.ObjectId(String(course_id));
+      }
+
+      const [aggResult] = await Student.aggregate([
+        { $match: aggMatch },
+        {
+          $lookup: {
+            from: RegistrationPayment.collection.name,
+            let: { sid: "$_id" },
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $and: [
+                      { $eq: ["$student_id", "$$sid"] },
+                      { $eq: ["$college_id", collegeObjectId] },
+                    ],
+                  },
+                },
+              },
+              {
+                $project: {
+                  status: 1,
+                  waiverStatus: "$waiver.status",
+                },
+              },
+              { $limit: 1 },
+            ],
+            as: "regPay",
+          },
+        },
+        {
+          $addFields: {
+            regPayDoc: { $arrayElemAt: ["$regPay", 0] },
+          },
+        },
+        {
+          $match: {
+            $and: [
+              {
+                $expr: {
+                  $not: [
+                    {
+                      $in: [
+                        { $ifNull: ["$regPayDoc.status", "__NONE__"] },
+                        REGISTERED_BLOCKED_PAYMENT_STATUSES,
+                      ],
+                    },
+                  ],
+                },
+              },
+              {
+                $expr: {
+                  $not: [
+                    {
+                      $in: [
+                        { $ifNull: ["$regPayDoc.waiverStatus", "__NONE__"] },
+                        REGISTERED_BLOCKED_WAIVER_STATUSES,
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        {
+          $facet: {
+            metadata: [{ $count: "total" }],
+            ids: [
+              { $sort: { createdAt: -1, _id: -1 } },
+              { $skip: skip },
+              { $limit: limit },
+              { $project: { _id: 1 } },
+            ],
+          },
+        },
+      ]);
+
+      total = aggResult?.metadata?.[0]?.total || 0;
+      const pageIds = (aggResult?.ids || []).map((doc) => doc._id);
+      if (pageIds.length > 0) {
+        students = await Student.find({
+          _id: { $in: pageIds },
+          college_id: req.college_id,
+        })
+          .populate("department_id", "name code")
+          .populate("course_id", "name")
+          .sort({ createdAt: -1, _id: -1 });
+      }
+    } else {
+      // Get total count
+      total = await Student.countDocuments(filter);
+
+      // Get paginated students
+      students = await Student.find(filter)
+        .populate("department_id", "name code")
+        .populate("course_id", "name")
+        .limit(limit)
+        .skip(skip)
+        .sort({ createdAt: -1, _id: -1 });
+    }
 
     // Fetch required document types for the college
     const requiredTypes = await DocumentService.getRequiredDocumentTypes(req.college_id);
