@@ -371,7 +371,7 @@ describe("EnquiryFormBuilder (#615 Step 3)", () => {
     );
   });
 
-  it("shows inline custom field errors and allows http://localhost embed domains in DEV", async () => {
+  it("shows inline custom field errors and hides Allowed Embed Domains in Settings", async () => {
     await act(async () => {
       root.render(renderBuilder({ role: "COLLEGE_ADMIN", collegeCode: "novaa01" }));
     });
@@ -398,23 +398,8 @@ describe("EnquiryFormBuilder (#615 Step 3)", () => {
       settingsTab.click();
     });
 
-    const domainInput = container.querySelector('input[aria-label="Allowed embed domain"]');
-    const setter = Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value"
-    ).set;
-    await act(async () => {
-      setter.call(domainInput, "http://localhost:3000");
-      domainInput.dispatchEvent(new Event("input", { bubbles: true }));
-      domainInput.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-
-    const addDomainBtn = domainInput.parentElement.querySelector("button");
-    await act(async () => {
-      addDomainBtn.click();
-    });
-    expect(container.textContent).toContain("http://localhost:3000");
-    expect(container.querySelector("#domain-err")).toBeNull();
+    expect(container.querySelector('[data-testid="toggle-settings-domains"]')).toBeNull();
+    expect(container.querySelector('input[aria-label="Allowed embed domain"]')).toBeNull();
   });
 
   it("opens Preview modal, blocks publish when email/phone are both disabled, shows Share Collection Off alert, and supports Discard + Enter key", async () => {
@@ -428,19 +413,15 @@ describe("EnquiryFormBuilder (#615 Step 3)", () => {
       root.render(renderBuilder({ role: "COLLEGE_ADMIN", collegeCode: "novaa01" }));
     });
 
-    // Share tab shows warning when published while collection is OFF
+    // Share tab shows warning when published while collection is OFF, keeps NOVAA link, and hides embed snippet & auto-resize script
     await act(async () => {
       container.querySelector('[data-testid="tab-share"]').click();
     });
     expect(container.querySelector('[data-testid="share-collection-off-alert"]')).toBeTruthy();
-
-    // Auto-resize script starts collapsed and expands on dropdown toggle click
-    const resizeToggle = container.querySelector('[data-testid="toggle-resize-script"]');
-    expect(resizeToggle.getAttribute("aria-expanded")).toBe("false");
-    await act(async () => {
-      resizeToggle.click();
-    });
-    expect(resizeToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector("#share-novaa-link")).toBeTruthy();
+    expect(container.querySelector("#share-iframe-snippet")).toBeNull();
+    expect(container.querySelector('[data-testid="toggle-resize-script"]')).toBeNull();
+    expect(container.querySelector("#share-resize-script")).toBeNull();
 
     // Turn collection back ON from alert -> shows sticky unsaved bar -> Discard restores cleanly
     const turnOnBtn = Array.from(container.querySelectorAll("button")).find((b) =>
@@ -495,7 +476,6 @@ describe("EnquiryFormBuilder (#615 Step 3)", () => {
       container.querySelector('[data-testid="tab-settings"]').click();
     });
     for (const tid of [
-      "toggle-settings-domains",
       "toggle-settings-notifications",
       "toggle-settings-duplicates",
       "toggle-settings-spam",

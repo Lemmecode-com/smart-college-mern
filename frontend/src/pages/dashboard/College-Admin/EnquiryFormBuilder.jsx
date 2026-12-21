@@ -398,6 +398,9 @@ const SETTINGS_ERROR_CODES = new Set([
   "INVALID_MATCH_ON",
 ]);
 
+// Embed UI options temporarily hidden in builder without altering enquiry state/API payload
+const SHOW_EMBED_OPTIONS = false;
+
 export default function EnquiryFormBuilder() {
   const navigate = useNavigate();
   const { user, hasPermission } = useContext(AuthContext) || {};
@@ -1890,11 +1893,14 @@ export default function EnquiryFormBuilder() {
                   <span className="enq-section-icon" aria-hidden="true">
                     <FaCog />
                   </span>
-                  Domains, Notifications, Duplicates &amp; Spam
+                  {SHOW_EMBED_OPTIONS
+                    ? "Domains, Notifications, Duplicates & Spam"
+                    : "Notifications, Duplicates & Spam"}
                 </h6>
               </Card.Header>
               <Card.Body className="p-3 p-md-4">
                 {/* 1. Allowed Embed Domains */}
+                {SHOW_EMBED_OPTIONS && (
                 <div className="border rounded-3 p-3 mb-3 bg-light bg-opacity-50">
                   <button
                     type="button"
@@ -1998,6 +2004,7 @@ export default function EnquiryFormBuilder() {
                     </div>
                   </Collapse>
                 </div>
+                )}
 
                 {/* 2. Notifications */}
                 <div className="border rounded-3 p-3 mb-3 bg-light bg-opacity-50">
@@ -2513,97 +2520,101 @@ export default function EnquiryFormBuilder() {
                   </Button>
                 </InputGroup>
               </Form.Group>
-              <Form.Group className="mb-3" controlId="share-iframe-snippet">
-                <Form.Label className="small fw-semibold">
-                  External Website Embed Snippet
-                </Form.Label>
-                <InputGroup size="sm">
-                  <Form.Control
-                    as="textarea"
-                    rows={2}
-                    readOnly
-                    value={iframeSnippet}
-                  />
-                  <Button
-                    className="enq-btn-outline-teal"
-                    onClick={() => copyText(iframeSnippet, "Embed snippet", "iframe")}
-                  >
-                    {copiedShareKey === "iframe" ? (
-                      <>
-                        <FaCheck className="me-1" aria-hidden="true" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <FaCopy className="me-1" aria-hidden="true" />
-                        Copy
-                      </>
+              {SHOW_EMBED_OPTIONS && (
+                <>
+                  <Form.Group className="mb-3" controlId="share-iframe-snippet">
+                    <Form.Label className="small fw-semibold">
+                      External Website Embed Snippet
+                    </Form.Label>
+                    <InputGroup size="sm">
+                      <Form.Control
+                        as="textarea"
+                        rows={2}
+                        readOnly
+                        value={iframeSnippet}
+                      />
+                      <Button
+                        className="enq-btn-outline-teal"
+                        onClick={() => copyText(iframeSnippet, "Embed snippet", "iframe")}
+                      >
+                        {copiedShareKey === "iframe" ? (
+                          <>
+                            <FaCheck className="me-1" aria-hidden="true" />
+                            Copied
+                          </>
+                        ) : (
+                          <>
+                            <FaCopy className="me-1" aria-hidden="true" />
+                            Copy
+                          </>
+                        )}
+                      </Button>
+                    </InputGroup>
+                    {config.allowedEmbedDomains.length === 0 && (
+                      <Form.Text className="text-warning small d-block mt-1">
+                        No allowed embed domains configured yet — add your website origin in Settings &amp; Notifications before embedding.
+                      </Form.Text>
                     )}
-                  </Button>
-                </InputGroup>
-                {config.allowedEmbedDomains.length === 0 && (
-                  <Form.Text className="text-warning small d-block mt-1">
-                    No allowed embed domains configured yet — add your website origin in Settings &amp; Notifications before embedding.
-                  </Form.Text>
-                )}
-              </Form.Group>
-              <div className="mt-2">
-                <button
-                  type="button"
-                  className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold d-inline-flex align-items-center gap-1"
-                  style={{ color: "#0f3a4a" }}
-                  aria-expanded={showResizeScript}
-                  aria-controls="share-resize-script-collapse"
-                  onClick={() => setShowResizeScript((prev) => !prev)}
-                  data-testid="toggle-resize-script"
-                >
-                  {showResizeScript ? (
-                    <FaChevronUp size={11} aria-hidden="true" />
-                  ) : (
-                    <FaChevronDown size={11} aria-hidden="true" />
-                  )}
-                  <span>Optional: Auto-resize Script (paste on your page)</span>
-                </button>
-                <Collapse in={showResizeScript}>
-                  <div id="share-resize-script-collapse" className="pt-2">
-                    <Form.Group controlId="share-resize-script">
-                      <InputGroup size="sm">
-                        <Form.Control
-                          as="textarea"
-                          rows={6}
-                          readOnly
-                          value={resizeScript}
-                        />
-                        <Button
-                          variant="outline-secondary"
-                          onClick={() =>
-                            copyText(resizeScript, "Resize script", "resize")
-                          }
-                        >
-                          {copiedShareKey === "resize" ? (
-                            <>
-                              <FaCheck className="me-1" aria-hidden="true" />
-                              Copied
-                            </>
-                          ) : (
-                            <>
-                              <FaCopy className="me-1" aria-hidden="true" />
-                              Copy
-                            </>
-                          )}
-                        </Button>
-                      </InputGroup>
-                    </Form.Group>
+                  </Form.Group>
+                  <div className="mt-2">
+                    <button
+                      type="button"
+                      className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold d-inline-flex align-items-center gap-1"
+                      style={{ color: "#0f3a4a" }}
+                      aria-expanded={showResizeScript}
+                      aria-controls="share-resize-script-collapse"
+                      onClick={() => setShowResizeScript((prev) => !prev)}
+                      data-testid="toggle-resize-script"
+                    >
+                      {showResizeScript ? (
+                        <FaChevronUp size={11} aria-hidden="true" />
+                      ) : (
+                        <FaChevronDown size={11} aria-hidden="true" />
+                      )}
+                      <span>Optional: Auto-resize Script (paste on your page)</span>
+                    </button>
+                    <Collapse in={showResizeScript}>
+                      <div id="share-resize-script-collapse" className="pt-2">
+                        <Form.Group controlId="share-resize-script">
+                          <InputGroup size="sm">
+                            <Form.Control
+                              as="textarea"
+                              rows={6}
+                              readOnly
+                              value={resizeScript}
+                            />
+                            <Button
+                              variant="outline-secondary"
+                              onClick={() =>
+                                copyText(resizeScript, "Resize script", "resize")
+                              }
+                            >
+                              {copiedShareKey === "resize" ? (
+                                <>
+                                  <FaCheck className="me-1" aria-hidden="true" />
+                                  Copied
+                                </>
+                              ) : (
+                                <>
+                                  <FaCopy className="me-1" aria-hidden="true" />
+                                  Copy
+                                </>
+                              )}
+                            </Button>
+                          </InputGroup>
+                        </Form.Group>
+                      </div>
+                    </Collapse>
+                    <Form.Text className="text-muted small mt-2 d-block">
+                      <strong>Note:</strong> List your website origin (e.g.{" "}
+                      <code>https://admissions.college.edu</code>) under{" "}
+                      <strong>Allowed Embed Domains</strong> in Settings &amp;
+                      Notifications. Changes take effect immediately — no rebuild or
+                      deploy required.
+                    </Form.Text>
                   </div>
-                </Collapse>
-                <Form.Text className="text-muted small mt-2 d-block">
-                  <strong>Note:</strong> List your website origin (e.g.{" "}
-                  <code>https://admissions.college.edu</code>) under{" "}
-                  <strong>Allowed Embed Domains</strong> in Settings &amp;
-                  Notifications. Changes take effect immediately — no rebuild or
-                  deploy required.
-                </Form.Text>
-              </div>
+                </>
+              )}
             </Card.Body>
           </Card>
         ) : (
