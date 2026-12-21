@@ -1474,10 +1474,9 @@ export default function EnquiryList() {
         </Card.Body>
 
         {!loading && enquiries.length > 0 && (
-          <>
+          <div className="enq-directory-footer">
             <div
               className="small text-muted fw-medium"
-              style={{ padding: "1rem 1.25rem 0" }}
               data-testid="enquiry-pagination-summary"
             >
               {(() => {
@@ -1496,7 +1495,7 @@ export default function EnquiryList() {
                 setPage={setPage}
               />
             )}
-          </>
+          </div>
         )}
       </Card>
     </Container>

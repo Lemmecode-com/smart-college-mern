@@ -293,7 +293,7 @@ export const navigationConfig = {
             path: "/enquiries",
             icon: FaEnvelopeOpenText,
             label: "Enquiries",
-            exact: false,
+            exact: true,
           },
           {
             path: "/enquiries/form-builder",
@@ -914,7 +914,7 @@ export const navigationConfig = {
             path: "/enquiries",
             icon: FaEnvelopeOpenText,
             label: "Enquiries",
-            exact: false,
+            exact: true,
           },
           {
             path: "/enquiries/form-builder",
@@ -1074,7 +1074,7 @@ export const navigationConfig = {
             path: "/enquiries",
             icon: FaEnvelopeOpenText,
             label: "Enquiries",
-            exact: false,
+            exact: true,
           },
           {
             path: "/enquiries/form-builder",

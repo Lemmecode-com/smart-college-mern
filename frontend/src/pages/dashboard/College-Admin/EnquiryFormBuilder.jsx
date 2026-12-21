@@ -38,6 +38,11 @@ import {
   FaMobileAlt,
   FaChevronDown,
   FaChevronUp,
+  FaExclamationTriangle,
+  FaGlobe,
+  FaBell,
+  FaShieldAlt,
+  FaCode,
 } from "react-icons/fa";
 import { toast } from "react-toastify";
 import Breadcrumb from "../../../components/Breadcrumb";
@@ -1106,18 +1111,22 @@ export default function EnquiryFormBuilder() {
                 <span>{tab.label}</span>
               </span>
               {tab.badge && (
-                <Badge
-                  bg={isActive ? "light" : "secondary"}
-                  text={isActive ? "dark" : undefined}
-                  pill
-                >
-                  {tab.badge}
-                </Badge>
+                tab.id === "share" ? (
+                  <span
+                    className={`enq-tab-status enq-tab-status--${tab.badge.toLowerCase()}`}
+                  >
+                    <span className="enq-tab-status-dot" aria-hidden="true" />
+                    {tab.badge}
+                  </span>
+                ) : (
+                  <span className="enq-tab-count">{tab.badge}</span>
+                )
               )}
               {tab.hasError && (
-                <Badge bg="danger" pill aria-label="Contains errors">
-                  !
-                </Badge>
+                <>
+                  <span className="enq-tab-error" aria-hidden="true" />
+                  <span className="visually-hidden">Contains errors</span>
+                </>
               )}
             </button>
           );
@@ -1132,14 +1141,14 @@ export default function EnquiryFormBuilder() {
         hidden={activeTab !== "fields"}
       >
         <Card className="enq-card mb-4">
-          <Card.Header className="enq-card-header flex-wrap">
+          <Card.Header className="enq-card-header flex-wrap enq-form-fields-header">
             <h6 className="enq-section-title">
               <span className="enq-section-icon" aria-hidden="true">
                 <FaListUl />
               </span>
               Form Fields ({config.fields.length}/30)
             </h6>
-            <div className="d-flex gap-2 flex-wrap align-items-center">
+            <div className="d-flex gap-2 flex-wrap align-items-center enq-form-fields-actions">
               {config.fields.length > 0 && (
                 <Button
                   size="sm"
@@ -1150,7 +1159,7 @@ export default function EnquiryFormBuilder() {
                 </Button>
               )}
               {availableLibraryFields.length > 0 && (
-                <InputGroup size="sm" style={{ width: "auto" }}>
+                <InputGroup size="sm" className="enq-library-field-group">
                   <Form.Select
                     value={selectedLibraryKey}
                     disabled={isReadOnly || config.fields.length >= 30}
@@ -1191,7 +1200,7 @@ export default function EnquiryFormBuilder() {
               </Button>
             </div>
           </Card.Header>
-          <Card.Body className="p-3 p-md-4">
+          <Card.Body className="p-3 p-md-4 enq-field-list">
             {showCustomForm && (
               <Card
                 className="mb-3 border"
@@ -1403,53 +1412,63 @@ export default function EnquiryFormBuilder() {
                   data-testid={`builder-field-${field.key || index}`}
                 >
                   <Card.Body className="p-3">
-                    <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                      <div className="d-flex align-items-center gap-2 flex-wrap">
+                    <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 enq-field-row">
+                      <div className="d-flex align-items-center gap-2 flex-wrap enq-field-identity">
                         <span className="enq-order-badge">{index + 1}</span>
-                        <span className="fw-bold text-dark">
+                        <span className="fw-bold text-dark enq-field-name">
                           {field.label || "Untitled"}
                         </span>
                         <span className="enq-channel-pill">{field.type}</span>
                         <Badge
                           bg={field.source === "LIBRARY" ? "info" : "secondary"}
                           text={field.source === "LIBRARY" ? "dark" : undefined}
+                          className="enq-field-source-badge"
                           pill
                         >
                           {field.source}
                         </Badge>
                         {field.required && (
-                          <Badge bg="light" text="dark" className="border" pill>
+                          <Badge
+                            bg="light"
+                            text="dark"
+                            className="border enq-field-required-badge"
+                            pill
+                          >
                             Required
                           </Badge>
                         )}
                       </div>
-                      <div className="d-flex align-items-center gap-2 flex-wrap">
+                      <div className="d-flex align-items-center gap-2 flex-wrap enq-field-controls">
                         <Form.Check
                           type="switch"
                           id={`field-enabled-${field._uid}`}
-                          label="Enabled"
+                          label={field.enabled ? "Enabled" : "Disabled"}
                           checked={field.enabled}
                           disabled={isReadOnly}
-                          className="mb-0 small fw-semibold"
-                          onChange={(e) =>
-                            updateFieldAt(index, { enabled: e.target.checked })
-                          }
+                          className={`mb-0 small fw-semibold enq-field-toggle ${!field.enabled ? "is-disabled" : ""}`}
+                          onChange={(e) => {
+                            const nextEnabled = e.target.checked;
+                            updateFieldAt(index, {
+                              enabled: nextEnabled,
+                              ...(!nextEnabled && { required: false }),
+                            });
+                          }}
                         />
                         <Form.Check
                           type="switch"
                           id={`field-required-${field._uid}`}
                           label="Required"
                           checked={field.required}
-                          disabled={isReadOnly}
-                          className="mb-0 small fw-semibold"
+                          disabled={isReadOnly || !field.enabled}
+                          className="mb-0 small fw-semibold enq-field-toggle"
                           onChange={(e) =>
                             updateFieldAt(index, { required: e.target.checked })
                           }
                         />
-                        <div className="d-flex align-items-center gap-1">
+                        <div className="d-flex align-items-center gap-1 enq-field-actions">
                           <Button
                             size="sm"
-                            className="enq-btn-outline-teal"
+                            className="enq-btn-outline-teal enq-field-action-btn"
                             aria-expanded={isExpanded}
                             aria-controls={`field-details-${field._uid}`}
                             aria-label={`${isExpanded ? "Collapse" : "Edit"} ${field.label || "field"}`}
@@ -1460,6 +1479,7 @@ export default function EnquiryFormBuilder() {
                           </Button>
                           <Button
                             size="sm"
+                            className="enq-field-action-btn enq-field-move-btn"
                             variant="outline-secondary"
                             disabled={isReadOnly || index === 0}
                             onClick={() => moveField(index, -1)}
@@ -1469,6 +1489,7 @@ export default function EnquiryFormBuilder() {
                           </Button>
                           <Button
                             size="sm"
+                            className="enq-field-action-btn enq-field-move-btn"
                             variant="outline-secondary"
                             disabled={
                               isReadOnly || index === config.fields.length - 1
@@ -1493,17 +1514,22 @@ export default function EnquiryFormBuilder() {
                       </div>
                     </div>
 
-                    <Collapse in={isExpanded}>
-                      <div id={`field-details-${field._uid}`} className="mt-3 pt-3 border-top">
-                        {fErr && (
-                          <Alert
-                            variant="danger"
-                            className="py-1 px-2 small mb-2"
-                            role="alert"
-                          >
-                            {fErr}
-                          </Alert>
-                        )}
+                    <Collapse in={isExpanded} timeout={400}>
+                      <div
+                        id={`field-details-${field._uid}`}
+                        className="enq-field-editor-collapse"
+                      >
+                        <div className="enq-field-editor-wrap">
+                          <div className="enq-field-editor">
+                            {fErr && (
+                              <Alert
+                                variant="danger"
+                                className="py-1 px-2 small mb-2"
+                                role="alert"
+                              >
+                                {fErr}
+                              </Alert>
+                            )}
 
                         <Row className="g-2 mb-2">
                           <Col sm={6}>
@@ -1785,6 +1811,8 @@ export default function EnquiryFormBuilder() {
                             })}
                           </div>
                         )}
+                          </div>
+                        </div>
                       </div>
                     </Collapse>
                   </Card.Body>
@@ -1802,9 +1830,9 @@ export default function EnquiryFormBuilder() {
         aria-labelledby="enq-tab-settings"
         hidden={activeTab !== "settings"}
       >
-        <Row className="g-4">
-          <Col lg={5}>
-            <Card className="enq-card mb-4">
+        <Row className="g-4 enq-settings-layout">
+          <Col lg={6}>
+            <Card className="enq-card mb-4 enq-settings-card">
               <Card.Header className="enq-card-header flex-wrap">
                 <h6 className="enq-section-title">
                   <span className="enq-section-icon" aria-hidden="true">
@@ -1827,7 +1855,7 @@ export default function EnquiryFormBuilder() {
                   className="fw-semibold mb-0"
                 />
               </Card.Header>
-              <Card.Body className="p-3 p-md-4">
+          <Card.Body className="p-3 p-md-4">
                 <Form.Group className="mb-3" controlId="builder-form-title">
                   <Form.Label className="small fw-semibold text-muted">
                     Form Title
@@ -1886,8 +1914,8 @@ export default function EnquiryFormBuilder() {
             </Card>
           </Col>
 
-          <Col lg={7}>
-            <Card className="enq-card mb-4">
+          <Col lg={6}>
+            <Card className="enq-card mb-4 enq-settings-card">
               <Card.Header className="enq-card-header">
                 <h6 className="enq-section-title">
                   <span className="enq-section-icon" aria-hidden="true">
@@ -1898,23 +1926,24 @@ export default function EnquiryFormBuilder() {
                     : "Notifications, Duplicates & Spam"}
                 </h6>
               </Card.Header>
-              <Card.Body className="p-3 p-md-4">
+              <Card.Body className="p-3 p-md-4 enq-settings-sections">
                 {/* 1. Allowed Embed Domains */}
                 {SHOW_EMBED_OPTIONS && (
-                <div className="border rounded-3 p-3 mb-3 bg-light bg-opacity-50">
+                <div className="border rounded-3 p-3 mb-3 bg-light bg-opacity-50 enq-settings-section">
                   <button
                     type="button"
-                    className="btn btn-link p-0 w-100 text-start text-decoration-none d-flex align-items-center justify-content-between gap-2"
+                    className="btn btn-link p-0 w-100 text-start text-decoration-none d-flex align-items-center justify-content-between gap-2 enq-settings-section-toggle"
                     aria-expanded={openSettingsSections.domains || Boolean(domainError)}
                     aria-controls="settings-domains-collapse"
                     data-testid="toggle-settings-domains"
                     onClick={() => toggleSettingsSection("domains")}
                   >
-                    <span className="fw-bold small d-flex align-items-center gap-2" style={{ color: "#0f3a4a" }}>
+                    <span className="fw-bold small d-flex align-items-center gap-2 enq-settings-section-title" style={{ color: "#0f3a4a" }}>
+                      <FaGlobe aria-hidden="true" />
                       <span>Allowed Embed Domains ({config.allowedEmbedDomains.length}/10)</span>
                     </span>
                     <span className="d-inline-flex align-items-center gap-2 text-muted">
-                      <Badge bg="light" text="dark" className="border" pill>
+                      <Badge bg="light" text="dark" className="border enq-settings-count-badge" pill>
                         {config.allowedEmbedDomains.length} domains
                       </Badge>
                       {openSettingsSections.domains || Boolean(domainError) ? (
@@ -1925,9 +1954,9 @@ export default function EnquiryFormBuilder() {
                     </span>
                   </button>
                   <Collapse in={openSettingsSections.domains || Boolean(domainError)}>
-                    <div id="settings-domains-collapse" className="pt-3">
+                    <div id="settings-domains-collapse" className="enq-settings-content">
                       <Form.Group controlId="builder-embed-domain" className="mb-1">
-                        <InputGroup size="sm">
+                      <InputGroup size="sm" className="enq-share-input-group">
                           <Form.Control
                             type="url"
                             placeholder={
@@ -1978,13 +2007,13 @@ export default function EnquiryFormBuilder() {
                             key={dom}
                             bg="light"
                             text="dark"
-                            className="border d-inline-flex align-items-center gap-2 py-1 px-2"
+                            className="border d-inline-flex align-items-center gap-2 py-1 px-2 enq-settings-recipient-badge"
                           >
                             <span>{dom}</span>
                             {!isReadOnly && (
                               <button
                                 type="button"
-                                className="btn-close"
+                                className="btn-close enq-settings-remove"
                                 style={{ fontSize: "0.6rem" }}
                                 aria-label={`Remove ${dom}`}
                                 onClick={() =>
@@ -2007,20 +2036,21 @@ export default function EnquiryFormBuilder() {
                 )}
 
                 {/* 2. Notifications */}
-                <div className="border rounded-3 p-3 mb-3 bg-light bg-opacity-50">
+                <div className="border rounded-3 p-3 mb-3 bg-light bg-opacity-50 enq-settings-section">
                   <button
                     type="button"
-                    className="btn btn-link p-0 w-100 text-start text-decoration-none d-flex align-items-center justify-content-between gap-2"
+                    className="btn btn-link p-0 w-100 text-start text-decoration-none d-flex align-items-center justify-content-between gap-2 enq-settings-section-toggle"
                     aria-expanded={openSettingsSections.notifications || Boolean(staffEmailError)}
                     aria-controls="settings-notifications-collapse"
                     data-testid="toggle-settings-notifications"
                     onClick={() => toggleSettingsSection("notifications")}
                   >
-                    <span className="fw-bold small" style={{ color: "#0f3a4a" }}>
+                    <span className="fw-bold small d-flex align-items-center gap-2 enq-settings-section-title" style={{ color: "#0f3a4a" }}>
+                      <FaBell aria-hidden="true" />
                       Notifications
                     </span>
                     <span className="d-inline-flex align-items-center gap-2 text-muted">
-                      <Badge bg="light" text="dark" className="border" pill>
+                      <Badge bg="light" text="dark" className="border enq-settings-count-badge" pill>
                         {config.notifications.notifyStaffOnNew
                           ? `${config.notifications.staffEmails.length} emails`
                           : "Off"}
@@ -2033,7 +2063,7 @@ export default function EnquiryFormBuilder() {
                     </span>
                   </button>
                   <Collapse in={openSettingsSections.notifications || Boolean(staffEmailError)}>
-                    <div id="settings-notifications-collapse" className="pt-3">
+                    <div id="settings-notifications-collapse" className="enq-settings-content">
                       <Form.Check
                         type="switch"
                         id="notify-staff-switch"
@@ -2110,13 +2140,13 @@ export default function EnquiryFormBuilder() {
                             key={em}
                             bg="light"
                             text="dark"
-                            className="border d-inline-flex align-items-center gap-2 py-1 px-2"
+                            className="border d-inline-flex align-items-center gap-2 py-1 px-2 enq-settings-recipient-badge"
                           >
                             <span>{em}</span>
                             {!isReadOnly && (
                               <button
                                 type="button"
-                                className="btn-close"
+                                className="btn-close enq-settings-remove"
                                 style={{ fontSize: "0.6rem" }}
                                 aria-label={`Remove ${em}`}
                                 onClick={() =>
@@ -2206,10 +2236,10 @@ export default function EnquiryFormBuilder() {
                 </div>
 
                 {/* 3. Duplicate Detection Policy */}
-                <div className="border rounded-3 p-3 mb-3 bg-light bg-opacity-50">
+                <div className="border rounded-3 p-3 mb-3 bg-light bg-opacity-50 enq-settings-section">
                   <button
                     type="button"
-                    className="btn btn-link p-0 w-100 text-start text-decoration-none d-flex align-items-center justify-content-between gap-2"
+                    className="btn btn-link p-0 w-100 text-start text-decoration-none d-flex align-items-center justify-content-between gap-2 enq-settings-section-toggle"
                     aria-expanded={
                       openSettingsSections.duplicates || Boolean(settingsErrors.windowDays)
                     }
@@ -2217,11 +2247,12 @@ export default function EnquiryFormBuilder() {
                     data-testid="toggle-settings-duplicates"
                     onClick={() => toggleSettingsSection("duplicates")}
                   >
-                    <span className="fw-bold small" style={{ color: "#0f3a4a" }}>
+                    <span className="fw-bold small d-flex align-items-center gap-2 enq-settings-section-title" style={{ color: "#0f3a4a" }}>
+                      <FaCopy aria-hidden="true" />
                       Duplicate Detection Policy
                     </span>
                     <span className="d-inline-flex align-items-center gap-2 text-muted">
-                      <Badge bg="light" text="dark" className="border" pill>
+                      <Badge bg="light" text="dark" className="border enq-settings-count-badge" pill>
                         {config.duplicatePolicy.enabled !== false
                           ? `${config.duplicatePolicy.windowDays || 7}d`
                           : "Off"}
@@ -2238,7 +2269,7 @@ export default function EnquiryFormBuilder() {
                       openSettingsSections.duplicates || Boolean(settingsErrors.windowDays)
                     }
                   >
-                    <div id="settings-duplicates-collapse" className="pt-3">
+                    <div id="settings-duplicates-collapse" className="enq-settings-content">
                       <Form.Check
                         type="switch"
                         id="duplicate-policy-switch"
@@ -2367,20 +2398,21 @@ export default function EnquiryFormBuilder() {
                 </div>
 
                 {/* 4. Spam Protection */}
-                <div className="border rounded-3 p-3 bg-light bg-opacity-50">
+                <div className="border rounded-3 p-3 bg-light bg-opacity-50 enq-settings-section">
                   <button
                     type="button"
-                    className="btn btn-link p-0 w-100 text-start text-decoration-none d-flex align-items-center justify-content-between gap-2"
+                    className="btn btn-link p-0 w-100 text-start text-decoration-none d-flex align-items-center justify-content-between gap-2 enq-settings-section-toggle"
                     aria-expanded={openSettingsSections.spam}
                     aria-controls="settings-spam-collapse"
                     data-testid="toggle-settings-spam"
                     onClick={() => toggleSettingsSection("spam")}
                   >
-                    <span className="fw-bold small" style={{ color: "#0f3a4a" }}>
+                    <span className="fw-bold small d-flex align-items-center gap-2 enq-settings-section-title" style={{ color: "#0f3a4a" }}>
+                      <FaShieldAlt aria-hidden="true" />
                       Spam Protection
                     </span>
                     <span className="d-inline-flex align-items-center gap-2 text-muted">
-                      <Badge bg="light" text="dark" className="border" pill>
+                      <Badge bg="light" text="dark" className="border enq-settings-count-badge" pill>
                         {config.spamProtection.honeypotEnabled !== false
                           ? "Honeypot On"
                           : "Off"}
@@ -2393,7 +2425,7 @@ export default function EnquiryFormBuilder() {
                     </span>
                   </button>
                   <Collapse in={openSettingsSections.spam}>
-                    <div id="settings-spam-collapse" className="pt-3">
+                    <div id="settings-spam-collapse" className="enq-settings-content">
                       <Form.Check
                         type="switch"
                         id="honeypot-enabled-switch"
@@ -2424,6 +2456,7 @@ export default function EnquiryFormBuilder() {
                         <Badge
                           id="captcha-coming-soon"
                           bg="secondary"
+                          className="enq-settings-coming-soon"
                           pill
                         >
                           Coming soon
@@ -2478,8 +2511,8 @@ export default function EnquiryFormBuilder() {
 
         {config.isPublished ? (
           <Card className="enq-share-card shadow-sm" data-testid="share-card">
-            <Card.Header className="enq-card-header bg-transparent flex-wrap">
-              <h6 className="enq-section-title">
+            <Card.Header className="enq-card-header bg-transparent enq-share-header">
+              <h6 className="enq-section-title enq-share-title">
                 <span className="enq-section-icon" aria-hidden="true">
                   <FaShareAlt />
                 </span>
@@ -2489,7 +2522,7 @@ export default function EnquiryFormBuilder() {
                 href={novaaLink}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn btn-sm enq-btn-outline-teal"
+                className="btn btn-sm enq-btn-open-link"
               >
                 <FaExternalLinkAlt className="me-1" aria-hidden="true" />
                 Open Link
@@ -2500,7 +2533,7 @@ export default function EnquiryFormBuilder() {
                 <Form.Label className="small fw-semibold">
                   NOVAA Public Enquiry Link
                 </Form.Label>
-                <InputGroup size="sm">
+                <InputGroup size="sm" className="enq-share-input-group">
                   <Form.Control type="text" readOnly value={novaaLink} />
                   <Button
                     className="enq-btn-outline-teal"
@@ -2657,17 +2690,26 @@ export default function EnquiryFormBuilder() {
 
       {isDirty && !isReadOnly && (
         <div
-          className="position-sticky bottom-0 mt-4 p-3 rounded-3 shadow border bg-white d-flex flex-wrap align-items-center justify-content-between gap-2"
-          style={{ zIndex: 20, borderColor: "#b6e3f4" }}
+          className="position-sticky bottom-0 mt-4 d-flex align-items-center justify-content-between enq-unsaved-bar"
+          style={{ zIndex: 20 }}
           data-testid="unsaved-sticky-bar"
         >
-          <span className="small fw-semibold text-dark">
-            You have unsaved draft changes.
-          </span>
-          <div className="d-flex gap-2">
+          <div className="enq-unsaved-message">
+            <span className="enq-unsaved-icon" aria-hidden="true">
+              <FaExclamationTriangle />
+            </span>
+            <div className="enq-unsaved-copy">
+              <span className="enq-unsaved-title">Unsaved draft changes</span>
+              <span className="enq-unsaved-description">
+                You have changes that haven't been saved yet.
+              </span>
+            </div>
+          </div>
+          <div className="d-flex enq-unsaved-actions">
             <Button
               size="sm"
               variant="outline-secondary"
+              className="enq-unsaved-discard"
               disabled={saving || publishing}
               onClick={handleDiscardChanges}
             >
@@ -2676,7 +2718,7 @@ export default function EnquiryFormBuilder() {
             </Button>
             <Button
               size="sm"
-              className="enq-btn-primary"
+              className="enq-btn-primary enq-unsaved-save"
               disabled={saving || publishing}
               onClick={handleSaveDraft}
             >
@@ -2692,15 +2734,24 @@ export default function EnquiryFormBuilder() {
         onHide={() => setShowPreviewModal(false)}
         size="lg"
         centered
+        scrollable
+        dialogClassName="enq-preview-modal"
       >
-        <Modal.Header closeButton>
-          <Modal.Title className="fs-6 fw-bold d-flex align-items-center gap-2">
-            <FaEye aria-hidden="true" />
-            Form Draft Preview
+        <Modal.Header closeButton className="enq-preview-header">
+          <Modal.Title className="enq-preview-title">
+            <span className="enq-preview-title-icon" aria-hidden="true">
+              <FaEye />
+            </span>
+            <span>Form Draft Preview</span>
           </Modal.Title>
-          <ButtonGroup size="sm" className="ms-auto me-3" aria-label="Preview viewport">
+          <ButtonGroup
+            size="sm"
+            className="enq-preview-switcher"
+            aria-label="Preview viewport"
+          >
             <Button
               variant={previewViewport === "desktop" ? "dark" : "outline-secondary"}
+              className={`enq-preview-switch-btn ${previewViewport === "desktop" ? "is-active" : ""}`}
               onClick={() => setPreviewViewport("desktop")}
             >
               <FaDesktop className="me-1" aria-hidden="true" />
@@ -2708,6 +2759,7 @@ export default function EnquiryFormBuilder() {
             </Button>
             <Button
               variant={previewViewport === "mobile" ? "dark" : "outline-secondary"}
+              className={`enq-preview-switch-btn ${previewViewport === "mobile" ? "is-active" : ""}`}
               onClick={() => setPreviewViewport("mobile")}
             >
               <FaMobileAlt className="me-1" aria-hidden="true" />
@@ -2715,13 +2767,9 @@ export default function EnquiryFormBuilder() {
             </Button>
           </ButtonGroup>
         </Modal.Header>
-        <Modal.Body className="bg-light">
+        <Modal.Body className="enq-preview-body">
           <div
-            className="mx-auto bg-white p-3 p-md-4 rounded-3 border shadow-sm"
-            style={{
-              maxWidth: previewViewport === "mobile" ? 390 : "100%",
-              transition: "max-width 0.2s ease",
-            }}
+            className={`mx-auto enq-preview-frame ${previewViewport === "mobile" ? "is-mobile" : "is-desktop"}`}
             data-testid="form-preview-modal-body"
           >
             <DynamicEnquiryForm
@@ -2733,7 +2781,7 @@ export default function EnquiryFormBuilder() {
               previewMode={true}
               title={config.title}
               description={config.description}
-              submitLabel="Submit Enquiry (Preview)"
+              submitLabel="Submit Enquiry"
               onSubmit={() =>
                 toast.info("Preview looks valid — no enquiry was saved.")
               }
