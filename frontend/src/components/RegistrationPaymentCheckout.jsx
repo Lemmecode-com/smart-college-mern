@@ -571,7 +571,9 @@ export default function RegistrationPaymentCheckout({
           <span style={{ fontSize: "0.75rem", color: "#64748b" }}>Application Status</span>
           <div style={{ fontSize: "0.95rem", fontWeight: 700, color: "#0f172a", marginTop: "0.2rem" }}>
             {isSettled
-              ? "PENDING (Admin Approval Queue)"
+              ? !student?.status || student.status === "PENDING"
+                ? "PENDING (Admin Approval Queue)"
+                : student.status
               : student?.status || "PENDING_PAYMENT"}
           </div>
           <span style={{ fontSize: "0.72rem", color: "#64748b" }}>

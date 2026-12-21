@@ -75,13 +75,13 @@ export default function RegistrationPaymentSuccess() {
   }, [verifyStripe]);
 
   const handleDownloadReceipt = async () => {
-    if (!paymentId || !storedToken) return;
+    if (!paymentId || (!storedToken && !sessionId)) return;
     setDownloading(true);
     try {
       const response = await publicApi.get(
         `/public/registration-fee/${paymentId}/receipt`,
         {
-          params: { token: storedToken },
+          params: storedToken ? { token: storedToken } : { sessionId },
           responseType: "blob",
         },
       );
@@ -192,7 +192,7 @@ export default function RegistrationPaymentSuccess() {
             </div>
 
             <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-              {storedToken && (
+              {(storedToken || sessionId) && (
                 <button
                   type="button"
                   onClick={handleDownloadReceipt}

@@ -590,7 +590,8 @@ describe("StudentRegister & RegistrationPaymentCheckout (#608)", () => {
 
       const courseFeeBanner = container.querySelector('[data-testid="live-course-fee-banner"]');
       expect(courseFeeBanner).toBeTruthy();
-      expect(courseFeeBanner.textContent).toContain("Application Fee (GEN): ₹500");
+      expect(courseFeeBanner.textContent).toContain("Application fee · GEN");
+      expect(courseFeeBanner.textContent).toContain("₹500");
 
       const categorySelect = container.querySelector('select[name="category"]');
       expect(categorySelect).toBeTruthy();
@@ -609,7 +610,9 @@ describe("StudentRegister & RegistrationPaymentCheckout (#608)", () => {
           params: expect.objectContaining({ category: "SC" }),
         }),
       );
-      expect(courseFeeBanner.textContent).toContain("No application fee required for SC");
+      expect(courseFeeBanner.textContent).toContain("Application fee · SC");
+      expect(courseFeeBanner.textContent).toContain("No application fee");
+      expect(courseFeeBanner.textContent).toContain("Fee exempted");
     } finally {
       vi.useRealTimers();
     }

@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const {
+  registrationCheckoutLimiter,
   registrationResumeEmailLimiter,
   registrationResumeIpLimiter,
 } = require("../middlewares/rateLimit.middleware");
@@ -26,13 +27,13 @@ router.post(
   requestRegistrationPaymentResumeLink,
 );
 router.post("/resume-link/redeem", redeemRegistrationPaymentResumeLink);
-router.get("/:paymentId/status", getCheckoutSessionDetails);
-router.post("/:paymentId/checkout", createCheckoutOrder);
-router.post("/:paymentId/cancel-attempt", cancelActiveAttempt);
-router.post("/:paymentId/verify/razorpay", verifyRazorpayRegistrationPayment);
-router.post("/:paymentId/verify/stripe", verifyStripeRegistrationSession);
-router.post("/:paymentId/mark-client-state", markClientPaymentState);
-router.get("/:paymentId/receipt", downloadPublicRegistrationReceipt);
+router.get("/:paymentId/status", registrationCheckoutLimiter, getCheckoutSessionDetails);
+router.post("/:paymentId/checkout", registrationCheckoutLimiter, createCheckoutOrder);
+router.post("/:paymentId/cancel-attempt", registrationCheckoutLimiter, cancelActiveAttempt);
+router.post("/:paymentId/verify/razorpay", registrationCheckoutLimiter, verifyRazorpayRegistrationPayment);
+router.post("/:paymentId/verify/stripe", registrationCheckoutLimiter, verifyStripeRegistrationSession);
+router.post("/:paymentId/mark-client-state", registrationCheckoutLimiter, markClientPaymentState);
+router.get("/:paymentId/receipt", registrationCheckoutLimiter, downloadPublicRegistrationReceipt);
 
 module.exports = router;
 

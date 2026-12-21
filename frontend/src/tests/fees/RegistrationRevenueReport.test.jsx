@@ -292,7 +292,8 @@ describe("RegistrationRevenueReport (#608)", () => {
     expect(findKpiValue(container, "Net Revenue")).toBe("Rs 500");
     expect(findKpiValue(container, "Disputed")).toBe("1");
     expect(findKpiValue(container, "Paid Count")).toBe("0");
-    expect(container.textContent).toContain("Showing 1 of 8 records");
+    expect(container.textContent).toContain("Computed from 1 filtered record");
+    expect(container.textContent).toContain("1 Item");
     expect(container.textContent).toContain("Kavya Nair");
     expect(container.textContent).not.toContain("Aarav Deshmukh");
 
@@ -303,7 +304,8 @@ describe("RegistrationRevenueReport (#608)", () => {
     });
 
     expect(findKpiValue(container, "Total Collected")).toBe("Rs 2,500");
-    expect(container.textContent).toContain("Showing 8 of 8 records");
+    expect(container.textContent).toContain("Computed from 8 filtered records");
+    expect(container.textContent).toContain("8 Items");
 
     // Search by receipt number
     const searchInput = container.querySelector('input[aria-label*="Search by student"]');

@@ -691,14 +691,20 @@ describe("Department / Course / Category Registration Fee Rules (#608)", () => {
         }),
       );
 
-      // 3) Admin changes rule amount to 999 -> resuming PENDING_PAYMENT draft keeps original 350 snapshot
+      // 3) Admin changes rule amount to 999 -> resuming PENDING_PAYMENT draft triggers email-link flow & keeps original 350 snapshot
       await RegistrationFeeRule.updateOne({ _id: rulePaid._id }, { $set: { amount: 999 } });
       const resumeRes = await request(app)
         .post(`/api/students/register/${collegeA.code}`)
         .send(buildRegPayload({ email: obcEmail, category: "OBC" }));
       expect(resumeRes.status).toBe(200);
-      expect(resumeRes.body.data.resumed).toBe(true);
-      expect(resumeRes.body.data.registrationPayment.amount).toBe(350);
+      expect(resumeRes.body.data).toBeNull();
+      expect(resumeRes.body.message).toMatch(/emailed a link/i);
+
+      const persistedPayment = await RegistrationPayment.findById(
+        okRes.body.data.registrationPayment._id,
+      );
+      expect(persistedPayment.amount).toBe(350);
+      expect(persistedPayment.feeConfigSnapshot.amount).toBe(350);
 
       // 4) amount = 0 rule -> Student PENDING, registrationFeeStatus NOT_REQUIRED, no RegistrationPayment, sends email
       const stEmail = `st.${Date.now()}@student.com`;

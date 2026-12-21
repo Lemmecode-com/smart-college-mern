@@ -52,6 +52,11 @@ const isEnquirySubmitRequest = (req) =>
     String(req.originalUrl || "").split("?")[0].replace(/\/$/, ""),
   );
 
+const isRegistrationCheckoutPaymentRequest = (req) =>
+  /^\/api\/public\/registration-fee\/[^/]+\/(status|checkout|cancel-attempt|verify\/(razorpay|stripe)|mark-client-state|receipt)$/i.test(
+    String(req.originalUrl || "").split("?")[0].replace(/\/$/, ""),
+  );
+
 const markRegistrationResumeLimit = (req, _res, next) => {
   req.registrationResumeRateLimited = true;
   next();
@@ -318,7 +323,35 @@ const publicLimiter = rateLimit({
   legacyHeaders: false,
   keyGenerator: (req) => `ip:${normalizeIp(req)}`,
   skip: (req) =>
-    isRegistrationResumeLinkRequest(req) || isEnquirySubmitRequest(req),
+    isRegistrationResumeLinkRequest(req) ||
+    isEnquirySubmitRequest(req) ||
+    isRegistrationCheckoutPaymentRequest(req),
+});
+
+/**
+ * Dedicated Registration Payment Checkout / Status Limiter
+ * Scoped by paymentId so multiple applicants on shared campus WiFi do not
+ * exhaust a 50-req/5-min IP bucket during 8s status polling or retries.
+ */
+const registrationCheckoutLimiter = rateLimit({
+  windowMs: process.env.NODE_ENV === "development" ? 60 * 1000 : 5 * 60 * 1000,
+  max:
+    process.env.NODE_ENV === "development"
+      ? 300
+      : process.env.NODE_ENV === "test"
+        ? 500
+        : 120,
+  message: {
+    success: false,
+    message: "Too many payment requests, please wait a moment and try again.",
+    code: "RATE_LIMIT_EXCEEDED",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const paymentId = String(req.params?.paymentId || "").trim();
+    return paymentId ? `regpay:${paymentId}` : `ip:${normalizeIp(req)}`;
+  },
 });
 
 const registrationResumeIpLimiter = rateLimit({
@@ -513,6 +546,7 @@ module.exports = {
   paymentLimiter,
   healthCheckLimiter,
   publicLimiter,
+  registrationCheckoutLimiter,
   enquirySubmitLimiter,
   registrationResumeIpLimiter,
   registrationResumeEmailLimiter,

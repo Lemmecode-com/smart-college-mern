@@ -1435,7 +1435,35 @@ exports.markClientPaymentState = async (req, res, next) => {
  */
 exports.downloadPublicRegistrationReceipt = async (req, res, next) => {
   try {
-    const payment = await authorizePublicPaymentRequest(req, req.params.paymentId);
+    const rawToken = extractPaymentToken(req);
+    const rawSessionId = String(
+      req.query?.sessionId || req.headers["x-stripe-session-id"] || "",
+    ).trim();
+
+    let payment;
+    if (rawToken) {
+      payment = await authorizePublicPaymentRequest(req, req.params.paymentId);
+    } else if (rawSessionId) {
+      payment = await RegistrationPayment.findById(req.params.paymentId);
+      if (!payment) {
+        throw new AppError("Registration payment record not found", 404, "PAYMENT_NOT_FOUND");
+      }
+      const sessionMatched =
+        payment.activeSessionId === rawSessionId ||
+        payment.stripeSessionId === rawSessionId ||
+        (payment.attempts || []).some(
+          (a) => a.gateway === "STRIPE" && a.sessionId === rawSessionId,
+        );
+      if (!sessionMatched) {
+        throw new AppError(
+          "Invalid session for this registration payment",
+          403,
+          "SESSION_MISMATCH",
+        );
+      }
+    } else {
+      payment = await authorizePublicPaymentRequest(req, req.params.paymentId);
+    }
 
     if (!SETTLED_STATUSES.has(payment.status)) {
       throw new AppError(
