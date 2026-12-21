@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
@@ -72,10 +72,15 @@ export default function CreateFeeStructure() {
   const totalGstAmount = Math.round((tuitionGst + labGst + sportsGst + libraryGst) * 100) / 100;
   const grossCalculatedTotal = Math.round((totalBaseAmount + totalGstAmount) * 100) / 100;
 
+  const hadBreakdownRef = useRef(false);
   useEffect(() => {
     if (hasStatutoryBreakdown) {
       setTotalFee(grossCalculatedTotal > 0 ? grossCalculatedTotal.toString() : "");
+    } else if (hadBreakdownRef.current) {
+      // All components were cleared: drop the auto-calculated total too
+      setTotalFee("");
     }
+    hadBreakdownRef.current = hasStatutoryBreakdown;
   }, [hasStatutoryBreakdown, grossCalculatedTotal]);
 
   const [installments, setInstallments] = useState([
@@ -260,6 +265,10 @@ export default function CreateFeeStructure() {
   const isInstallmentMatch = numTotalFee > 0 && Math.abs(installmentSum - numTotalFee) < 0.01;
   const installmentDiff = Math.round((numTotalFee - installmentSum) * 100) / 100;
   const allocationPct = numTotalFee > 0 ? Math.min(100, (installmentSum / numTotalFee) * 100) : 0;
+
+  const blockInvalidNumberKeys = (e) => {
+    if (["e", "E", "+", "-"].includes(e.key)) e.preventDefault();
+  };
 
   /* ================= SUBMIT ================= */
   const handleSubmit = async () => {
@@ -580,7 +589,7 @@ export default function CreateFeeStructure() {
                 </label>
                 <div className="fs-input-group">
                   <span className="fs-prefix">₹</span>
-                  <input id="field-tuitionFee" type="number" min="0" className="fs-input" value={tuitionFee} onChange={(e) => setTuitionFee(e.target.value)} placeholder="50000" />
+                  <input id="field-tuitionFee" type="number" onKeyDown={blockInvalidNumberKeys} min="0" className="fs-input" value={tuitionFee} onChange={(e) => setTuitionFee(e.target.value)} placeholder="50000" />
                 </div>
               </div>
               <div className="fs-field">
@@ -589,7 +598,7 @@ export default function CreateFeeStructure() {
                 </label>
                 <div className="fs-input-group">
                   <span className="fs-prefix">₹</span>
-                  <input id="field-labFee" type="number" min="0" className="fs-input" value={labFee} onChange={(e) => setLabFee(e.target.value)} placeholder="10000" />
+                  <input id="field-labFee" type="number" onKeyDown={blockInvalidNumberKeys} min="0" className="fs-input" value={labFee} onChange={(e) => setLabFee(e.target.value)} placeholder="10000" />
                 </div>
                 {numLab > 0 && <div className="fs-hint fs-hint--gst">+ ₹{labGst.toLocaleString("en-IN")} GST</div>}
               </div>
@@ -599,7 +608,7 @@ export default function CreateFeeStructure() {
                 </label>
                 <div className="fs-input-group">
                   <span className="fs-prefix">₹</span>
-                  <input id="field-sportsFee" type="number" min="0" className="fs-input" value={sportsFee} onChange={(e) => setSportsFee(e.target.value)} placeholder="5000" />
+                  <input id="field-sportsFee" type="number" onKeyDown={blockInvalidNumberKeys} min="0" className="fs-input" value={sportsFee} onChange={(e) => setSportsFee(e.target.value)} placeholder="5000" />
                 </div>
                 {numSports > 0 && <div className="fs-hint fs-hint--gst">+ ₹{sportsGst.toLocaleString("en-IN")} GST</div>}
               </div>
@@ -609,7 +618,7 @@ export default function CreateFeeStructure() {
                 </label>
                 <div className="fs-input-group">
                   <span className="fs-prefix">₹</span>
-                  <input id="field-libraryFee" type="number" min="0" className="fs-input" value={libraryFee} onChange={(e) => setLibraryFee(e.target.value)} placeholder="2000" />
+                  <input id="field-libraryFee" type="number" onKeyDown={blockInvalidNumberKeys} min="0" className="fs-input" value={libraryFee} onChange={(e) => setLibraryFee(e.target.value)} placeholder="2000" />
                 </div>
               </div>
             </div>
@@ -623,6 +632,7 @@ export default function CreateFeeStructure() {
                 <input
                   id="field-totalFee"
                   type="number"
+                  onKeyDown={blockInvalidNumberKeys}
                   data-field="totalFee"
                   className={`fs-input ${fieldErrors.totalFee ? "erp-input-error" : ""}`}
                   value={totalFee}
@@ -700,6 +710,7 @@ export default function CreateFeeStructure() {
                       <span className="fs-prefix">₹</span>
                       <input
                         type="number"
+                        onKeyDown={blockInvalidNumberKeys}
                         data-field={`installments[${index}].amount`}
                         className={`fs-input ${instErr.amount ? "erp-input-error" : ""}`}
                         placeholder="0"
