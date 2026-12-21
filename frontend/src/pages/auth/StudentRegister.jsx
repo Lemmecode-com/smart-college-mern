@@ -40,6 +40,13 @@ const formatRegistrationAmount = (amount, currency = "INR") => {
   return `${symbol}${num.toLocaleString(locale)}`;
 };
 
+const NATIONALITIES = [
+  "Indian", "Afghan", "American", "Australian", "Bangladeshi", "Bhutanese", "British",
+  "Canadian", "Chinese", "French", "German", "Indonesian", "Italian", "Japanese",
+  "Kenyan", "Malaysian", "Maldivian", "Nepalese", "Nigerian", "Pakistani", "Russian",
+  "Saudi Arabian", "Singaporean", "South African", "Sri Lankan", "Thai", "Emirati",
+];
+
 /* ── API Cache ── */
 const apiCache = new Map();
 const CACHE_DURATION = 5 * 60 * 1000;
@@ -90,7 +97,26 @@ export default function StudentRegister() {
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [feeChangedModal, setFeeChangedModal] = useState(null);
   const [submitErrorModal, setSubmitErrorModal] = useState(null);
+  const [nationalityOpen, setNationalityOpen] = useState(false);
   const quoteSeqRef = useRef(0);
+  const nationalityListRef = useRef(null);
+
+  useEffect(() => {
+    if (!nationalityOpen) return;
+    const list = nationalityListRef.current;
+    if (!list) return;
+    const selected = list.querySelector(".sr-combo__option--selected");
+    if (selected) {
+      const top = selected.offsetTop - list.offsetTop;
+      const viewHeight = list.clientHeight;
+      const itemHeight = selected.offsetHeight;
+      if (top < list.scrollTop || top + itemHeight > list.scrollTop + viewHeight) {
+        list.scrollTop = Math.max(0, top - (viewHeight - itemHeight) / 2);
+      }
+    } else {
+      list.scrollTop = 0;
+    }
+  }, [nationalityOpen]);
 
   const [form, setForm] = useState({
     fullName: "",
@@ -1110,15 +1136,56 @@ export default function StudentRegister() {
           {errors.religion && <div className="sr-field-error">{errors.religion}</div>}
         </div>
         <div className="sr-field">
-          <label className="sr-label">Nationality</label>
-          <input
-            className={`sr-input ${errors.nationality ? "sr-input--error" : ""}`}
-            name="nationality"
-            id="nationality"
-            placeholder="e.g. Indian"
-            value={form.nationality || "Indian"}
-            onChange={handleChange}
-          />
+          <label className="sr-label" htmlFor="nationality">Nationality</label>
+          <div className="sr-combo">
+            <input
+              className={`sr-input sr-combo__input ${errors.nationality ? "sr-input--error" : ""}`}
+              name="nationality"
+              id="nationality"
+              placeholder="Search or select nationality"
+              autoComplete="off"
+              value={form.nationality}
+              onChange={(e) => {
+                handleChange(e);
+                setNationalityOpen(true);
+              }}
+              onFocus={() => setNationalityOpen(true)}
+              onBlur={() => setNationalityOpen(false)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setNationalityOpen(false);
+              }}
+            />
+            {nationalityOpen && (() => {
+              const q = form.nationality.trim().toLowerCase();
+              const exact = NATIONALITIES.some((n) => n.toLowerCase() === q);
+              const options = !q || exact
+                ? NATIONALITIES
+                : NATIONALITIES.filter((n) => n.toLowerCase().includes(q));
+              return (
+                <ul className="sr-combo__list" role="listbox" ref={nationalityListRef}>
+                  {options.length > 0 ? (
+                    options.map((n) => (
+                      <li
+                        key={n}
+                        role="option"
+                        aria-selected={form.nationality === n}
+                        className={`sr-combo__option ${form.nationality === n ? "sr-combo__option--selected" : ""}`}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          handleChange({ target: { name: "nationality", value: n } });
+                          setNationalityOpen(false);
+                        }}
+                      >
+                        {n}
+                      </li>
+                    ))
+                  ) : (
+                    <li className="sr-combo__empty">No match. Your text will be used as entered.</li>
+                  )}
+                </ul>
+              );
+            })()}
+          </div>
           {errors.nationality && <div className="sr-field-error">{errors.nationality}</div>}
         </div>
         <div className="sr-field">
@@ -2881,6 +2948,15 @@ export default function StudentRegister() {
         .sr-input--password { padding-right: 2.6rem; }
         .sr-password-toggle { position:absolute; right:.55rem; top:50%; transform:translateY(-50%); background:transparent; border:none; cursor:pointer; color:var(--rp-muted); padding:.25rem; display:inline-flex; align-items:center; justify-content:center; line-height:0; }
         .sr-password-toggle:hover { color:var(--cyan-600); }
+
+        /* Nationality searchable dropdown */
+        .sr-combo { position:relative; }
+        .sr-combo__input { padding-right:2.5rem; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%233db5e6' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 1rem center; }
+        .sr-combo__list { position:absolute; z-index:20; top:calc(100% + 4px); left:0; right:0; max-height:177px; overflow-y:auto; margin:0; padding:4px; list-style:none; background:#ffffff; border:1px solid var(--rp-input-border); border-radius:10px; box-shadow:0 10px 24px rgba(15,58,74,.14); }
+        .sr-combo__option { padding:.55rem .75rem; border-radius:8px; font-size:.87rem; color:var(--rp-text); cursor:pointer; }
+        .sr-combo__option:hover { background:#e4f2fa; }
+        .sr-combo__option--selected { background:rgba(61,181,230,.12); font-weight:600; }
+        .sr-combo__empty { padding:.6rem .75rem; font-size:.8rem; color:var(--rp-sub); }
 
         /* Closed Admissions State */
         .sr-closed-state { text-align:center; padding:2rem 1rem; display:flex; flex-direction:column; align-items:center; gap:.9rem; }
