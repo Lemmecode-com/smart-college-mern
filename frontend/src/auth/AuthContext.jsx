@@ -248,6 +248,7 @@ const performSessionInvalidation = useCallback(async (reason = "TOKEN_EXPIRED", 
         errorData.error?.data?.attemptsRemaining ??
         errorData.attemptsRemaining,
       retryAfter:
+        errorData.retryAfter ??
         errorData.data?.retryAfter ??
         errorData.details?.retryAfter ??
         errorData.error?.data?.retryAfter,

@@ -1,11 +1,11 @@
 const router = require("express").Router();
 const auth = require("../middlewares/auth.middleware");
 const { login, logout, refreshToken, requestPasswordReset, verifyOTPAndResetPassword, changePassword, requestEmailChange, verifyEmailChange } = require("../controllers/auth.controller");
-const { authLimiter, passwordResetLimiter, sessionLimiter } = require("../middlewares/rateLimit.middleware");
+const { loginLimiter, authLimiter, passwordResetLimiter, sessionLimiter } = require("../middlewares/rateLimit.middleware");
 const { validateLogin, validatePasswordReset, validateVerifyOTP, validateChangePassword, validateEmailChangeRequest, validateEmailChangeVerify } = require("../middlewares/validators/auth.validator");
 
 // Login - strict rate limit to prevent brute force
-router.post("/login", authLimiter, validateLogin, login);
+router.post("/login", loginLimiter, validateLogin, login);
 
 // 🔐 Protected routes (no rate limit - already authenticated)
 router.post("/logout", auth, logout);

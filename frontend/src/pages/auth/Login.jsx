@@ -119,7 +119,7 @@ export default function Login() {
         return;
       }
 
-      if (result.code === "ACCOUNT_LOCKED") {
+      if (result.code === "ACCOUNT_LOCKED" || result.code === "RATE_LIMIT_EXCEEDED") {
         setAttemptsRemaining(0);
         const lockedUntil = result.lockedUntil;
         let remaining = 0;
@@ -349,7 +349,7 @@ export default function Login() {
                     Caution: Only {attemptsRemaining} login attempt{attemptsRemaining > 1 ? "s" : ""} remaining!
                   </span>
                   <span className="lp-alert__subtext">
-                    Invalid credentials. Your account will be locked for 15 minutes if repeated. Click{" "}
+                    Invalid credentials. Your account will be locked for 1 minute if repeated. Click{" "}
                     <Link
                       to="/forgot-password"
                       style={{ color: "inherit", textDecoration: "underline", fontWeight: 600 }}

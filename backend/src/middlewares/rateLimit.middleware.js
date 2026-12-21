@@ -94,8 +94,79 @@ const globalLimiter = rateLimit({
   },
 });
 
+const createAuthRateLimitKey = (req) => {
+  const email = normalizeEmail(req.body?.email);
+  if (email) {
+    return `email:${email}`;
+  }
+  return `ip:${normalizeIp(req)}`;
+};
+
+const createAuthRateLimitHandler = (endpointLabel) => (req, res, _next, optionsUsed) => {
+  const email = normalizeEmail(req.body?.email);
+  const identifier = email || req.ip;
+  const identifierType = email ? "email" : "ip";
+  const windowMs = typeof optionsUsed?.windowMs === "number" ? optionsUsed.windowMs : 60 * 1000;
+  const windowMinutes = Math.max(1, Math.round(windowMs / 60000));
+  const windowLabel = windowMinutes === 1 ? "minute" : "minutes";
+  const max = typeof optionsUsed?.limit === "number" ? optionsUsed.limit : 5;
+  const resetTimeMs = req.rateLimit?.resetTime
+    ? new Date(req.rateLimit.resetTime).getTime()
+    : Date.now() + windowMs;
+  const retryAfter = Math.max(1, Math.ceil((resetTimeMs - Date.now()) / 1000));
+
+  logger.logWarning(`RATE LIMIT HIT - ${endpointLabel} endpoint from ${identifierType}: ${identifier}`, {
+    identifier,
+    type: identifierType,
+    window: `${windowMinutes} ${windowLabel}`,
+    max,
+    endpoint: endpointLabel.toLowerCase(),
+    retryAfter,
+  });
+
+  res.status(429).json({
+    success: false,
+    message:
+      process.env.NODE_ENV === "development"
+        ? "Too many attempts, please wait 1 minute (Development Mode)"
+        : `Too many attempts, please try again after ${windowMinutes} ${windowLabel}`,
+    code: "RATE_LIMIT_EXCEEDED",
+    retryAfter,
+    attemptsRemaining: 0,
+    data: {
+      retryAfter,
+      attemptsRemaining: 0,
+    },
+  });
+};
+
 /**
- * Strict Rate Limiter - For authentication routes
+ * Login Rate Limiter - Dedicated to /api/auth/login
+ * For development: 30 failed attempts per minute
+ * For test: 200 failed attempts per minute
+ * For production: 5 failed attempts per 1 minute
+ * Tracks by email when available, otherwise falls back to IP.
+ */
+const loginLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: process.env.NODE_ENV === "development" ? 30 : process.env.NODE_ENV === "test" ? 200 : 5,
+  message: {
+    success: false,
+    message:
+      process.env.NODE_ENV === "development"
+        ? "Too many login attempts, please wait 1 minute (Development Mode)"
+        : "Too many login attempts, please try again after 1 minute",
+    code: "RATE_LIMIT_EXCEEDED",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  keyGenerator: createAuthRateLimitKey,
+  handler: createAuthRateLimitHandler("Login"),
+});
+
+/**
+ * Strict Rate Limiter - For OTP/password-change auth routes
  * For development: 30 requests per minute (easier testing)
  * For production: 5 requests per 15 minutes (security)
  * Tracks by email when available, otherwise falls back to IP.
@@ -115,46 +186,8 @@ const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: false,
-  keyGenerator: (req) => {
-    const email = normalizeEmail(req.body?.email);
-    if (email) {
-      return `email:${email}`;
-    }
-    return `ip:${normalizeIp(req)}`;
-  },
-  handler: (req, res, next) => {
-    const email = normalizeEmail(req.body?.email);
-    const identifier = email || req.ip;
-    const identifierType = email ? "email" : "ip";
-    const options = req.rateLimit;
-    const windowMs = typeof options?.windowMs === 'number' ? options.windowMs : (15 * 60 * 1000);
-    const windowMinutes = Math.max(1, Math.round(windowMs / 60000));
-    const windowLabel = windowMinutes === 1 ? "minute" : "minutes";
-    const max = typeof options?.max === 'number' ? options.max : 5;
-    const retryAfter = Math.ceil(windowMs / 1000);
-    logger.logWarning(`RATE LIMIT HIT - Auth endpoint from ${identifierType}: ${identifier}`, {
-      identifier,
-      type: identifierType,
-      window: `${windowMinutes} minutes`,
-      max,
-      endpoint: "auth",
-      retryAfter,
-    });
-    res.status(429).json({
-      success: false,
-      message:
-        process.env.NODE_ENV === "development"
-          ? "Too many attempts, please wait 1 minute (Development Mode)"
-          : `Too many attempts, please try again after ${windowMinutes} ${windowLabel}`,
-      code: "RATE_LIMIT_EXCEEDED",
-      retryAfter,
-      attemptsRemaining: 0,
-      data: {
-        retryAfter,
-        attemptsRemaining: 0,
-      },
-    });
-  },
+  keyGenerator: createAuthRateLimitKey,
+  handler: createAuthRateLimitHandler("Auth"),
 });
 
 /**
@@ -474,6 +507,7 @@ const enquirySubmitLimiter = rateLimit({
 
 module.exports = {
   globalLimiter,
+  loginLimiter,
   authLimiter,
   passwordResetLimiter,
   paymentLimiter,
