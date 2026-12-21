@@ -924,7 +924,7 @@ const columns = [
 
   {
     key: "registrationFeeStatus",
-    label: "Fee Status",
+    label: "Application Fee Status",
     sortable: false,
     width: "165px",
     render: (student) => {

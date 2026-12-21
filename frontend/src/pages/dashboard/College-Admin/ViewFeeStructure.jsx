@@ -300,7 +300,7 @@ function InstallmentTable({ installments, totalFee, calculatedSum }) {
           <caption className="visually-hidden">Fee installment breakdown showing installment name, amount, and due date</caption>
           <thead>
             <tr>
-              <th scope="col" className="col-index">#</th>
+              <th scope="col" className="col-index">Sr.No.</th>
               <th scope="col" className="col-name">Installment</th>
               <th scope="col" className="col-amount text-end">Amount</th>
               <th scope="col" className="col-due text-center">Due Date</th>
