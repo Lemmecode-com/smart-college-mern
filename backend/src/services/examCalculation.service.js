@@ -153,6 +153,140 @@ const calculateComposite = (config, marks) => {
   };
 };
 
+const calculateWithCustomComponents = (config, marks) => {
+  const components = config.markComponents;
+  const isPractical = config.subjectType === "PRACTICAL";
+
+  // Build key -> mark lookup from array [{ key, marks }] or plain map { [key]: marks }
+  const entryMap = new Map();
+  if (Array.isArray(marks.componentMarks)) {
+    for (const item of marks.componentMarks) {
+      if (item && item.key) {
+        entryMap.set(String(item.key), normalizeMark(item.marks));
+      }
+    }
+  } else if (marks.componentMarks && typeof marks.componentMarks === "object") {
+    for (const [k, v] of Object.entries(marks.componentMarks)) {
+      entryMap.set(String(k), normalizeMark(v));
+    }
+  }
+
+  let internalSum = 0;
+  let internalCount = 0;
+  let internalMissing = false;
+  let internalMaxSum = 0;
+
+  let externalSum = 0;
+  let externalCount = 0;
+  let externalMissing = false;
+  let externalMaxSum = 0;
+
+  let anyComponentMissing = false;
+  let allComponentPassChecksPassed = true;
+
+  const evaluatedComponents = components.map((comp) => {
+    const val = entryMap.has(comp.key) ? entryMap.get(comp.key) : null;
+    const maxM = Number(comp.maxMarks);
+    const hasPassThreshold =
+      comp.passMarks !== null && comp.passMarks !== undefined;
+    const passThreshold = hasPassThreshold ? Number(comp.passMarks) : null;
+    const compPassed =
+      hasPassThreshold && val !== null ? val >= passThreshold : null;
+
+    if (val === null) {
+      anyComponentMissing = true;
+    } else if (compPassed === false) {
+      allComponentPassChecksPassed = false;
+    }
+
+    if (comp.bucket === "INTERNAL") {
+      internalCount += 1;
+      internalMaxSum += maxM;
+      if (val === null) internalMissing = true;
+      else internalSum += Number(val);
+    } else if (comp.bucket === "EXTERNAL") {
+      externalCount += 1;
+      externalMaxSum += maxM;
+      if (val === null) externalMissing = true;
+      else externalSum += Number(val);
+    }
+
+    return {
+      key: comp.key,
+      label: comp.label,
+      bucket: comp.bucket,
+      marks: val,
+      maxMarks: maxM,
+      passMarks: passThreshold,
+      passed: compPassed,
+    };
+  });
+
+  const internalMax =
+    !isMissing(config.internalMaxMarks)
+      ? Number(config.internalMaxMarks)
+      : internalMaxSum;
+  const externalMax = isPractical
+    ? null
+    : !isMissing(config.externalMaxMarks)
+      ? Number(config.externalMaxMarks)
+      : externalMaxSum;
+
+  const rolledInternal =
+    internalCount === 0 ? 0 : internalMissing ? null : internalSum;
+  const rolledExternal = isPractical
+    ? null
+    : externalCount === 0
+      ? 0
+      : externalMissing
+        ? null
+        : externalSum;
+
+  const effectiveConfig = {
+    subjectType: config.subjectType,
+    internalPassMarks: config.internalPassMarks,
+    externalPassMarks: config.externalPassMarks,
+    passMarks: config.passMarks,
+    internalMaxMarks: internalMax,
+    externalMaxMarks: externalMax,
+  };
+
+  let base;
+  if (config.subjectType === "THEORY") {
+    base = calculateTheory(effectiveConfig, {
+      internalMarks: rolledInternal,
+      externalMarks: rolledExternal,
+    });
+  } else if (config.subjectType === "PRACTICAL") {
+    base = calculatePractical(effectiveConfig, {
+      internalMarks: rolledInternal,
+    });
+  } else {
+    base = calculateComposite(effectiveConfig, {
+      internalMarks: rolledInternal,
+      externalMarks: rolledExternal,
+    });
+  }
+
+  if (anyComponentMissing || base.status === "INCOMPLETE") {
+    return {
+      ...base,
+      totalMarks: null,
+      passed: false,
+      status: "INCOMPLETE",
+      componentMarks: evaluatedComponents,
+    };
+  }
+
+  const passed = base.passed && allComponentPassChecksPassed;
+  return {
+    ...base,
+    passed,
+    status: passed ? "PASS" : "FAIL",
+    componentMarks: evaluatedComponents,
+  };
+};
+
 /**
  * Calculate pass/fail for a single student's marks on one exam subject.
  *
@@ -161,9 +295,11 @@ const calculateComposite = (config, marks) => {
  * @param {number} [config.internalPassMarks]
  * @param {number} [config.externalPassMarks]
  * @param {number} [config.passMarks]
+ * @param {Array}  [config.markComponents]
  * @param {Object} marks   Raw student marks.
  * @param {number|null} [marks.internalMarks]
  * @param {number|null} [marks.externalMarks]
+ * @param {Array|Object} [marks.componentMarks]
  * @returns {Object} deterministic calculation result
  */
 exports.calculateSubjectResult = (config = {}, marks = {}) => {
@@ -183,6 +319,10 @@ exports.calculateSubjectResult = (config = {}, marks = {}) => {
       passed: false,
       status: "INCOMPLETE",
     };
+  }
+
+  if (Array.isArray(config.markComponents) && config.markComponents.length > 0) {
+    return calculateWithCustomComponents(config, marks);
   }
 
   switch (type) {

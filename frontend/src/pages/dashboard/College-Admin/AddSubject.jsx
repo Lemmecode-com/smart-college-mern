@@ -6,6 +6,11 @@ import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
 import Loading from "../../../components/Loading";
 import ApiError from "../../../components/ApiError";
+import MarkComponentsBuilder, {
+  buildStarterComponents,
+  computeComponentTotals,
+  normalizeComponentsForSubmit,
+} from "../../../components/MarkComponentsBuilder";
 import { logger } from "../../../utils/logger";
 
 import {
@@ -129,6 +134,8 @@ export default function AddSubject() {
     externalPassMarks: "",
     passMarks: "",
   });
+  const [useCustomComponents, setUseCustomComponents] = useState(false);
+  const [markComponents, setMarkComponents] = useState([]);
 
   // ✅ Get selected course for UI display (with safety check)
   const selectedCourse =
@@ -268,7 +275,7 @@ export default function AddSubject() {
 
     // Exam / Marks Configuration validation (UI only; backend is authoritative)
     if (formData.subjectType) {
-      const VALID_TYPES = ["THEORY", "PRACTICAL"];
+      const VALID_TYPES = ["THEORY", "PRACTICAL", "COMPOSITE"];
       if (!VALID_TYPES.includes(formData.subjectType)) {
         errors.subjectType = "Select a valid subject type";
         isValid = false;
@@ -278,23 +285,102 @@ export default function AddSubject() {
           if (v === "" || v === null || v === undefined) {
             errors[field] = `${label} is required`;
             isValid = false;
-            return;
+            return null;
           }
           const n = Number(v);
           if (isNaN(n) || n < 0) {
             errors[field] = `${label} must be a non-negative number`;
             isValid = false;
+            return null;
           }
+          return n;
         };
 
-        if (formData.subjectType === "THEORY") {
-          numField("internalMaxMarks", "Internal Max Marks");
-          numField("externalMaxMarks", "External Max Marks");
-          numField("internalPassMarks", "Internal Pass Marks");
-          numField("externalPassMarks", "External Pass Marks");
+          if (useCustomComponents) {
+            if (!Array.isArray(markComponents) || markComponents.length === 0) {
+              errors.markComponents = "Add at least one mark component";
+              isValid = false;
+            } else {
+              for (let i = 0; i < markComponents.length; i++) {
+                const c = markComponents[i];
+                if (!String(c.label || "").trim()) {
+                  errors.markComponents = `Field name is required for component ${i + 1}`;
+                  isValid = false;
+                  break;
+                }
+                const cMax = c.maxMarks === "" || c.maxMarks === null || c.maxMarks === undefined ? NaN : Number(c.maxMarks);
+                if (Number.isNaN(cMax) || cMax < 0) {
+                  errors.markComponents = `Max marks must be a non-negative number for "${c.label}"`;
+                  isValid = false;
+                  break;
+                }
+                if (c.passMarks !== "" && c.passMarks !== null && c.passMarks !== undefined) {
+                  const cPass = Number(c.passMarks);
+                  if (Number.isNaN(cPass) || cPass < 0 || cPass > cMax) {
+                    errors.markComponents = `Min pass marks for "${c.label}" must be between 0 and ${cMax}`;
+                    isValid = false;
+                    break;
+                  }
+                }
+              }
+
+              const { internalMax, externalMax, totalMax } = computeComponentTotals(
+                markComponents,
+                formData.subjectType,
+              );
+              if (formData.subjectType === "THEORY") {
+                const iPass = numField("internalPassMarks", "Internal Pass Marks");
+                const ePass = numField("externalPassMarks", "External Pass Marks");
+                if (iPass !== null && iPass > internalMax) {
+                  errors.internalPassMarks = "Internal Pass Marks cannot exceed Internal Max Marks";
+                  isValid = false;
+                }
+                if (ePass !== null && ePass > externalMax) {
+                  errors.externalPassMarks = "External Pass Marks cannot exceed External Max Marks";
+                  isValid = false;
+                }
+              } else if (formData.subjectType === "PRACTICAL") {
+                const pPass = numField("passMarks", "Pass Marks");
+                if (pPass !== null && pPass > internalMax) {
+                  errors.passMarks = "Pass Marks cannot exceed Applicable Maximum Marks";
+                  isValid = false;
+                }
+              } else if (formData.subjectType === "COMPOSITE") {
+                const pPass = numField("passMarks", "Pass Marks");
+                if (pPass !== null && pPass > totalMax) {
+                  errors.passMarks = "Pass Marks cannot exceed total maximum marks";
+                  isValid = false;
+                }
+              }
+            }
+          } else if (formData.subjectType === "THEORY") {
+          const iMax = numField("internalMaxMarks", "Internal Max Marks");
+          const eMax = numField("externalMaxMarks", "External Max Marks");
+          const iPass = numField("internalPassMarks", "Internal Pass Marks");
+          const ePass = numField("externalPassMarks", "External Pass Marks");
+          if (iMax !== null && iPass !== null && iPass > iMax) {
+            errors.internalPassMarks = "Internal Pass Marks cannot exceed Internal Max Marks";
+            isValid = false;
+          }
+          if (eMax !== null && ePass !== null && ePass > eMax) {
+            errors.externalPassMarks = "External Pass Marks cannot exceed External Max Marks";
+            isValid = false;
+          }
         } else if (formData.subjectType === "PRACTICAL") {
-          numField("internalMaxMarks", "Applicable Maximum Marks");
-          numField("passMarks", "Pass Marks");
+          const iMax = numField("internalMaxMarks", "Applicable Maximum Marks");
+          const pPass = numField("passMarks", "Pass Marks");
+          if (iMax !== null && pPass !== null && pPass > iMax) {
+            errors.passMarks = "Pass Marks cannot exceed Applicable Maximum Marks";
+            isValid = false;
+          }
+        } else if (formData.subjectType === "COMPOSITE") {
+          const iMax = numField("internalMaxMarks", "Internal Max Marks");
+          const eMax = numField("externalMaxMarks", "External Max Marks");
+          const pPass = numField("passMarks", "Pass Marks");
+          if (iMax !== null && eMax !== null && pPass !== null && pPass > iMax + eMax) {
+            errors.passMarks = "Pass Marks cannot exceed total maximum marks";
+            isValid = false;
+          }
         }
       }
     }
@@ -347,6 +433,43 @@ export default function AddSubject() {
     setSuccess("");
 
     try {
+      const examPayload = {};
+      if (formData.subjectType) {
+        if (useCustomComponents && markComponents.length > 0) {
+          const normalizedComponents = normalizeComponentsForSubmit(
+            markComponents,
+            formData.subjectType,
+          );
+          const { internalMax, externalMax } = computeComponentTotals(
+            normalizedComponents,
+            formData.subjectType,
+          );
+          examPayload.markComponents = normalizedComponents;
+          examPayload.internalMaxMarks = internalMax;
+          if (formData.subjectType !== "PRACTICAL") {
+            examPayload.externalMaxMarks = externalMax;
+          }
+          if (formData.subjectType === "THEORY") {
+            if (formData.internalPassMarks !== "") examPayload.internalPassMarks = Number(formData.internalPassMarks);
+            if (formData.externalPassMarks !== "") examPayload.externalPassMarks = Number(formData.externalPassMarks);
+          } else {
+            if (formData.passMarks !== "") examPayload.passMarks = Number(formData.passMarks);
+          }
+        } else if (formData.subjectType === "THEORY") {
+          if (formData.internalMaxMarks !== "") examPayload.internalMaxMarks = Number(formData.internalMaxMarks);
+          if (formData.externalMaxMarks !== "") examPayload.externalMaxMarks = Number(formData.externalMaxMarks);
+          if (formData.internalPassMarks !== "") examPayload.internalPassMarks = Number(formData.internalPassMarks);
+          if (formData.externalPassMarks !== "") examPayload.externalPassMarks = Number(formData.externalPassMarks);
+        } else if (formData.subjectType === "PRACTICAL") {
+          if (formData.internalMaxMarks !== "") examPayload.internalMaxMarks = Number(formData.internalMaxMarks);
+          if (formData.passMarks !== "") examPayload.passMarks = Number(formData.passMarks);
+        } else if (formData.subjectType === "COMPOSITE") {
+          if (formData.internalMaxMarks !== "") examPayload.internalMaxMarks = Number(formData.internalMaxMarks);
+          if (formData.externalMaxMarks !== "") examPayload.externalMaxMarks = Number(formData.externalMaxMarks);
+          if (formData.passMarks !== "") examPayload.passMarks = Number(formData.passMarks);
+        }
+      }
+
       await api.post("/subjects", {
         course_id: formData.course_id,
         name: formData.name.trim(),
@@ -354,21 +477,7 @@ export default function AddSubject() {
         semester: Number(formData.semester),
         credits: Number(formData.credits),
         subjectType: formData.subjectType || undefined,
-        ...(formData.internalMaxMarks !== ""
-          ? { internalMaxMarks: Number(formData.internalMaxMarks) }
-          : {}),
-        ...(formData.externalMaxMarks !== ""
-          ? { externalMaxMarks: Number(formData.externalMaxMarks) }
-          : {}),
-        ...(formData.internalPassMarks !== ""
-          ? { internalPassMarks: Number(formData.internalPassMarks) }
-          : {}),
-        ...(formData.externalPassMarks !== ""
-          ? { externalPassMarks: Number(formData.externalPassMarks) }
-          : {}),
-        ...(formData.passMarks !== ""
-          ? { passMarks: Number(formData.passMarks) }
-          : {}),
+        ...examPayload,
       });
 
       setSuccess("Subject created successfully!");
@@ -1306,48 +1415,53 @@ if (loadingDepartments) {
                             <option value="">Select subject type</option>
                             <option value="THEORY">THEORY</option>
                             <option value="PRACTICAL">PRACTICAL</option>
+                            <option value="COMPOSITE">Both (Theory &amp; Practical)</option>
                           </select>
                         </FormField>
                       </div>
 
                       {formData.subjectType === "THEORY" && (
                         <>
-                          <div className="col-12 col-md-6 col-lg-4 exam-field-no-helper">
-                            <FormField
-                              icon={<FaBookOpen />}
-                              label="Internal Max Marks"
-                              required
-                              error={validationErrors.internalMaxMarks}
-                            >
-                              <input
-                                type="number"
-                                name="internalMaxMarks"
-                                value={formData.internalMaxMarks}
-                                onChange={handleChange}
-                                className="form-control"
-                                placeholder="30"
-                                min="0"
-                              />
-                            </FormField>
-                          </div>
-                          <div className="col-12 col-md-6 col-lg-4 exam-field-no-helper">
-                            <FormField
-                              icon={<FaUniversity />}
-                              label="External Max Marks"
-                              required
-                              error={validationErrors.externalMaxMarks}
-                            >
-                              <input
-                                type="number"
-                                name="externalMaxMarks"
-                                value={formData.externalMaxMarks}
-                                onChange={handleChange}
-                                className="form-control"
-                                placeholder="70"
-                                min="0"
-                              />
-                            </FormField>
-                          </div>
+                          {!useCustomComponents && (
+                            <>
+                              <div className="col-12 col-md-6 col-lg-4 exam-field-no-helper">
+                                <FormField
+                                  icon={<FaBookOpen />}
+                                  label="Internal Max Marks"
+                                  required
+                                  error={validationErrors.internalMaxMarks}
+                                >
+                                  <input
+                                    type="number"
+                                    name="internalMaxMarks"
+                                    value={formData.internalMaxMarks}
+                                    onChange={handleChange}
+                                    className="form-control"
+                                    placeholder="30"
+                                    min="0"
+                                  />
+                                </FormField>
+                              </div>
+                              <div className="col-12 col-md-6 col-lg-4 exam-field-no-helper">
+                                <FormField
+                                  icon={<FaUniversity />}
+                                  label="External Max Marks"
+                                  required
+                                  error={validationErrors.externalMaxMarks}
+                                >
+                                  <input
+                                    type="number"
+                                    name="externalMaxMarks"
+                                    value={formData.externalMaxMarks}
+                                    onChange={handleChange}
+                                    className="form-control"
+                                    placeholder="70"
+                                    min="0"
+                                  />
+                                </FormField>
+                              </div>
+                            </>
+                          )}
                           <div className="col-12 col-md-6 col-lg-4 exam-theory-pass-internal exam-field-no-helper">
                             <FormField
                               icon={<FaCreditCard />}
@@ -1389,24 +1503,26 @@ if (loadingDepartments) {
 
                       {formData.subjectType === "PRACTICAL" && (
                         <>
-                          <div className="col-12 col-md-6 col-lg-4 exam-practical-max exam-field-no-helper">
-                            <FormField
-                              icon={<FaBookOpen />}
-                              label="Applicable Maximum Marks"
-                              required
-                              error={validationErrors.internalMaxMarks}
-                            >
-                              <input
-                                type="number"
-                                name="internalMaxMarks"
-                                value={formData.internalMaxMarks}
-                                onChange={handleChange}
-                                className="form-control"
-                                placeholder="100"
-                                min="0"
-                              />
-                            </FormField>
-                          </div>
+                          {!useCustomComponents && (
+                            <div className="col-12 col-md-6 col-lg-4 exam-practical-max exam-field-no-helper">
+                              <FormField
+                                icon={<FaBookOpen />}
+                                label="Applicable Maximum Marks"
+                                required
+                                error={validationErrors.internalMaxMarks}
+                              >
+                                <input
+                                  type="number"
+                                  name="internalMaxMarks"
+                                  value={formData.internalMaxMarks}
+                                  onChange={handleChange}
+                                  className="form-control"
+                                  placeholder="100"
+                                  min="0"
+                                />
+                              </FormField>
+                            </div>
+                          )}
                           <div className="col-12 col-md-6 col-lg-4 exam-practical-pass exam-field-no-helper">
                             <FormField
                               icon={<FaCreditCard />}
@@ -1426,6 +1542,96 @@ if (loadingDepartments) {
                             </FormField>
                           </div>
                         </>
+                      )}
+
+                      {formData.subjectType === "COMPOSITE" && (
+                        <>
+                          {!useCustomComponents && (
+                            <>
+                              <div className="col-12 col-md-6 col-lg-4 exam-composite-internal-max exam-field-no-helper">
+                                <FormField
+                                  icon={<FaBookOpen />}
+                                  label="Internal Max Marks"
+                                  required
+                                  error={validationErrors.internalMaxMarks}
+                                >
+                                  <input
+                                    type="number"
+                                    name="internalMaxMarks"
+                                    value={formData.internalMaxMarks}
+                                    onChange={handleChange}
+                                    className="form-control"
+                                    placeholder="40"
+                                    min="0"
+                                  />
+                                </FormField>
+                              </div>
+                              <div className="col-12 col-md-6 col-lg-4 exam-composite-external-max exam-field-no-helper">
+                                <FormField
+                                  icon={<FaUniversity />}
+                                  label="External Max Marks"
+                                  required
+                                  error={validationErrors.externalMaxMarks}
+                                >
+                                  <input
+                                    type="number"
+                                    name="externalMaxMarks"
+                                    value={formData.externalMaxMarks}
+                                    onChange={handleChange}
+                                    className="form-control"
+                                    placeholder="60"
+                                    min="0"
+                                  />
+                                </FormField>
+                              </div>
+                            </>
+                          )}
+                          <div className="col-12 col-md-6 col-lg-4 exam-composite-pass exam-field-no-helper">
+                            <FormField
+                              icon={<FaCreditCard />}
+                              label="Pass Marks (Combined)"
+                              required
+                              error={validationErrors.passMarks}
+                            >
+                              <input
+                                type="number"
+                                name="passMarks"
+                                value={formData.passMarks}
+                                onChange={handleChange}
+                                className="form-control"
+                                placeholder="40"
+                                min="0"
+                              />
+                            </FormField>
+                          </div>
+                        </>
+                      )}
+
+                      {formData.subjectType && (
+                        <div className="col-12">
+                          <MarkComponentsBuilder
+                            subjectType={formData.subjectType}
+                            enabled={useCustomComponents}
+                            onToggle={(enabled) => {
+                              setUseCustomComponents(enabled);
+                              if (enabled && markComponents.length === 0) {
+                                setMarkComponents(buildStarterComponents(formData.subjectType));
+                              }
+                            }}
+                            components={markComponents}
+                            onChange={(next) => {
+                              setMarkComponents(next);
+                              if (validationErrors.markComponents) {
+                                setValidationErrors((prev) => {
+                                  const copy = { ...prev };
+                                  delete copy.markComponents;
+                                  return copy;
+                                });
+                              }
+                            }}
+                            error={validationErrors.markComponents}
+                          />
+                        </div>
                       )}
                     </div>
                   </div>

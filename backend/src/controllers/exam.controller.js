@@ -175,6 +175,17 @@ const resolveExamSubjects = async (
       internalPassMarks: sub.internalPassMarks,
       externalPassMarks: sub.externalPassMarks,
       passMarks: sub.passMarks,
+      ...(Array.isArray(sub.markComponents) && sub.markComponents.length > 0
+        ? {
+            markComponents: sub.markComponents.map((c) => ({
+              key: c.key,
+              label: c.label,
+              bucket: c.bucket,
+              maxMarks: c.maxMarks,
+              passMarks: c.passMarks ?? null,
+            })),
+          }
+        : {}),
     });
   }
 
@@ -529,7 +540,7 @@ exports.getExamById = async (req, res, next) => {
       .populate({
         path: "subjects.subject",
         select:
-          "name code teacher_id subjectType internalMaxMarks externalMaxMarks internalPassMarks externalPassMarks passMarks",
+          "name code teacher_id subjectType internalMaxMarks externalMaxMarks internalPassMarks externalPassMarks passMarks markComponents",
         populate: {
           path: "teacher_id",
           select: "name employeeId",

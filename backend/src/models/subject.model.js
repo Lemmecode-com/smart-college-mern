@@ -1,5 +1,37 @@
 const mongoose = require("mongoose");
 
+const markComponentSchema = new mongoose.Schema(
+  {
+    key: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    label: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    bucket: {
+      type: String,
+      enum: ["INTERNAL", "EXTERNAL"],
+      required: true,
+    },
+    maxMarks: {
+      type: Number,
+      required: true,
+      min: [0, "Marks cannot be negative"],
+    },
+    passMarks: {
+      type: Number,
+      required: false,
+      min: [0, "Marks cannot be negative"],
+      default: null,
+    },
+  },
+  { _id: false },
+);
+
 const subjectSchema = new mongoose.Schema(
   {
     college_id: {
@@ -58,7 +90,7 @@ const subjectSchema = new mongoose.Schema(
     // coerced to null, matching existing NOVAA schema conventions.
     subjectType: {
       type: String,
-      enum: ["THEORY", "PRACTICAL"],
+      enum: ["THEORY", "PRACTICAL", "COMPOSITE"],
       required: false,
     },
 
@@ -90,6 +122,11 @@ const subjectSchema = new mongoose.Schema(
       type: Number,
       min: [0, "Marks cannot be negative"],
       required: false,
+    },
+
+    markComponents: {
+      type: [markComponentSchema],
+      default: undefined,
     },
     // ==============================================================
 

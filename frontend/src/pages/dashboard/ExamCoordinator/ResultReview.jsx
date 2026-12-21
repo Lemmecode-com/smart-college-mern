@@ -7,6 +7,7 @@ import Loading from "../../../components/Loading";
 import ConfirmModal from "../../../components/ConfirmModal";
 import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
+import { formatSubjectType } from "../../../utils/resultFormatters.util";
 import {
   FaClipboardList, FaArrowLeft, FaSpinner, FaCheckCircle,
   FaExclamationTriangle, FaLock, FaLockOpen, FaGlobe,
@@ -1157,6 +1158,13 @@ export default function ResultReview() {
                         <td style={{ color: "var(--edx-slate-400)", fontWeight: 600 }}>{idx + 1}</td>
                         <td>
                           <div className="subject-name">{s.subjectName || "—"}</div>
+                          {Array.isArray(s.componentMarks) && s.componentMarks.length > 0 && (
+                            <div style={{ fontSize: "0.72rem", color: "var(--edx-slate-500)", marginTop: "2px" }}>
+                              {s.componentMarks
+                                .map((c) => `${c.label}: ${c.marks ?? "—"}/${c.maxMarks ?? "—"}`)
+                                .join(" • ")}
+                            </div>
+                          )}
                         </td>
                         <td>
                           <span className="subject-code">{s.subjectCode || "—"}</span>
@@ -1164,7 +1172,7 @@ export default function ResultReview() {
                         <td>
                           {s.subjectType ? (
                             <span className={`pill ${typePill(s.subjectType)}`}>
-                              {s.subjectType}
+                              {formatSubjectType(s.subjectType)}
                             </span>
                           ) : (
                             "—"

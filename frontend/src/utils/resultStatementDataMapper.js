@@ -307,6 +307,17 @@ export const mapResultToStatement = (
       passed: Boolean(sub.passed),
       marksRecorded: Boolean(sub.marksRecorded ?? true),
       isPractical,
+      componentMarks: Array.isArray(sub.componentMarks)
+        ? sub.componentMarks.map((c) => ({
+            key: c.key,
+            label: c.label,
+            bucket: c.bucket,
+            marks: c.marks !== null && c.marks !== undefined ? Number(c.marks) : null,
+            maxMarks: c.maxMarks !== null && c.maxMarks !== undefined ? Number(c.maxMarks) : null,
+            passMarks: c.passMarks !== null && c.passMarks !== undefined ? Number(c.passMarks) : null,
+            passed: c.passed ?? null,
+          }))
+        : [],
     };
   });
 

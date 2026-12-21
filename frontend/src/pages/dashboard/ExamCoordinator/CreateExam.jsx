@@ -19,6 +19,7 @@ import ConfirmModal from "../../../components/ConfirmModal";
 import ExamTimetableTable from "../../../components/ExamTimetableTable";
 import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
+import { formatSubjectType } from "../../../utils/resultFormatters.util";
 import {
   findOverlappingSchedules,
   conflictingSubjectKeys,
@@ -1379,7 +1380,7 @@ export default function CreateExam() {
                                           REGULAR
                                         </span>
                                         <span className="pill pill-slate ms-1">
-                                          {subject.subjectType || "N/A"}
+                                          {subject.subjectType ? formatSubjectType(subject.subjectType) : "N/A"}
                                         </span>
                                       </div>
                                       <span className="subject-credits">
@@ -1461,7 +1462,7 @@ export default function CreateExam() {
                                             BACKLOG (Sem {subject.originalSemester || subject.semester})
                                           </span>
                                           <span className="pill pill-slate ms-1">
-                                            {subject.subjectType || "N/A"}
+                                            {subject.subjectType ? formatSubjectType(subject.subjectType) : "N/A"}
                                           </span>
                                         </div>
                                         <div className="d-flex align-items-center gap-2">

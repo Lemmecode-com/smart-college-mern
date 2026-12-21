@@ -17,6 +17,96 @@ const {
 } = require("../services/backlogAttempt.service");
 const { assertMarksMutable } = require("../utils/resultLifecycle.util");
 
+const normalizeComponentMarksAndRollup = (rawComponentMarks, examSubject) => {
+  const components = examSubject.markComponents || [];
+  const componentMap = new Map(components.map((c) => [c.key, c]));
+  const incomingMap = new Map();
+
+  if (Array.isArray(rawComponentMarks)) {
+    for (const item of rawComponentMarks) {
+      if (!item || !item.key) continue;
+      if (!componentMap.has(String(item.key))) {
+        throw new AppError(
+          `Unknown mark component "${item.key}" for this exam subject`,
+          400,
+          "INVALID_COMPONENT_KEY",
+        );
+      }
+      incomingMap.set(String(item.key), item.marks);
+    }
+  } else if (rawComponentMarks && typeof rawComponentMarks === "object") {
+    for (const [k, v] of Object.entries(rawComponentMarks)) {
+      if (!componentMap.has(k)) {
+        throw new AppError(
+          `Unknown mark component "${k}" for this exam subject`,
+          400,
+          "INVALID_COMPONENT_KEY",
+        );
+      }
+      incomingMap.set(k, v);
+    }
+  }
+
+  const normalized = [];
+  let internalSum = 0;
+  let internalCount = 0;
+  let internalMissing = false;
+  let externalSum = 0;
+  let externalCount = 0;
+  let externalMissing = false;
+
+  for (const comp of components) {
+    const rawVal = incomingMap.has(comp.key) ? incomingMap.get(comp.key) : null;
+    let parsedMark = null;
+    if (rawVal !== undefined && rawVal !== null && rawVal !== "") {
+      parsedMark = Number(rawVal);
+      if (Number.isNaN(parsedMark) || parsedMark < 0) {
+        throw new AppError(
+          `Marks for ${comp.label} cannot be negative`,
+          400,
+          "NEGATIVE_COMPONENT_MARKS",
+        );
+      }
+      if (parsedMark > comp.maxMarks) {
+        throw new AppError(
+          `Marks for ${comp.label} cannot exceed ${comp.maxMarks}`,
+          400,
+          "COMPONENT_MARKS_EXCEED_MAX",
+        );
+      }
+    }
+
+    normalized.push({ key: comp.key, marks: parsedMark });
+
+    if (comp.bucket === "INTERNAL") {
+      internalCount += 1;
+      if (parsedMark === null) internalMissing = true;
+      else internalSum += parsedMark;
+    } else if (comp.bucket === "EXTERNAL") {
+      externalCount += 1;
+      if (parsedMark === null) externalMissing = true;
+      else externalSum += parsedMark;
+    }
+  }
+
+  const internalMarks =
+    internalCount === 0 ? 0 : internalMissing ? null : internalSum;
+  const externalMarks =
+    examSubject.subjectType === "PRACTICAL"
+      ? null
+      : externalCount === 0
+        ? 0
+        : externalMissing
+          ? null
+          : externalSum;
+
+  return {
+    componentMarks: normalized,
+    internalMarks,
+    externalMarks,
+  };
+};
+
 /**
  * Validate marks against the Exam Subject configuration.
  *
@@ -403,6 +493,7 @@ exports.getStudentRoster = async (req, res, next) => {
         _id: mark._id,
         internalMarks: mark.internalMarks,
         externalMarks: mark.externalMarks,
+        componentMarks: mark.componentMarks || [],
         createdAt: mark.createdAt,
         updatedAt: mark.updatedAt,
       });
@@ -423,6 +514,7 @@ exports.getStudentRoster = async (req, res, next) => {
       const calculation = calculateSubjectResult(examSubject, {
         internalMarks: raw.internalMarks,
         externalMarks: raw.externalMarks,
+        componentMarks: raw.componentMarks,
       });
       return { ...entry, calculation };
     });
@@ -437,6 +529,7 @@ exports.getStudentRoster = async (req, res, next) => {
         subjectType: examSubject.subjectType,
         internalMaxMarks: examSubject.internalMaxMarks,
         externalMaxMarks: examSubject.externalMaxMarks,
+        markComponents: examSubject.markComponents || [],
         roster: rosterWithCalculation,
         totalStudents: rosterWithCalculation.length,
         markedCount: marks.length,
@@ -490,6 +583,7 @@ exports.getMarks = async (req, res, next) => {
       const calculation = calculateSubjectResult(examSubject, {
         internalMarks: mark.internalMarks,
         externalMarks: mark.externalMarks,
+        componentMarks: mark.componentMarks,
       });
       return { ...mark.toObject(), calculation };
     });
@@ -558,7 +652,7 @@ exports.saveMarks = async (req, res, next) => {
     const now = new Date();
 
     for (const entry of marks) {
-      const { studentId, internalMarks, externalMarks } = entry;
+      const { studentId, internalMarks, externalMarks, componentMarks } = entry;
 
       if (!studentId) {
         throw new AppError(
@@ -628,10 +722,36 @@ exports.saveMarks = async (req, res, next) => {
         );
       }
 
-      const marksToValidate = {
-        internalMarks: internalMarks !== undefined ? internalMarks : null,
-        externalMarks: externalMarks !== undefined ? externalMarks : null,
-      };
+      const hasCustomComponents =
+        Array.isArray(examSubject.markComponents) &&
+        examSubject.markComponents.length > 0;
+
+      let marksToValidate;
+      let normalizedComponentMarks;
+
+      if (hasCustomComponents) {
+        if (componentMarks === undefined) {
+          throw new AppError(
+            "componentMarks is required for subjects configured with custom mark components",
+            400,
+            "MISSING_COMPONENT_MARKS",
+          );
+        }
+        const rollup = normalizeComponentMarksAndRollup(
+          componentMarks,
+          examSubject,
+        );
+        normalizedComponentMarks = rollup.componentMarks;
+        marksToValidate = {
+          internalMarks: rollup.internalMarks,
+          externalMarks: rollup.externalMarks,
+        };
+      } else {
+        marksToValidate = {
+          internalMarks: internalMarks !== undefined ? internalMarks : null,
+          externalMarks: externalMarks !== undefined ? externalMarks : null,
+        };
+      }
 
       validateMarks(marksToValidate, examSubject);
 
@@ -658,6 +778,9 @@ exports.saveMarks = async (req, res, next) => {
           student_id: studentId,
           internalMarks: marksToValidate.internalMarks,
           externalMarks: marksToValidate.externalMarks,
+          ...(normalizedComponentMarks
+            ? { componentMarks: normalizedComponentMarks }
+            : {}),
           createdBy: isNew ? req.user.id : existing.createdBy,
           updatedBy: req.user.id,
         },
@@ -670,6 +793,9 @@ exports.saveMarks = async (req, res, next) => {
         enrollmentNumber: student.enrollmentNumber,
         internalMarks: updated.internalMarks,
         externalMarks: updated.externalMarks,
+        ...(updated.componentMarks?.length
+          ? { componentMarks: updated.componentMarks }
+          : {}),
         isNew,
       });
 

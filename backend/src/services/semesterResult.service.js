@@ -144,6 +144,7 @@ exports.generateSemesterResult = async ({
       ? {
           internalMarks: marksRecord.internalMarks,
           externalMarks: marksRecord.externalMarks,
+          componentMarks: marksRecord.componentMarks,
         }
       : { internalMarks: null, externalMarks: null };
 
@@ -157,6 +158,9 @@ exports.generateSemesterResult = async ({
       subjectType: calculation.subjectType,
       internalMarks: calculation.internalMarks,
       externalMarks: calculation.externalMarks,
+      ...(calculation.componentMarks
+        ? { componentMarks: calculation.componentMarks }
+        : {}),
       totalMarks: calculation.totalMarks,
       internalMaxMarks: calculation.internalMaxMarks,
       externalMaxMarks: calculation.externalMaxMarks,

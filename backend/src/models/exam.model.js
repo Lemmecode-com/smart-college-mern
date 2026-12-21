@@ -1,5 +1,29 @@
 const mongoose = require("mongoose");
 
+const examMarkComponentSchema = new mongoose.Schema(
+  {
+    key: { type: String, required: true, trim: true },
+    label: { type: String, required: true, trim: true },
+    bucket: {
+      type: String,
+      enum: ["INTERNAL", "EXTERNAL"],
+      required: true,
+    },
+    maxMarks: {
+      type: Number,
+      required: true,
+      min: [0, "Marks cannot be negative"],
+    },
+    passMarks: {
+      type: Number,
+      required: false,
+      min: [0, "Marks cannot be negative"],
+      default: null,
+    },
+  },
+  { _id: false },
+);
+
 // Snapshot of the applicable Subject exam/marks configuration at exam-creation
 // time. The Subject reference is the source of truth for identity; these values
 // capture the configuration the Exam depends on without duplicating the whole
@@ -30,6 +54,10 @@ const examSubjectSchema = new mongoose.Schema(
     internalPassMarks: { type: Number },
     externalPassMarks: { type: Number },
     passMarks: { type: Number },
+    markComponents: {
+      type: [examMarkComponentSchema],
+      default: undefined,
+    },
   },
   { _id: false },
 );

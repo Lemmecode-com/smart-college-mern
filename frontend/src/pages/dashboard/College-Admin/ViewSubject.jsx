@@ -8,6 +8,7 @@ import PageHeader from "../../../components/PageHeader";
 import ApiError from "../../../components/ApiError";
 import { logger } from "../../../utils/logger";
 import useRole from "../../../hooks/useRole";
+import { formatSubjectType } from "../../../utils/resultFormatters.util";
 
 import {
   FaBook,
@@ -352,7 +353,7 @@ if (loading) {
                 <InfoItem
                   icon={<FaLayerGroup />}
                   label="Subject Type"
-                  value={subject.subjectType}
+                  value={formatSubjectType(subject.subjectType)}
                 />
 
                 {subject.subjectType === "THEORY" && (
@@ -393,6 +394,56 @@ if (loading) {
                       value={subject.passMarks}
                     />
                   </>
+                )}
+
+                {subject.subjectType === "COMPOSITE" && (
+                  <>
+                    <InfoItem
+                      icon={<FaBookOpen />}
+                      label="Internal Max Marks"
+                      value={subject.internalMaxMarks}
+                    />
+                    <InfoItem
+                      icon={<FaUniversity />}
+                      label="External Max Marks"
+                      value={subject.externalMaxMarks}
+                    />
+                    <InfoItem
+                      icon={<FaCreditCard />}
+                      label="Pass Marks (Combined)"
+                      value={subject.passMarks}
+                    />
+                  </>
+                )}
+
+                {Array.isArray(subject.markComponents) && subject.markComponents.length > 0 && (
+                  <div style={{ gridColumn: "1 / -1", marginTop: "0.75rem" }}>
+                    <h4 style={{ fontSize: "0.95rem", fontWeight: 600, marginBottom: "0.5rem" }}>
+                      Custom Mark Components
+                    </h4>
+                    <div className="table-responsive">
+                      <table className="table table-sm table-bordered mb-0">
+                        <thead>
+                          <tr>
+                            <th>Field</th>
+                            <th>Category</th>
+                            <th>Max Marks</th>
+                            <th>Min Pass</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {subject.markComponents.map((comp) => (
+                            <tr key={comp.key}>
+                              <td>{comp.label}</td>
+                              <td>{comp.bucket === "EXTERNAL" ? "External" : "Internal"}</td>
+                              <td>{comp.maxMarks}</td>
+                              <td>{comp.passMarks !== null && comp.passMarks !== undefined ? comp.passMarks : "—"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
                 )}
               </div>
             ) : (

@@ -6,6 +6,11 @@ import Loading from "../../../components/Loading";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
 import ApiError from "../../../components/ApiError";
+import MarkComponentsBuilder, {
+  buildStarterComponents,
+  computeComponentTotals,
+  normalizeComponentsForSubmit,
+} from "../../../components/MarkComponentsBuilder";
 import { logger } from "../../../utils/logger";
 
 import { FaBookOpen, FaSave, FaArrowLeft, FaGraduationCap } from "react-icons/fa";
@@ -32,6 +37,9 @@ export default function EditSubject() {
 
   /* ================= STATE ================= */
   const [formData, setFormData] = useState(null);
+  const [useCustomComponents, setUseCustomComponents] = useState(false);
+  const [markComponents, setMarkComponents] = useState([]);
+  const [componentError, setComponentError] = useState("");
   const [courses, setCourses] = useState([]);
   const [teachers, setTeachers] = useState([]);
   const [departmentId, setDepartmentId] = useState(null);
@@ -86,6 +94,22 @@ export default function EditSubject() {
         passMarks: subject.passMarks ?? "",
       });
 
+      const hasCustom =
+        Array.isArray(subject.markComponents) && subject.markComponents.length > 0;
+      setUseCustomComponents(hasCustom);
+      setMarkComponents(
+        hasCustom
+          ? subject.markComponents.map((c) => ({
+              key: c.key,
+              label: c.label || "",
+              bucket: c.bucket || "INTERNAL",
+              maxMarks: c.maxMarks ?? "",
+              passMarks: c.passMarks ?? "",
+              _lockedKey: true,
+            }))
+          : [],
+      );
+
       setCourses(coursesData);
       setTeachers(teachersData);
     } catch (err) {
@@ -136,19 +160,77 @@ export default function EditSubject() {
       };
 
       // Only include exam / marks configuration when a subjectType is set,
-      // so subjects without config keep their existing (empty) state.
+      // and send only the fields applicable to that subjectType.
       if (formData.subjectType) {
         payload.subjectType = formData.subjectType;
-        if (formData.internalMaxMarks !== "")
-          payload.internalMaxMarks = Number(formData.internalMaxMarks);
-        if (formData.externalMaxMarks !== "")
-          payload.externalMaxMarks = Number(formData.externalMaxMarks);
-        if (formData.internalPassMarks !== "")
-          payload.internalPassMarks = Number(formData.internalPassMarks);
-        if (formData.externalPassMarks !== "")
-          payload.externalPassMarks = Number(formData.externalPassMarks);
-        if (formData.passMarks !== "")
-          payload.passMarks = Number(formData.passMarks);
+        if (useCustomComponents) {
+          if (!Array.isArray(markComponents) || markComponents.length === 0) {
+            setComponentError("Add at least one mark component");
+            setSaving(false);
+            return;
+          }
+          for (let i = 0; i < markComponents.length; i++) {
+            const c = markComponents[i];
+            if (!String(c.label || "").trim()) {
+              setComponentError(`Field name is required for component ${i + 1}`);
+              setSaving(false);
+              return;
+            }
+            const cMax = c.maxMarks === "" || c.maxMarks === null || c.maxMarks === undefined ? NaN : Number(c.maxMarks);
+            if (Number.isNaN(cMax) || cMax < 0) {
+              setComponentError(`Max marks must be a non-negative number for "${c.label}"`);
+              setSaving(false);
+              return;
+            }
+          }
+          setComponentError("");
+          const normalizedComponents = normalizeComponentsForSubmit(
+            markComponents,
+            formData.subjectType,
+          );
+          const { internalMax, externalMax } = computeComponentTotals(
+            normalizedComponents,
+            formData.subjectType,
+          );
+          payload.markComponents = normalizedComponents;
+          payload.internalMaxMarks = internalMax;
+          if (formData.subjectType !== "PRACTICAL") {
+            payload.externalMaxMarks = externalMax;
+          }
+          if (formData.subjectType === "THEORY") {
+            if (formData.internalPassMarks !== "")
+              payload.internalPassMarks = Number(formData.internalPassMarks);
+            if (formData.externalPassMarks !== "")
+              payload.externalPassMarks = Number(formData.externalPassMarks);
+          } else {
+            if (formData.passMarks !== "")
+              payload.passMarks = Number(formData.passMarks);
+          }
+        } else {
+          payload.markComponents = [];
+          if (formData.subjectType === "THEORY") {
+            if (formData.internalMaxMarks !== "")
+              payload.internalMaxMarks = Number(formData.internalMaxMarks);
+            if (formData.externalMaxMarks !== "")
+              payload.externalMaxMarks = Number(formData.externalMaxMarks);
+            if (formData.internalPassMarks !== "")
+              payload.internalPassMarks = Number(formData.internalPassMarks);
+            if (formData.externalPassMarks !== "")
+              payload.externalPassMarks = Number(formData.externalPassMarks);
+          } else if (formData.subjectType === "PRACTICAL") {
+            if (formData.internalMaxMarks !== "")
+              payload.internalMaxMarks = Number(formData.internalMaxMarks);
+            if (formData.passMarks !== "")
+              payload.passMarks = Number(formData.passMarks);
+          } else if (formData.subjectType === "COMPOSITE") {
+            if (formData.internalMaxMarks !== "")
+              payload.internalMaxMarks = Number(formData.internalMaxMarks);
+            if (formData.externalMaxMarks !== "")
+              payload.externalMaxMarks = Number(formData.externalMaxMarks);
+            if (formData.passMarks !== "")
+              payload.passMarks = Number(formData.passMarks);
+          }
+        }
       }
 
       await api.put(`/subjects/${id}`, payload);
@@ -211,8 +293,11 @@ export default function EditSubject() {
   const marksSummary = (() => {
     const st = formData.subjectType;
     const toNum = (v) => (v === "" || v === null || v === undefined ? null : Number(v));
-    const iMax = toNum(formData.internalMaxMarks);
-    const eMax = toNum(formData.externalMaxMarks);
+    const computed = useCustomComponents
+      ? computeComponentTotals(markComponents, st)
+      : null;
+    const iMax = useCustomComponents ? computed.internalMax : toNum(formData.internalMaxMarks);
+    const eMax = useCustomComponents ? computed.externalMax : toNum(formData.externalMaxMarks);
     const iPass = toNum(formData.internalPassMarks);
     const ePass = toNum(formData.externalPassMarks);
     const pPass = toNum(formData.passMarks);
@@ -225,6 +310,11 @@ export default function EditSubject() {
     if (st === "PRACTICAL") {
       if (iMax === null || pPass === null) return null;
       return { totalMax: iMax, totalPass: pPass, remaining: iMax - pPass };
+    }
+    if (st === "COMPOSITE") {
+      if (iMax === null || eMax === null || pPass === null) return null;
+      const totalMax = iMax + eMax;
+      return { totalMax, totalPass: pPass, remaining: totalMax - pPass };
     }
     return null;
   })();
@@ -363,19 +453,24 @@ export default function EditSubject() {
                 <option value="">Not configured</option>
                 <option value="THEORY">THEORY</option>
                 <option value="PRACTICAL">PRACTICAL</option>
+                <option value="COMPOSITE">Both (Theory &amp; Practical)</option>
               </select>
             </div>
 
             {formData.subjectType === "THEORY" && (
               <>
-                <div className="es-field">
-                  <label className="es-label">Internal Max Marks</label>
-                  <input className="es-input" type="number" min="0" name="internalMaxMarks" value={formData.internalMaxMarks} onChange={handleChange} />
-                </div>
-                <div className="es-field">
-                  <label className="es-label">External Max Marks</label>
-                  <input className="es-input" type="number" min="0" name="externalMaxMarks" value={formData.externalMaxMarks} onChange={handleChange} />
-                </div>
+                {!useCustomComponents && (
+                  <>
+                    <div className="es-field">
+                      <label className="es-label">Internal Max Marks</label>
+                      <input className="es-input" type="number" min="0" name="internalMaxMarks" value={formData.internalMaxMarks} onChange={handleChange} />
+                    </div>
+                    <div className="es-field">
+                      <label className="es-label">External Max Marks</label>
+                      <input className="es-input" type="number" min="0" name="externalMaxMarks" value={formData.externalMaxMarks} onChange={handleChange} />
+                    </div>
+                  </>
+                )}
                 <div className="es-field">
                   <label className="es-label">Internal Pass Marks</label>
                   <input className="es-input" type="number" min="0" name="internalPassMarks" value={formData.internalPassMarks} onChange={handleChange} />
@@ -389,17 +484,60 @@ export default function EditSubject() {
 
             {formData.subjectType === "PRACTICAL" && (
               <>
-                <div className="es-field">
-                  <label className="es-label">Applicable Maximum Marks</label>
-                  <input className="es-input" type="number" min="0" name="internalMaxMarks" value={formData.internalMaxMarks} onChange={handleChange} />
-                </div>
+                {!useCustomComponents && (
+                  <div className="es-field">
+                    <label className="es-label">Applicable Maximum Marks</label>
+                    <input className="es-input" type="number" min="0" name="internalMaxMarks" value={formData.internalMaxMarks} onChange={handleChange} />
+                  </div>
+                )}
                 <div className="es-field">
                   <label className="es-label">Pass Marks</label>
                   <input className="es-input" type="number" min="0" name="passMarks" value={formData.passMarks} onChange={handleChange} />
                 </div>
               </>
             )}
+
+            {formData.subjectType === "COMPOSITE" && (
+              <>
+                {!useCustomComponents && (
+                  <>
+                    <div className="es-field">
+                      <label className="es-label">Internal Max Marks</label>
+                      <input className="es-input" type="number" min="0" name="internalMaxMarks" value={formData.internalMaxMarks} onChange={handleChange} />
+                    </div>
+                    <div className="es-field">
+                      <label className="es-label">External Max Marks</label>
+                      <input className="es-input" type="number" min="0" name="externalMaxMarks" value={formData.externalMaxMarks} onChange={handleChange} />
+                    </div>
+                  </>
+                )}
+                <div className="es-field">
+                  <label className="es-label">Pass Marks (Combined)</label>
+                  <input className="es-input" type="number" min="0" name="passMarks" value={formData.passMarks} onChange={handleChange} />
+                </div>
+              </>
+            )}
           </div>
+
+          {formData.subjectType && (
+            <MarkComponentsBuilder
+              subjectType={formData.subjectType}
+              enabled={useCustomComponents}
+              onToggle={(enabled) => {
+                setUseCustomComponents(enabled);
+                setComponentError("");
+                if (enabled && markComponents.length === 0) {
+                  setMarkComponents(buildStarterComponents(formData.subjectType));
+                }
+              }}
+              components={markComponents}
+              onChange={(next) => {
+                setMarkComponents(next);
+                if (componentError) setComponentError("");
+              }}
+              error={componentError}
+            />
+          )}
 
           {marksSummary && (
             <div className="es-summary">

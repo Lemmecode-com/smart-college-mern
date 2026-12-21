@@ -1,6 +1,22 @@
 const mongoose = require("mongoose");
 const { RESULT_STATUS } = require("../utils/constants");
 
+const resultComponentMarkSchema = new mongoose.Schema(
+  {
+    key: { type: String, required: true, trim: true },
+    label: { type: String, trim: true },
+    bucket: {
+      type: String,
+      enum: ["INTERNAL", "EXTERNAL"],
+    },
+    marks: { type: Number, default: null },
+    maxMarks: { type: Number, default: null },
+    passMarks: { type: Number, default: null },
+    passed: { type: Boolean, default: null },
+  },
+  { _id: false },
+);
+
 /**
  * Snapshot of a single subject's calculated outcome inside a generated
  * SemesterResult. The `subject` reference is the source of truth for identity;
@@ -36,6 +52,11 @@ const subjectResultSchema = new mongoose.Schema(
 
     externalMarks: {
       type: Number,
+    },
+
+    componentMarks: {
+      type: [resultComponentMarkSchema],
+      default: undefined,
     },
 
     totalMarks: {

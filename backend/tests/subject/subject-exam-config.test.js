@@ -125,7 +125,7 @@ describe("SUB-TC-001 — Subject Exam / Marks Configuration", () => {
     expect(res.body.subject.passMarks).toBe(40);
   });
 
-  it("3. rejects a COMPOSITE subject type as invalid", async () => {
+  it("3. creates a COMPOSITE (Both Theory & Practical) subject successfully", async () => {
     const { agent, course } = await baseSetup();
 
     const res = await agent
@@ -139,11 +139,16 @@ describe("SUB-TC-001 — Subject Exam / Marks Configuration", () => {
         subjectType: "COMPOSITE",
         internalMaxMarks: 40,
         externalMaxMarks: 60,
-        passMarks: 50,
+        passMarks: 45,
       })
-      .expect(400);
+      .expect(201);
 
-    expect(res.body.error.code).toBe("INVALID_SUBJECT_TYPE");
+    expect(res.body.subject.subjectType).toBe("COMPOSITE");
+    expect(res.body.subject.internalMaxMarks).toBe(40);
+    expect(res.body.subject.externalMaxMarks).toBe(60);
+    expect(res.body.subject.passMarks).toBe(45);
+    expect(res.body.subject.internalPassMarks).toBeUndefined();
+    expect(res.body.subject.externalPassMarks).toBeUndefined();
   });
 
   it("4. rejects negative marks", async () => {
@@ -472,5 +477,65 @@ describe("SUB-TC-001 — Subject Exam / Marks Configuration", () => {
       .expect(403);
 
     expect(res.body.error.code).toBe("FORBIDDEN_ROLE");
+  });
+
+  it("14. rejects COMPOSITE when passMarks exceeds internalMaxMarks + externalMaxMarks", async () => {
+    const { agent, course } = await baseSetup();
+
+    const res = await agent
+      .post("/api/subjects")
+      .send({
+        course_id: course._id,
+        name: "Invalid Composite Pass",
+        code: `ICMP-${Date.now()}`,
+        semester: 2,
+        credits: 4,
+        subjectType: "COMPOSITE",
+        internalMaxMarks: 40,
+        externalMaxMarks: 60,
+        passMarks: 101,
+      })
+      .expect(400);
+
+    expect(res.body.error.code).toBe("PASS_EXCEEDS_MAX");
+  });
+
+  it("15. updating THEORY subject to COMPOSITE stores composite marks and clears internalPassMarks/externalPassMarks", async () => {
+    const { agent, course } = await baseSetup();
+
+    const createRes = await agent
+      .post("/api/subjects")
+      .send({
+        course_id: course._id,
+        name: "Switch To Composite",
+        code: `SWC-${Date.now()}`,
+        semester: 3,
+        credits: 4,
+        subjectType: "THEORY",
+        internalMaxMarks: 30,
+        externalMaxMarks: 70,
+        internalPassMarks: 12,
+        externalPassMarks: 28,
+      })
+      .expect(201);
+
+    const subjectId = createRes.body.subject._id;
+
+    const updateRes = await agent
+      .put(`/api/subjects/${subjectId}`)
+      .send({
+        subjectType: "COMPOSITE",
+        internalMaxMarks: 40,
+        externalMaxMarks: 60,
+        passMarks: 40,
+      })
+      .expect(200);
+
+    expect(updateRes.body.subjectType).toBe("COMPOSITE");
+    expect(updateRes.body.internalMaxMarks).toBe(40);
+    expect(updateRes.body.externalMaxMarks).toBe(60);
+    expect(updateRes.body.passMarks).toBe(40);
+    expect(updateRes.body.internalPassMarks).toBeUndefined();
+    expect(updateRes.body.externalPassMarks).toBeUndefined();
   });
 });

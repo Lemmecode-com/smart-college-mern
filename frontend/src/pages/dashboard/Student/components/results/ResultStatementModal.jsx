@@ -382,6 +382,16 @@ export default function ResultStatementModal({
                             </td>
                             <td>
                               <span className="rsm-sub-name">{sub.subjectName}</span>
+                              {Array.isArray(sub.componentMarks) && sub.componentMarks.length > 0 && (
+                                <div style={{ fontSize: "0.7rem", color: "#475569", marginTop: "2px" }}>
+                                  {sub.componentMarks
+                                    .map(
+                                      (c) =>
+                                        `${c.label}: ${c.marks ?? "—"}/${c.maxMarks ?? "—"}`,
+                                    )
+                                    .join(" • ")}
+                                </div>
+                              )}
                             </td>
                             <td>
                               <span className="rsm-sub-type">{sub.formattedType}</span>

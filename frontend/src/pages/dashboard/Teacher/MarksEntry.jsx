@@ -424,11 +424,26 @@ export default function MarksEntry() {
       const rosterData = data?.data || data;
       setRoster(rosterData);
 
+      const rosterComponents = Array.isArray(rosterData?.markComponents)
+        ? rosterData.markComponents
+        : [];
       const initialMarks = {};
       for (const entry of rosterData?.roster || []) {
+        const compEntryMap = {};
+        if (rosterComponents.length > 0) {
+          const existingCompMap = new Map(
+            (entry.marks?.componentMarks || []).map((c) => [c.key, c.marks]),
+          );
+          for (const comp of rosterComponents) {
+            compEntryMap[comp.key] = existingCompMap.has(comp.key)
+              ? (existingCompMap.get(comp.key) ?? "")
+              : "";
+          }
+        }
         initialMarks[String(entry.studentId)] = {
           internalMarks: entry.marks?.internalMarks ?? "",
           externalMarks: entry.marks?.externalMarks ?? "",
+          componentMarks: compEntryMap,
         };
       }
       setMarksMap(initialMarks);
@@ -489,6 +504,25 @@ export default function MarksEntry() {
     setSaveError(null);
   };
 
+  const handleComponentMarkChange = (studentId, compKey, value) => {
+    setMarksMap((prev) => {
+      const current = prev[String(studentId)] || {};
+      return {
+        ...prev,
+        [String(studentId)]: {
+          ...current,
+          componentMarks: {
+            ...(current.componentMarks || {}),
+            [compKey]: value,
+          },
+        },
+      };
+    });
+    setHasUnsavedChanges(true);
+    setSaveSuccess(false);
+    setSaveError(null);
+  };
+
   const handleSave = async () => {
     // 1. Synchronous mutex: drop any duplicate/concurrent clicks immediately
     if (isSavingRef.current || saving) {
@@ -505,9 +539,35 @@ export default function MarksEntry() {
       return;
     }
 
+    const customComponents = Array.isArray(roster.markComponents)
+      ? roster.markComponents
+      : [];
+    const hasCustomComponents = customComponents.length > 0;
+
     // Client-side marks bounds validation against snapshot max marks
     for (const entry of roster.roster) {
       const studentMarks = marksMap[String(entry.studentId)] || {};
+      if (hasCustomComponents) {
+        const compMarksObj = studentMarks.componentMarks || {};
+        for (const comp of customComponents) {
+          const rawVal = compMarksObj[comp.key];
+          if (rawVal !== "" && rawVal !== null && rawVal !== undefined) {
+            const val = Number(rawVal);
+            if (isNaN(val) || val < 0) {
+              toast.error(`Invalid ${comp.label} marks for ${entry.fullName}`);
+              return;
+            }
+            if (val > comp.maxMarks) {
+              toast.error(
+                `${comp.label} marks for ${entry.fullName} cannot exceed maximum (${comp.maxMarks})`,
+              );
+              return;
+            }
+          }
+        }
+        continue;
+      }
+
       if (
         studentMarks.internalMarks !== "" &&
         studentMarks.internalMarks !== null &&
@@ -555,21 +615,38 @@ export default function MarksEntry() {
     const marksPayload = [];
     for (const entry of roster.roster) {
       const studentMarks = marksMap[String(entry.studentId)] || {};
-      marksPayload.push({
-        studentId: entry.studentId,
-        internalMarks:
-          studentMarks.internalMarks !== "" &&
-          studentMarks.internalMarks !== null &&
-          studentMarks.internalMarks !== undefined
-            ? Number(studentMarks.internalMarks)
-            : null,
-        externalMarks:
-          studentMarks.externalMarks !== "" &&
-          studentMarks.externalMarks !== null &&
-          studentMarks.externalMarks !== undefined
-            ? Number(studentMarks.externalMarks)
-            : null,
-      });
+      if (hasCustomComponents) {
+        const compMarksObj = studentMarks.componentMarks || {};
+        marksPayload.push({
+          studentId: entry.studentId,
+          componentMarks: customComponents.map((comp) => {
+            const rawVal = compMarksObj[comp.key];
+            return {
+              key: comp.key,
+              marks:
+                rawVal !== "" && rawVal !== null && rawVal !== undefined
+                  ? Number(rawVal)
+                  : null,
+            };
+          }),
+        });
+      } else {
+        marksPayload.push({
+          studentId: entry.studentId,
+          internalMarks:
+            studentMarks.internalMarks !== "" &&
+            studentMarks.internalMarks !== null &&
+            studentMarks.internalMarks !== undefined
+              ? Number(studentMarks.internalMarks)
+              : null,
+          externalMarks:
+            studentMarks.externalMarks !== "" &&
+            studentMarks.externalMarks !== null &&
+            studentMarks.externalMarks !== undefined
+              ? Number(studentMarks.externalMarks)
+              : null,
+        });
+      }
     }
 
     try {
@@ -783,74 +860,120 @@ export default function MarksEntry() {
                         <th>Sr. No.</th>
                         <th>Student Name</th>
                         <th>Enrollment No.</th>
-                        <th>Internal Marks</th>
-                        {(roster.subjectType === "THEORY" || roster.subjectType === "COMPOSITE") && (
-                          <th>External Marks</th>
+                        {Array.isArray(roster.markComponents) && roster.markComponents.length > 0 ? (
+                          roster.markComponents.map((comp) => (
+                            <th key={comp.key}>
+                              {comp.label}
+                              <div style={{ fontSize: "0.7rem", fontWeight: 500, color: "var(--me-slate-400)" }}>
+                                Max {comp.maxMarks} ({comp.bucket === "EXTERNAL" ? "Ext" : "Int"})
+                              </div>
+                            </th>
+                          ))
+                        ) : (
+                          <>
+                            <th>Internal Marks</th>
+                            {(roster.subjectType === "THEORY" || roster.subjectType === "COMPOSITE") && (
+                              <th>External Marks</th>
+                            )}
+                          </>
                         )}
                         <th>Total</th>
                         <th>Status</th>
                       </tr>
                     </thead>
                   <tbody>
-                    {roster.roster.map((entry, index) => (
-                      <tr key={entry.studentId}>
-                        <td>{index + 1}</td>
-                        <td>{entry.fullName}</td>
-                        <td>{entry.enrollmentNumber || entry.rollNumber || "N/A"}</td>
-                        <td>
-                          <input
-                            type="number"
-                            className="form-input"
-                            style={{ maxWidth: 120 }}
-                            min="0"
-                            max={roster.internalMaxMarks ?? undefined}
-                            placeholder={roster.internalMaxMarks !== undefined ? `Max ${roster.internalMaxMarks}` : "0"}
-                            value={marksMap[String(entry.studentId)]?.internalMarks ?? ""}
-                            disabled={saving}
-                            onChange={(e) =>
-                              handleMarksChange(entry.studentId, "internalMarks", e.target.value)
-                            }
-                          />
-                        </td>
-                         {(roster.subjectType === "THEORY" || roster.subjectType === "COMPOSITE") && (
-                           <td>
-                             <input
-                               type="number"
-                               className="form-input"
-                               style={{ maxWidth: 120 }}
-                               min="0"
-                               max={roster.externalMaxMarks ?? undefined}
-                               placeholder={roster.externalMaxMarks !== undefined ? `Max ${roster.externalMaxMarks}` : "0"}
-                               value={marksMap[String(entry.studentId)]?.externalMarks ?? ""}
-                               disabled={saving}
-                               onChange={(e) =>
-                                 handleMarksChange(entry.studentId, "externalMarks", e.target.value)
-                               }
-                             />
-                           </td>
-                         )}
-                         <td>
-                           {entry.calculation?.totalMarks ?? "-"}
-                         </td>
-                         <td>
-                           {entry.calculation?.status ? (
-                             <span
-                               className={`badge-me ${
-                                 entry.calculation.status === "PASS"
-                                   ? "badge-pass"
-                                   : entry.calculation.status === "FAIL"
-                                   ? "badge-fail"
-                                   : "badge-incomplete"
-                               }`}
-                             >
-                               {entry.calculation.status}
-                             </span>
-                           ) : (
-                             <span className="badge-me badge-incomplete">INCOMPLETE</span>
-                           )}
-                         </td>
-                       </tr>
-                    ))}
+                    {roster.roster.map((entry, index) => {
+                      const hasCustomComponents =
+                        Array.isArray(roster.markComponents) && roster.markComponents.length > 0;
+                      return (
+                        <tr key={entry.studentId}>
+                          <td>{index + 1}</td>
+                          <td>{entry.fullName}</td>
+                          <td>{entry.enrollmentNumber || entry.rollNumber || "N/A"}</td>
+                          {hasCustomComponents ? (
+                            roster.markComponents.map((comp) => (
+                              <td key={comp.key}>
+                                <input
+                                  type="number"
+                                  className="form-input"
+                                  style={{ maxWidth: 110 }}
+                                  min="0"
+                                  max={comp.maxMarks ?? undefined}
+                                  placeholder={`Max ${comp.maxMarks}`}
+                                  aria-label={`${comp.label} for ${entry.fullName}`}
+                                  value={
+                                    marksMap[String(entry.studentId)]?.componentMarks?.[comp.key] ?? ""
+                                  }
+                                  disabled={saving}
+                                  onChange={(e) =>
+                                    handleComponentMarkChange(
+                                      entry.studentId,
+                                      comp.key,
+                                      e.target.value,
+                                    )
+                                  }
+                                />
+                              </td>
+                            ))
+                          ) : (
+                            <>
+                              <td>
+                                <input
+                                  type="number"
+                                  className="form-input"
+                                  style={{ maxWidth: 120 }}
+                                  min="0"
+                                  max={roster.internalMaxMarks ?? undefined}
+                                  placeholder={roster.internalMaxMarks !== undefined ? `Max ${roster.internalMaxMarks}` : "0"}
+                                  value={marksMap[String(entry.studentId)]?.internalMarks ?? ""}
+                                  disabled={saving}
+                                  onChange={(e) =>
+                                    handleMarksChange(entry.studentId, "internalMarks", e.target.value)
+                                  }
+                                />
+                              </td>
+                              {(roster.subjectType === "THEORY" || roster.subjectType === "COMPOSITE") && (
+                                <td>
+                                  <input
+                                    type="number"
+                                    className="form-input"
+                                    style={{ maxWidth: 120 }}
+                                    min="0"
+                                    max={roster.externalMaxMarks ?? undefined}
+                                    placeholder={roster.externalMaxMarks !== undefined ? `Max ${roster.externalMaxMarks}` : "0"}
+                                    value={marksMap[String(entry.studentId)]?.externalMarks ?? ""}
+                                    disabled={saving}
+                                    onChange={(e) =>
+                                      handleMarksChange(entry.studentId, "externalMarks", e.target.value)
+                                    }
+                                  />
+                                </td>
+                              )}
+                            </>
+                          )}
+                          <td>
+                            {entry.calculation?.totalMarks ?? "-"}
+                          </td>
+                          <td>
+                            {entry.calculation?.status ? (
+                              <span
+                                className={`badge-me ${
+                                  entry.calculation.status === "PASS"
+                                    ? "badge-pass"
+                                    : entry.calculation.status === "FAIL"
+                                    ? "badge-fail"
+                                    : "badge-incomplete"
+                                }`}
+                              >
+                                {entry.calculation.status}
+                              </span>
+                            ) : (
+                              <span className="badge-me badge-incomplete">INCOMPLETE</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                   
                 </table>

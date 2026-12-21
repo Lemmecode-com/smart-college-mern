@@ -568,7 +568,7 @@ export default function ViewExam() {
     key: "marks",
     label: "Max Marks Config",
     sortable: false,
-    width: "170px",
+    width: "190px",
     render: (examSubject) => (
       <span className="marks-text">
         {examSubject.internalMaxMarks !== undefined &&
@@ -579,6 +579,10 @@ export default function ViewExam() {
 
         {examSubject.passMarks !== undefined &&
           ` / Pass: ${examSubject.passMarks}`}
+
+        {Array.isArray(examSubject.markComponents) &&
+          examSubject.markComponents.length > 0 &&
+          ` (${examSubject.markComponents.length} fields)`}
 
         {examSubject.internalMaxMarks === undefined &&
           examSubject.externalMaxMarks === undefined &&

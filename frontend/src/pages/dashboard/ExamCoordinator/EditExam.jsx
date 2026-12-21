@@ -6,6 +6,7 @@ import Breadcrumb from "../../../components/Breadcrumb";
 import ApiError from "../../../components/ApiError";
 import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
+import { formatSubjectType } from "../../../utils/resultFormatters.util";
 import { getEligibleBacklogSubjects } from "../../../api/exam";
 
 import {
@@ -962,7 +963,9 @@ export default function EditExam() {
                                         <span className="subject-name">{subject.name}</span>
                                         <span className="pill pill-slate ms-2">{subject.code}</span>
                                         <span className="pill pill-cyan ms-1">REGULAR</span>
-                                        <span className="pill pill-slate ms-1">{subject.subjectType || "N/A"}</span>
+                                        <span className="pill pill-slate ms-1">
+                                          {subject.subjectType ? formatSubjectType(subject.subjectType) : "N/A"}
+                                        </span>
                                       </div>
                                       <span className="subject-credits">
                                         Credits: {subject.credits}
@@ -1032,7 +1035,9 @@ export default function EditExam() {
                                           <span className="pill pill-warning ms-1">
                                             BACKLOG (Sem {subject.originalSemester || subject.semester})
                                           </span>
-                                          <span className="pill pill-slate ms-1">{subject.subjectType || "N/A"}</span>
+                                          <span className="pill pill-slate ms-1">
+                                          {subject.subjectType ? formatSubjectType(subject.subjectType) : "N/A"}
+                                        </span>
                                         </div>
                                         <div className="d-flex align-items-center gap-2">
                                           {subject.studentCount !== undefined && (

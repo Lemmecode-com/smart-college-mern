@@ -1,5 +1,22 @@
 const mongoose = require("mongoose");
 
+const studentComponentMarkSchema = new mongoose.Schema(
+  {
+    key: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    marks: {
+      type: Number,
+      required: false,
+      min: [0, "Marks cannot be negative"],
+      default: null,
+    },
+  },
+  { _id: false },
+);
+
 const studentMarksSchema = new mongoose.Schema(
   {
     college_id: {
@@ -36,6 +53,11 @@ const studentMarksSchema = new mongoose.Schema(
       type: Number,
       required: false,
       min: [0, "Marks cannot be negative"],
+    },
+
+    componentMarks: {
+      type: [studentComponentMarkSchema],
+      default: undefined,
     },
 
     createdBy: {

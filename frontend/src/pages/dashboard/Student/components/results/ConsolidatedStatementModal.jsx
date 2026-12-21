@@ -16,6 +16,7 @@ import { formatDate } from "../../../../../utils/format";
 import {
   formatMark,
   formatMarksRatio,
+  formatSubjectType,
   getResultStatusLabel,
 } from "../../../../../utils/resultFormatters.util";
 import { generateConsolidatedStatementFilename } from "../../../../../utils/resultStatementDataMapper";
@@ -421,7 +422,7 @@ export default function ConsolidatedStatementModal({
                                   <span className="csm-sub-name">{sub.subjectName}</span>
                                 </td>
                                 <td>
-                                  <span className="csm-sub-type">{sub.subjectType}</span>
+                                  <span className="csm-sub-type">{formatSubjectType(sub.subjectType)}</span>
                                 </td>
                                 <td className="align-right">{internalDisplay}</td>
                                 <td className="align-right">{externalDisplay}</td>
@@ -502,7 +503,7 @@ export default function ConsolidatedStatementModal({
                             <span className="csm-sub-name">{backlog.subjectName}</span>
                           </td>
                           <td>
-                            <span className="csm-sub-type">{backlog.subjectType || "THEORY"}</span>
+                            <span className="csm-sub-type">{formatSubjectType(backlog.subjectType || "THEORY")}</span>
                           </td>
                           <td className="align-center">
                             Semester {backlog.originalSemester ?? "—"}

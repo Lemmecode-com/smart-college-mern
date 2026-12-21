@@ -12,6 +12,7 @@ import Breadcrumb from "../../../components/Breadcrumb";
 import Pagination from "../../../components/Pagination";
 import PageHeader from "../../../components/PageHeader";
 import useRole from "../../../hooks/useRole";
+import { formatSubjectType } from "../../../utils/resultFormatters.util";
 
 import ConfirmModal from "../../../components/ConfirmModal";
 import ActionIconButton from "../../../components/common/ActionIconButton";
@@ -692,7 +693,7 @@ if (loading) {
               {subject.subjectType && (
                 <div className="subject-type-row">
                   <span className="subject-type-badge">
-                    {subject.subjectType}
+                    {formatSubjectType(subject.subjectType)}
                   </span>
                 </div>
               )}
