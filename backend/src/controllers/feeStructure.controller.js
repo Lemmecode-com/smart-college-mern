@@ -787,7 +787,14 @@ exports.getFeeStructureById = async (req, res) => {
     const feeStructure = await FeeStructure.findOne({
       _id: feeStructureId,
       college_id: req.college_id,
-    }).populate("course_id", "name");
+    }).populate({
+      path: "course_id",
+      select: "name department_id",
+      populate: {
+        path: "department_id",
+        select: "name",
+      },
+    });
 
     if (!feeStructure) {
       throw new AppError(

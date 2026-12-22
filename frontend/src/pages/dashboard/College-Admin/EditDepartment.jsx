@@ -7,12 +7,12 @@ import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
 import ApiError from "../../../components/ApiError";
 import { logger } from "../../../utils/logger";
+import { showSuccess } from "../../../utils/toast";
 
 import {
   FaBuilding,
   FaSave,
   FaArrowLeft,
-  FaCheckCircle,
   FaInfoCircle,
   FaGraduationCap,
   FaChalkboardTeacher,
@@ -71,7 +71,6 @@ export default function EditDepartment() {
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
   const [showHelp, setShowHelp] = useState(false);
   const [touched, setTouched] = useState({});
@@ -195,7 +194,6 @@ export default function EditDepartment() {
       const autoCode = generateCode(originalData.name || "");
       setIsAutoCode(originalData.code === autoCode);
       setError("");
-      setSuccess("");
       setTouched({});
     }
   };
@@ -221,7 +219,6 @@ export default function EditDepartment() {
     e.preventDefault();
     setSaving(true);
     setError("");
-    setSuccess("");
 
     // Basic validation
     if (!formData.name || !formData.code || formData.programsOffered.length === 0) {
@@ -258,8 +255,8 @@ export default function EditDepartment() {
         sanctionedStudentIntake: Number(formData.sanctionedStudentIntake)
       });
 
-      setSuccess("Department updated successfully!");
-      
+      showSuccess("Department updated successfully!");
+
       setTimeout(() => {
         navigate("/departments");
       }, 1500);
@@ -411,14 +408,6 @@ export default function EditDepartment() {
           <FaExclamationTriangle className="me-2 flex-shrink-0" size={20} />
           <div><strong>Error:</strong> {error}</div>
           <button type="button" className="btn-close" onClick={() => setError("")}></button>
-        </div>
-      )}
-      
-      {success && (
-        <div className="alert alert-success d-flex align-items-center alert-dismissible fade show mb-3 mb-md-4 animate-slide-down" role="alert">
-          <FaCheckCircle className="me-2 flex-shrink-0" size={20} />
-          <div><strong>Success!</strong> {success}</div>
-          <button type="button" className="btn-close" onClick={() => setSuccess("")}></button>
         </div>
       )}
 

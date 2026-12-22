@@ -5,6 +5,11 @@ import MockAdapter from "axios-mock-adapter";
 import api from "../../api/axios";
 import AddCourse from "../../pages/dashboard/College-Admin/AddCourse";
 import { AuthContext } from "../../auth/AuthContext";
+import { showSuccess } from "../../utils/toast";
+
+vi.mock("../../utils/toast", () => ({
+  showSuccess: vi.fn(),
+}));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.React = React;
@@ -164,7 +169,8 @@ describe("AddCourse — Department Intake Quota Display & Client Validation (#59
 
     expect(postedPayload).not.toBeNull();
     expect(postedPayload.maxStudents).toBe(30);
-    expect(container.textContent).toContain("Course created successfully!");
+    expect(showSuccess).toHaveBeenCalledTimes(1);
+    expect(showSuccess).toHaveBeenCalledWith("Course created successfully!");
   });
 
   it("generates distinct auto codes for similar course names and supports Manual code entry", async () => {

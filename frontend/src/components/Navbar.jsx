@@ -7,6 +7,7 @@ import { getDashboardPath } from "../components/Sidebar/config/navigation.config
 import {
   FaBell,
   FaCheck,
+  FaCheckDouble,
   FaBars,
   FaUser,
   FaSignOutAlt,
@@ -62,16 +63,18 @@ export default function NavbarComponent({
   const positionDropdown = (triggerRef, menuRef, setMenuStyle) => {
     if (!triggerRef.current || !menuRef.current) return;
     const triggerRect = triggerRef.current.getBoundingClientRect();
-    const menuRect = menuRef.current.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
+    const viewportWidth = document.documentElement.clientWidth;
     const safeMargin = 8;
 
     let left = triggerRect.left;
     let top = triggerRect.bottom + 8;
 
+    const menuWidth = menuRef.current.offsetWidth;
+    const menuHeight = menuRef.current.offsetHeight;
+
     // Ensure dropdown doesn't overflow right edge
-    if (left + menuRect.width > viewportWidth - safeMargin) {
-      left = viewportWidth - safeMargin - menuRect.width;
+    if (left + menuWidth > viewportWidth - safeMargin) {
+      left = viewportWidth - safeMargin - menuWidth;
     }
 
     // Ensure dropdown doesn't overflow left edge
@@ -80,9 +83,11 @@ export default function NavbarComponent({
     }
 
     // Ensure dropdown doesn't overflow bottom
-    if (top + menuRect.height > window.innerHeight - safeMargin) {
-      top = triggerRect.top - menuRect.height - 8;
+    if (top + menuHeight > window.innerHeight - safeMargin) {
+      top = triggerRect.top - menuHeight - 8;
     }
+
+    top = Math.max(safeMargin, top);
 
     setMenuStyle({
       position: "fixed",
@@ -93,10 +98,10 @@ export default function NavbarComponent({
   };
 
   useEffect(() => {
-    if (notifOpen && notifTriggerRef.current && notifMenuRef.current) {
+    if (notifOpen) {
       positionDropdown(notifTriggerRef, notifMenuRef, setNotifMenuStyle);
     }
-  }, [notifOpen]);
+  }, [notifOpen, fetchingNotes, notes]);
 
   useEffect(() => {
     if (profileOpen && profileTriggerRef.current && profileMenuRef.current) {
@@ -696,18 +701,20 @@ export default function NavbarComponent({
                 <Dropdown.Header className="dropdown-header d-flex justify-content-between align-items-center">
                   <span className="mb-0">🔔 Unread Notifications</span>
                   {notes.length > 0 && (
-                    <button
-                      className="btn btn-sm btn-link text-primary p-0 notification-mark-all-btn"
-                      onClick={markAllAsRead}
-                      aria-label="Mark all as read"
-                    >
-                      Mark all read
-                    </button>
+                <button
+                  type="button"
+                  className="notification-mark-all-btn"
+                  onClick={markAllAsRead}
+                  aria-label="Mark all as read"
+                >
+                  <FaCheckDouble aria-hidden="true" />
+                  Mark Read All
+                </button>
                   )}
                 </Dropdown.Header>
 
                 {/* Body */}
-                <div className="p-2">
+                <div className="notification-list p-2">
                   {fetchingNotes ? (
                     <div className="notification-loading">
                       <div
