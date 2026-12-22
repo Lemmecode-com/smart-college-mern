@@ -1423,7 +1423,7 @@ export const navigationConfig = {
           {
             path: "/timetable/list",
             icon: FaListOl,
-            label: "View Timetables",
+            label: "Timetable Management",
             exact: true,
           },
           {

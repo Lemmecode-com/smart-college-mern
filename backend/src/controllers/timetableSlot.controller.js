@@ -29,6 +29,8 @@ exports.addSlot = async (req, res, next) => {
     } = req.body;
 
     const normalizedSlotDivision = division?.trim().toUpperCase() || null;
+    const normalizedRoom =
+      room !== undefined && room !== null ? String(room).trim().toUpperCase() : room;
 
     const collegeId = req.college_id;
 
@@ -179,7 +181,7 @@ exports.addSlot = async (req, res, next) => {
       day,
       startTime,
       endTime,
-      room,
+      room: normalizedRoom,
       slotType,
       division: slotDivision,
     });
@@ -263,6 +265,9 @@ exports.updateSlot = async (req, res, next) => {
     const updateData = { ...req.body };
     if (!updateData.division && timetable.division) {
       updateData.division = timetable.division;
+    }
+    if (updateData.room !== undefined && updateData.room !== null) {
+      updateData.room = String(updateData.room).trim().toUpperCase();
     }
 
     /* ================= SEMESTER VALIDATION ON SUBJECT CHANGE ================= */

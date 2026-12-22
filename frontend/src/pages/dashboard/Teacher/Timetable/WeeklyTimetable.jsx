@@ -213,6 +213,7 @@ export default function WeeklyTimetable() {
   const [isRetrying, setIsRetrying] = useState(false);
   const [timetableIdForSchedule, setTimetableIdForSchedule] = useState(null);
   const [isNavigating, setIsNavigating] = useState(false);
+  const [hasNavigatedWeek, setHasNavigatedWeek] = useState(false);
 
   // Date range state for navigation
   const [dateRange, setDateRange] = useState(() => {
@@ -418,16 +419,24 @@ export default function WeeklyTimetable() {
     const effectiveTimetableId = timetableId || timetableIdForSchedule;
 
     try {
+      setHasNavigatedWeek(true);
       setIsNavigating(true);
       setLoading(true);
       setError(null);
 
       const res = await api.get(`/timetable/${effectiveTimetableId}/schedule`, {
-        params: { startDate, endDate },
+        params: {
+          startDate,
+          endDate,
+          ...(includeArchived ? { includeArchived: true } : {}),
+        },
       });
 
-      const scheduleObj = res.data?.data || {};
-      const schedule = scheduleObj.schedule || [];
+      const scheduleObj =
+        res.data?.schedule !== undefined ? res.data : res.data?.data || {};
+      const schedule = Array.isArray(scheduleObj.schedule)
+        ? scheduleObj.schedule
+        : [];
       const timetableData = scheduleObj.timetable || null;
 
       if (timetableData) {
@@ -571,10 +580,14 @@ export default function WeeklyTimetable() {
     setModalError("");
 
     try {
+      const payload = {
+        ...form,
+        room: form.room ? form.room.trim().toUpperCase() : "",
+      };
       if (editSlot) {
-        await api.put(`/timetable/slot/${editSlot._id}`, form);
+        await api.put(`/timetable/slot/${editSlot._id}`, payload);
       } else {
-        await api.post("/timetable/slot", form);
+        await api.post("/timetable/slot", payload);
       }
 
       setShowModal(false);
@@ -582,7 +595,11 @@ export default function WeeklyTimetable() {
         editSlot ? "Slot updated successfully!" : "Slot added successfully!",
         { position: "top-right", autoClose: 3000, icon: <FaCheckCircle /> }
       );
-      await refreshWeekly();
+      if (hasNavigatedWeek) {
+        await fetchScheduleForDateRange(dateRange.startDate, dateRange.endDate);
+      } else {
+        await refreshWeekly();
+      }
     } catch (err) {
       const errorMsg = err.response?.data?.message || "Cannot modify published timetable or only HOD has access.";
       setModalError(errorMsg);
@@ -613,7 +630,11 @@ export default function WeeklyTimetable() {
     try {
       await api.delete(`/timetable/slot/${confirmModal.slotId}`);
       toast.success("Slot deleted successfully!", { position: "top-right", autoClose: 3000, icon: <FaCheckCircle /> });
-      await refreshWeekly();
+      if (hasNavigatedWeek) {
+        await fetchScheduleForDateRange(dateRange.startDate, dateRange.endDate);
+      } else {
+        await refreshWeekly();
+      }
       setConfirmModal({ ...confirmModal, slotId: null, isOpen: false });
     } catch (err) {
       const errorMsg = err.response?.data?.message || "Delete failed. Only HOD can delete slots or timetable may be published.";
@@ -701,6 +722,7 @@ export default function WeeklyTimetable() {
                 <Breadcrumb
                   items={[
                     { label: "Dashboard", path: "/hod/dashboard" },
+                    { label: "Timetable Management", path: "/timetable/list" },
                     { label: "View Timetable" },
                   ]}
                 />
@@ -1527,8 +1549,9 @@ export default function WeeklyTimetable() {
 
                       <FormField label="Room Number" icon={<FaDoorOpen />}>
                         <input
-                          type="text" placeholder="e.g., A-101, Lab-2" value={form.room}
-                          onChange={(e) => setForm({ ...form, room: e.target.value })} style={inputStyle}
+                          type="text" placeholder="e.g., A-101, LAB-2" value={form.room}
+                          onChange={(e) => setForm({ ...form, room: e.target.value.toUpperCase() })}
+                          style={{ ...inputStyle, textTransform: "uppercase" }}
                         />
                       </FormField>
 

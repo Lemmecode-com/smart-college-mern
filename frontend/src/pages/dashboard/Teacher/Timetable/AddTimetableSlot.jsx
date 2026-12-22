@@ -255,7 +255,11 @@ export default function AddTimetableSlot() {
   const handleChange = (e) => {
     setSubmitError("");
     setSuccess("");
-    setForm({ ...form, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    setForm({
+      ...form,
+      [name]: name === "room" ? value.toUpperCase() : value,
+    });
   };
 
   /* ================= SUBMIT ================= */
@@ -268,6 +272,7 @@ export default function AddTimetableSlot() {
     try {
       await api.post("/timetable/slot", {
         ...form,
+        room: form.room ? form.room.trim().toUpperCase() : "",
         startTime: form.startTime,
         endTime: form.endTime,
       });

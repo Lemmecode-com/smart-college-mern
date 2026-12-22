@@ -89,11 +89,25 @@ const TimetableExceptionSchema = new mongoose.Schema(
         type: mongoose.Schema.Types.ObjectId,
         ref: "Teacher",
       },
-      room: String,
+      room: {
+        type: String,
+        trim: true,
+        set: (v) => {
+          if (v === null || v === undefined || v === "") return v;
+          return String(v).trim().toUpperCase();
+        },
+      },
     },
 
     // For ROOM_CHANGE exceptions
-    newRoom: String,
+    newRoom: {
+      type: String,
+      trim: true,
+      set: (v) => {
+        if (v === null || v === undefined || v === "") return v;
+        return String(v).trim().toUpperCase();
+      },
+    },
 
     // For TEACHER_CHANGE exceptions
     substituteTeacher: {
