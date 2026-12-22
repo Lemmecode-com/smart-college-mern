@@ -343,38 +343,12 @@ exports.generateSchedule = async (
     const originalStart = new Date(start);
     const originalEnd = new Date(end);
 
-    // Check if requested range overlaps with timetable dates
-    if (timetable.startDate && timetable.endDate) {
-      const timetableStart = new Date(timetable.startDate);
-      const timetableEnd = new Date(timetable.endDate);
-
-      // If range is completely before timetable start, trim to first week
-      if (end < timetableStart) {
-        // Set to start from timetable start
-        start.setTime(timetableStart.getTime());
-        // Keep the same duration (7 days for a week)
-        const durationMs =
-          new Date(endDate).getTime() - new Date(startDate).getTime();
-        end.setTime(timetableStart.getTime() + durationMs);
-      }
-      // If range is completely after timetable end, trim to last week
-      else if (start > timetableEnd) {
-        // Set to end at timetable end
-        end.setTime(timetableEnd.getTime());
-        // Keep the same duration (7 days for a week)
-        const durationMs =
-          new Date(endDate).getTime() - new Date(startDate).getTime();
-        start.setTime(timetableEnd.getTime() - durationMs);
-      }
-      // Otherwise, just trim to timetable boundaries
-      else {
-        const effectiveStart = start < timetableStart ? timetableStart : start;
-        const effectiveEnd = end > timetableEnd ? timetableEnd : end;
-
-        start.setTime(effectiveStart.getTime());
-        end.setTime(effectiveEnd.getTime());
-      }
-    }
+    const timetableStartLocal = timetable.startDate
+      ? parseLocalDateSafe(timetable.startDate)
+      : null;
+    const timetableEndLocal = timetable.endDate
+      ? parseLocalDateSafe(timetable.endDate)
+      : null;
 
     // 2️⃣ Load all slots for this timetable
     const allSlots = await TimetableSlot.find({
@@ -493,8 +467,12 @@ exports.generateSchedule = async (
         continue;
       }
 
-      // If not a working day, check for extra classes
-      if (!isWorking) {
+      // If not a working day or outside timetable active dates, only include EXTRA classes
+      const isWithinPeriod =
+        (!timetableStartLocal || date >= timetableStartLocal) &&
+        (!timetableEndLocal || date <= timetableEndLocal);
+
+      if (!isWorking || !isWithinPeriod) {
         const extraExceptions = dateExceptions.filter(
           (exc) => exc.type === "EXTRA",
         );
@@ -505,12 +483,12 @@ exports.generateSchedule = async (
           scheduleArray.push({
             date: dateStr,
             dayName,
-            isWorkingDay: false,
+            isWorkingDay: isWorking,
             isExtraDay: true,
             slots: extraSlots,
           });
         }
-        // Skip non-working days without extra classes
+        // Skip regular recurring slots outside working days / active timetable dates
         continue;
       }
 

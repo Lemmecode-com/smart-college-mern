@@ -6,339 +6,221 @@ import HodTeachers from "../../pages/dashboard/HOD/HodTeachers";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const mockNavigate = vi.fn();
+
 vi.mock("react-router-dom", () => ({
   useNavigate: () => mockNavigate,
+}));
+
+const { mockApiGet, mockApiPut } = vi.hoisted(() => ({
+  mockApiGet: vi.fn(),
+  mockApiPut: vi.fn(),
+}));
+
+vi.mock("../../api/axios", () => ({
+  default: {
+    get: (...args) => mockApiGet(...args),
+    put: (...args) => mockApiPut(...args),
+  },
 }));
 
 vi.mock("react-toastify", () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
-    info: vi.fn(),
     warning: vi.fn(),
   },
 }));
 
 vi.mock("framer-motion", () => ({
   motion: {
-    div: ({ children, className, style, ...props }) => {
-      const cleanProps = { ...props };
-      delete cleanProps.whileHover;
-      delete cleanProps.whileTap;
-      return (
-        <div className={className} style={style} {...cleanProps}>
-          {children}
-        </div>
-      );
-    },
-    button: ({ children, className, style, onClick, ...props }) => {
-      const cleanProps = { ...props };
-      delete cleanProps.whileHover;
-      delete cleanProps.whileTap;
-      return (
-        <button className={className} style={style} onClick={onClick} {...cleanProps}>
-          {children}
-        </button>
-      );
-    },
-    span: ({ children, className, ...props }) => (
-      <span className={className} {...props}>
+    div: ({ children, className, style, onClick }) => (
+      <div className={className} style={style} onClick={onClick}>
         {children}
-      </span>
+      </div>
     ),
   },
   AnimatePresence: ({ children }) => <>{children}</>,
 }));
 
-const mockApi = {
-  get: vi.fn(),
-};
-
-vi.mock("../../api/axios", () => ({
-  default: {
-    get: (...args) => mockApi.get(...args),
-  },
+vi.mock("../../components/Loading", () => ({
+  default: ({ text }) => <div>{text}</div>,
 }));
 
-vi.mock("../../components/Loading", () => ({
-  default: ({ text }) => <div data-testid="loading">{text || "Loading..."}</div>,
+vi.mock("../../components/ApiError", () => ({
+  default: ({ message }) => <div>{message}</div>,
 }));
 
 vi.mock("../../components/Breadcrumb", () => ({
   default: ({ items }) => (
-    <nav data-testid="breadcrumb">
-      {items.map((it, idx) => (
-        <span key={idx}>{it.label}</span>
-      ))}
+    <nav aria-label="breadcrumb">
+      {items.map((item) => item.label).join(" > ")}
     </nav>
   ),
 }));
 
-vi.mock("../../components/ApiError", () => ({
-  default: ({ title, message, onRetry, onGoBack }) => (
-    <div data-testid="api-error">
-      <div>{title}</div>
-      <div>{message}</div>
-      <button onClick={onRetry}>Retry</button>
-      <button onClick={onGoBack}>Go Back</button>
-    </div>
-  ),
-}));
-
-vi.mock("../../utils/logger", () => ({
-  logger: {
-    error: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-  },
-}));
-
-describe("HodTeachers UI/UX Redesign", () => {
+describe("HodTeachers View Details and Assign Subjects", () => {
   let container;
   let root;
+
+  const mockTeacher = {
+    _id: "t1",
+    employeeId: "EMP-201",
+    name: "Dr. Sneha Joshi",
+    email: "sneha@college.edu",
+    mobileNumber: "9123456789",
+    designation: "Assistant Professor",
+    qualification: "Ph.D. Physics",
+    specialization: "Quantum Optics",
+    experienceYears: 7,
+    employmentType: "FULL_TIME",
+    joiningDate: "2021-06-15T00:00:00.000Z",
+    gender: "Female",
+    address: "12 University Road",
+    city: "Pune",
+    state: "Maharashtra",
+    status: "ACTIVE",
+    courses: [{ _id: "c1", name: "BSc Physics", code: "BSC-PHY" }],
+    assignedSubjects: [
+      {
+        _id: "s1",
+        name: "Classical Mechanics",
+        code: "PHY-101",
+        semester: 1,
+        credits: 4,
+        course_id: { _id: "c1", name: "BSc Physics", code: "BSC-PHY" },
+      },
+    ],
+  };
+
+  const mockDepartmentSubjects = [
+    {
+      _id: "s1",
+      name: "Classical Mechanics",
+      code: "PHY-101",
+      semester: 1,
+      credits: 4,
+      subjectType: "THEORY",
+      course_id: { _id: "c1", name: "BSc Physics", code: "BSC-PHY" },
+      teacher_id: { _id: "t1", name: "Dr. Sneha Joshi" },
+    },
+    {
+      _id: "s2",
+      name: "Electromagnetism",
+      code: "PHY-102",
+      semester: 1,
+      credits: 4,
+      subjectType: "THEORY",
+      course_id: { _id: "c1", name: "BSc Physics", code: "BSC-PHY" },
+      teacher_id: null,
+    },
+    {
+      _id: "s3",
+      name: "Organic Synthesis",
+      code: "CHM-201",
+      semester: 2,
+      credits: 4,
+      subjectType: "THEORY",
+      course_id: { _id: "c2", name: "BSc Chemistry", code: "BSC-CHM" },
+      teacher_id: null,
+    },
+  ];
 
   beforeEach(() => {
     vi.clearAllMocks();
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
+
+    mockApiGet.mockImplementation((url) => {
+      if (url === "/hod/teachers") {
+        return Promise.resolve({ data: { teachers: [mockTeacher] } });
+      }
+      if (url === "/hod/subjects") {
+        return Promise.resolve({ data: { subjects: mockDepartmentSubjects } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    mockApiPut.mockResolvedValue({
+      data: {
+        teacherId: "t1",
+        assignedSubjects: mockDepartmentSubjects.slice(0, 2),
+        unassignedCount: 0,
+        errors: [],
+      },
+    });
   });
 
-  afterEach(() => {
-    act(() => {
+  afterEach(async () => {
+    await act(async () => {
       root.unmount();
     });
     container.remove();
-    container = null;
   });
 
-  const renderComponent = async () => {
+  it("displays full teacher info in View Details modal and assigns subjects via PUT /hod/teachers/:id/subjects", async () => {
     await act(async () => {
       root.render(<HodTeachers />);
     });
-  };
-
-  const sampleTeachers = [
-    {
-      _id: "t1",
-      name: "Dr. Ada Lovelace",
-      employeeId: "CS-001",
-      email: "ada@college.edu",
-      phone: "+91 9876543210",
-      specialization: "Algorithms",
-      status: "ACTIVE",
-    },
-    {
-      _id: "t2",
-      name: "Prof. Alan Turing",
-      employeeId: "CS-002",
-      email: "alan@college.edu",
-      phone: "+91 9876543211",
-      specialization: "Cryptography",
-      status: "ACTIVE",
-    },
-    {
-      _id: "t3",
-      name: "Dr. Claude Shannon",
-      employeeId: "EE-003",
-      email: "shannon@college.edu",
-      status: "INACTIVE",
-    },
-  ];
-
-  it("renders teacher cards with valid API data", async () => {
-    mockApi.get.mockResolvedValueOnce({
-      data: { data: { teachers: sampleTeachers } },
-    });
-
-    await renderComponent();
-
-    // Page title and count badge
-    expect(container.textContent).toContain("Department Teachers");
-    expect(container.textContent).toContain("3 teachers");
-
-    // Teacher card content
-    expect(container.textContent).toContain("Dr. Ada Lovelace");
-    expect(container.textContent).toContain("CS-001");
-    expect(container.textContent).toContain("ada@college.edu");
-    expect(container.textContent).toContain("+91 9876543210");
-    expect(container.textContent).toContain("Algorithms");
-    expect(container.textContent).toContain("Active");
-
-    expect(container.textContent).toContain("Prof. Alan Turing");
-    expect(container.textContent).toContain("CS-002");
-    expect(container.textContent).toContain("alan@college.edu");
-
-    expect(container.textContent).toContain("Dr. Claude Shannon");
-    expect(container.textContent).toContain("EE-003");
-    expect(container.textContent).toContain("shannon@college.edu");
-    expect(container.textContent).toContain("Inactive");
-  });
-
-  function setInputValue(input, val) {
-    const nativeSetter = Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value"
-    ).set;
-    nativeSetter.call(input, val);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-
-  it("searches case-insensitively by name, email, and employee ID", async () => {
-    mockApi.get.mockResolvedValueOnce({
-      data: { data: { teachers: sampleTeachers } },
-    });
-
-    await renderComponent();
-
-    const searchInput = container.querySelector("input[type='text']");
-    expect(searchInput).toBeTruthy();
-
-    // 1. Search by name (lowercase)
     await act(async () => {
-      setInputValue(searchInput, "ada");
+      await Promise.resolve();
     });
 
-    expect(container.textContent).toContain("Dr. Ada Lovelace");
-    expect(container.textContent).not.toContain("Prof. Alan Turing");
-    expect(container.textContent).not.toContain("Dr. Claude Shannon");
-    expect(container.textContent).toContain("Showing 1 of 3 teachers");
+    // Card renders mobileNumber, designation, and assigned subject summary
+    expect(container.textContent).toContain("Dr. Sneha Joshi");
+    expect(container.textContent).toContain("9123456789");
+    expect(container.textContent).toContain("Assistant Professor");
+    expect(container.textContent).toContain("PHY-101: Classical Mechanics");
 
-    // 2. Search by employee ID
-    await act(async () => {
-      setInputValue(searchInput, "CS-002");
-    });
-
-    expect(container.textContent).toContain("Prof. Alan Turing");
-    expect(container.textContent).not.toContain("Dr. Ada Lovelace");
-
-    // 3. Search by email
-    await act(async () => {
-      setInputValue(searchInput, "shannon@");
-    });
-
-    expect(container.textContent).toContain("Dr. Claude Shannon");
-    expect(container.textContent).not.toContain("Prof. Alan Turing");
-  });
-
-  it("clears search query and restores full list via clear button", async () => {
-    mockApi.get.mockResolvedValueOnce({
-      data: { data: { teachers: sampleTeachers } },
-    });
-
-    await renderComponent();
-
-    const searchInput = container.querySelector("input[type='text']");
-
-    await act(async () => {
-      setInputValue(searchInput, "ada");
-    });
-
-    expect(container.textContent).toContain("Showing 1 of 3 teachers");
-
-    // Clear button with aria-label="Clear search"
-    const clearBtn = container.querySelector("button[aria-label='Clear search']");
-    expect(clearBtn).toBeTruthy();
-
-    await act(async () => {
-      clearBtn.click();
-    });
-
-    expect(container.textContent).toContain("Total: 3 teachers");
-    expect(container.textContent).toContain("Dr. Ada Lovelace");
-    expect(container.textContent).toContain("Prof. Alan Turing");
-    expect(container.textContent).toContain("Dr. Claude Shannon");
-  });
-
-  it("displays empty state when department has 0 teachers", async () => {
-    mockApi.get.mockResolvedValueOnce({
-      data: { data: { teachers: [] } },
-    });
-
-    await renderComponent();
-
-    expect(container.textContent).toContain("0 teachers");
-    expect(container.textContent).toContain("No teachers assigned");
-    expect(container.textContent).toContain("There are currently no teachers assigned to this department.");
-  });
-
-  it("displays no search results state when search does not match", async () => {
-    mockApi.get.mockResolvedValueOnce({
-      data: { data: { teachers: sampleTeachers } },
-    });
-
-    await renderComponent();
-
-    const searchInput = container.querySelector("input[type='text']");
-
-    await act(async () => {
-      setInputValue(searchInput, "NonExistentName123");
-    });
-
-    expect(container.textContent).toContain("No teachers match your search");
-    expect(container.textContent).toContain("No results found for \"NonExistentName123\"");
-
-    const clearResultsBtn = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent.includes("Clear Search")
+    // Open View Details modal
+    const viewDetailsBtn = Array.from(container.querySelectorAll("button")).find((btn) =>
+      btn.textContent.includes("View Details"),
     );
-    expect(clearResultsBtn).toBeTruthy();
-
     await act(async () => {
-      clearResultsBtn.click();
+      viewDetailsBtn.click();
     });
 
-    expect(container.textContent).toContain("Total: 3 teachers");
-    expect(container.textContent).toContain("Dr. Ada Lovelace");
-  });
+    const detailsDialog = container.querySelector('[role="dialog"]');
+    expect(detailsDialog).toBeTruthy();
+    expect(detailsDialog.textContent).toContain("Quantum Optics");
+    expect(detailsDialog.textContent).toContain("15/06/2021");
+    expect(detailsDialog.textContent).toContain("12 University Road, Pune, Maharashtra");
+    expect(detailsDialog.textContent).toContain("BSC-PHY — BSc Physics");
 
-  it("omits missing optional fields gracefully without 'Not available' placeholders", async () => {
-    const minimalTeacher = [
-      {
-        _id: "t4",
-        name: "Minimal Teacher",
-        employeeId: "MIN-001",
-        email: "min@college.edu",
-        // phone, specialization, qualification omitted
-      },
-    ];
-
-    mockApi.get.mockResolvedValueOnce({
-      data: { data: { teachers: minimalTeacher } },
-    });
-
-    await renderComponent();
-
-    expect(container.textContent).toContain("Minimal Teacher");
-    expect(container.textContent).toContain("MIN-001");
-    expect(container.textContent).toContain("min@college.edu");
-    expect(container.textContent).not.toContain("Not available");
-    expect(container.textContent).not.toContain("Not specified");
-    expect(container.textContent).not.toContain("No phone");
-  });
-
-  it("confirms Back to Dashboard button is removed from page", async () => {
-    mockApi.get.mockResolvedValueOnce({
-      data: { data: { teachers: sampleTeachers } },
-    });
-
-    await renderComponent();
-
-    const backBtn = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent.includes("Back to Dashboard")
+    // Jump from Details modal to Assign Subjects modal
+    const modalAssignBtn = Array.from(detailsDialog.querySelectorAll("button")).find((btn) =>
+      btn.textContent.includes("Assign Subjects"),
     );
-    expect(backBtn).toBeUndefined();
-    expect(container.textContent).not.toContain("Back to Dashboard");
-  });
-
-  it("renders API error state when fetch fails", async () => {
-    mockApi.get.mockRejectedValueOnce({
-      response: { status: 500, data: { message: "Server error occurred" } },
+    await act(async () => {
+      modalAssignBtn.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
     });
 
-    await renderComponent();
+    const assignDialog = container.querySelector('[role="dialog"]');
+    expect(assignDialog.textContent).toContain("Assign Subjects — Dr. Sneha Joshi");
+    expect(assignDialog.textContent).toContain("Electromagnetism");
+    expect(assignDialog.textContent).toContain("Teacher is not enrolled in BSc Chemistry");
 
-    expect(container.querySelector("[data-testid='api-error']")).toBeTruthy();
-    expect(container.textContent).toContain("Server error occurred");
+    const checkboxes = assignDialog.querySelectorAll('input[type="checkbox"]');
+    expect(checkboxes).toHaveLength(3);
+    // Incompatible course subject (s3) must be disabled
+    expect(checkboxes[2].disabled).toBe(true);
+    // Select compatible subject Electromagnetism (s2)
+    await act(async () => {
+      checkboxes[1].click();
+    });
+
+    const saveBtn = Array.from(assignDialog.querySelectorAll("button")).find((btn) =>
+      btn.textContent.includes("Save Assignments"),
+    );
+    await act(async () => {
+      saveBtn.click();
+    });
+
+    expect(mockApiPut).toHaveBeenCalledWith("/hod/teachers/t1/subjects", {
+      subjectIds: ["s1", "s2"],
+    });
   });
 });

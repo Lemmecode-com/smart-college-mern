@@ -181,8 +181,7 @@ export default function MyTimetable() {
     const loadAttendanceSessions = async () => {
       if (!timetableId) return;
       try {
-        const today = new Date();
-        const todayStr = today.toISOString().split("T")[0];
+        const todayStr = toLocalDateStr(new Date());
         const res = await api.get("/attendance/sessions", {
           params: { date: todayStr, limit: 100 },
         });
@@ -231,8 +230,11 @@ export default function MyTimetable() {
     return currentMinutes >= startMinutes && currentMinutes < endMinutes;
   };
 
-  const getAttendanceButtonState = (slot, dayCode) => {
-    const isToday = dayCode === getTodayDayAbbr();
+  const getAttendanceButtonState = (slot, dayCode, dayDateKey = null) => {
+    const todayKey = toLocalDateStr(new Date());
+    const isToday = dayDateKey
+      ? dayDateKey === todayKey
+      : dayCode === getTodayDayAbbr();
     const isPublished = slot.timetable_id?.status === "PUBLISHED";
 
     if (!isPublished) return "unpublished";
@@ -463,11 +465,12 @@ export default function MyTimetable() {
   };
 
   /* ================= ATTENDANCE HANDLERS ================= */
-  const openAttendanceConfirm = (slot, dayCode) => {
+  const openAttendanceConfirm = (slot, dayCode, dayDateKey = null) => {
     const today = new Date();
+    const todayKey = toLocalDateStr(today);
     const currentDayAbbr = DAY_MAP_JS[today.getDay()];
 
-    if (slot.day !== currentDayAbbr) {
+    if (dayDateKey ? dayDateKey !== todayKey : slot.day !== currentDayAbbr) {
       toast.error("Attendance can only be started for today's lectures.", {
         position: "top-right",
         autoClose: 4000,
@@ -489,7 +492,7 @@ export default function MyTimetable() {
 
     setCreatingAttendance(slot._id);
     try {
-      const todayDate = new Date().toISOString().split("T")[0];
+      const todayDate = toLocalDateStr(new Date());
       const res = await api.post("/attendance/sessions", {
         slot_id: slot._id,
         lectureDate: todayDate,
@@ -1475,7 +1478,7 @@ if (loading) {
 
                               {/* ================= ATTENDANCE BUTTON ================= */}
                               {(() => {
-                                const btnState = getAttendanceButtonState(slot, dayCode);
+                                const btnState = getAttendanceButtonState(slot, dayCode, key);
 
                                 if (btnState === "cancelled" || btnState === "holiday" || btnState === "rescheduled") {
                                   return null;
@@ -1647,7 +1650,7 @@ if (loading) {
                                     <motion.button
                                       whileHover={{ scale: 1.02, boxShadow: "0 6px 20px rgba(40, 167, 69, 0.4)" }}
                                       whileTap={{ scale: 0.98 }}
-                                      onClick={() => openAttendanceConfirm(slot, dayCode)}
+                                      onClick={() => openAttendanceConfirm(slot, dayCode, key)}
                                       style={{
                                         marginTop: "0.75rem",
                                         width: "100%",

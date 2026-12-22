@@ -10,6 +10,14 @@ import {
   FaBriefcase,
   FaSearch,
   FaTimes,
+  FaEye,
+  FaBook,
+  FaLayerGroup,
+  FaCalendarAlt,
+  FaMapMarkerAlt,
+  FaIdBadge,
+  FaCheckCircle,
+  FaExclamationTriangle,
 } from "react-icons/fa";
 /* eslint-disable-next-line no-unused-vars */
 import { motion, AnimatePresence } from "framer-motion";
@@ -65,12 +73,38 @@ const getInitials = (name) => {
   return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
 };
 
+const getTeacherPhone = (teacher) => teacher?.mobileNumber || teacher?.phone || "";
+
+const formatJoiningDate = (dateValue) => {
+  if (!dateValue) return "—";
+  const parsed = new Date(dateValue);
+  if (Number.isNaN(parsed.getTime())) return "—";
+  return parsed.toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+};
+
+const getTeacherAddress = (teacher) =>
+  [teacher?.address, teacher?.city, teacher?.state, teacher?.pincode]
+    .filter(Boolean)
+    .join(", ");
+
 export default function HodTeachers() {
   const navigate = useNavigate();
   const [teachers, setTeachers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [search, setSearch] = useState("");
+  const [selectedTeacherDetails, setSelectedTeacherDetails] = useState(null);
+  const [assignTeacherTarget, setAssignTeacherTarget] = useState(null);
+  const [departmentSubjects, setDepartmentSubjects] = useState([]);
+  const [subjectsLoading, setSubjectsLoading] = useState(false);
+  const [subjectsError, setSubjectsError] = useState(null);
+  const [selectedSubjectIds, setSelectedSubjectIds] = useState([]);
+  const [subjectSearch, setSubjectSearch] = useState("");
+  const [savingSubjects, setSavingSubjects] = useState(false);
 
   const AUTH_ERROR_CODES = new Set([
     "TOKEN_MISSING",
@@ -125,6 +159,70 @@ export default function HodTeachers() {
     }
   };
 
+  const openAssignModal = async (teacher) => {
+    setAssignTeacherTarget(teacher);
+    setSubjectSearch("");
+    setSubjectsError(null);
+    setSelectedSubjectIds(
+      (teacher.assignedSubjects || []).map((s) => String(s._id)),
+    );
+    try {
+      setSubjectsLoading(true);
+      const res = await api.get("/hod/subjects");
+      const rawSubjects = Array.isArray(res.data)
+        ? res.data
+        : res.data?.subjects || res.data?.data?.subjects || [];
+      setDepartmentSubjects(Array.isArray(rawSubjects) ? rawSubjects : []);
+    } catch (err) {
+      const msg = err.response?.data?.message || "Failed to load department subjects";
+      logger.error("Error fetching HOD subjects:", err);
+      setSubjectsError(msg);
+      toast.error(msg);
+    } finally {
+      setSubjectsLoading(false);
+    }
+  };
+
+  const toggleSubjectSelection = (subjectId) => {
+    const idStr = String(subjectId);
+    setSelectedSubjectIds((prev) =>
+      prev.includes(idStr)
+        ? prev.filter((id) => id !== idStr)
+        : [...prev, idStr],
+    );
+  };
+
+  const handleSaveSubjects = async () => {
+    if (!assignTeacherTarget) return;
+    try {
+      setSavingSubjects(true);
+      const res = await api.put(
+        `/hod/teachers/${assignTeacherTarget._id}/subjects`,
+        { subjectIds: selectedSubjectIds },
+      );
+      const payload = res.data?.data || res.data || {};
+      const assignmentErrors = payload.errors || [];
+      if (assignmentErrors.length > 0) {
+        toast.warning(
+          `Saved with ${assignmentErrors.length} warning(s): ${assignmentErrors
+            .map((e) => e.message)
+            .join("; ")}`,
+        );
+      } else {
+        toast.success(`Subjects updated for ${assignTeacherTarget.name}`);
+      }
+      setAssignTeacherTarget(null);
+      await fetchTeachers();
+    } catch (err) {
+      const msg =
+        err.response?.data?.message || "Failed to update subject assignments";
+      logger.error("Error saving HOD teacher subjects:", err);
+      toast.error(msg);
+    } finally {
+      setSavingSubjects(false);
+    }
+  };
+
   // Loading State
   if (loading) {
     return (
@@ -157,14 +255,28 @@ export default function HodTeachers() {
     );
   }
 
-  // Filtered teachers list (case-insensitive search across name, email, employeeId)
+  // Filtered teachers list (case-insensitive search across name, email, employeeId, designation, phone, subjects)
   const query = search.trim().toLowerCase();
   const filtered = teachers.filter((t) => {
     if (!query) return true;
     const nameMatch = t.name?.toLowerCase().includes(query);
     const emailMatch = t.email?.toLowerCase().includes(query);
     const idMatch = t.employeeId?.toLowerCase().includes(query);
-    return Boolean(nameMatch || emailMatch || idMatch);
+    const designationMatch = t.designation?.toLowerCase().includes(query);
+    const phoneMatch = getTeacherPhone(t).toLowerCase().includes(query);
+    const subjectMatch = (t.assignedSubjects || []).some(
+      (s) =>
+        s.name?.toLowerCase().includes(query) ||
+        s.code?.toLowerCase().includes(query),
+    );
+    return Boolean(
+      nameMatch ||
+        emailMatch ||
+        idMatch ||
+        designationMatch ||
+        phoneMatch ||
+        subjectMatch,
+    );
   });
 
   const isSearching = Boolean(search.trim());
@@ -725,7 +837,7 @@ export default function HodTeachers() {
                       )}
 
                       {/* Phone */}
-                      {teacher.phone && (
+                      {getTeacherPhone(teacher) && (
                         <div
                           style={{
                             display: "flex",
@@ -751,7 +863,44 @@ export default function HodTeachers() {
                               textOverflow: "ellipsis",
                             }}
                           >
-                            {teacher.phone}
+                            {getTeacherPhone(teacher)}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Designation */}
+                      {teacher.designation && (
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "0.5rem",
+                            fontSize: "0.82rem",
+                            color: BRAND.ink,
+                            minWidth: 0,
+                          }}
+                        >
+                          <FaIdBadge
+                            style={{
+                              color: BRAND.primary,
+                              fontSize: "0.78rem",
+                              flexShrink: 0,
+                              opacity: 0.85,
+                            }}
+                          />
+                          <span
+                            title={teacher.designation}
+                            style={{
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {teacher.designation}
+                            {teacher.experienceYears !== undefined &&
+                            teacher.experienceYears !== null
+                              ? ` • ${teacher.experienceYears} yrs exp`
+                              : ""}
                           </span>
                         </div>
                       )}
@@ -821,6 +970,134 @@ export default function HodTeachers() {
                           </span>
                         </div>
                       )}
+
+                      {/* Assigned Subjects Summary */}
+                      <div
+                        style={{
+                          marginTop: "0.25rem",
+                          paddingTop: "0.45rem",
+                          borderTop: `1px dashed ${BRAND.border}`,
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            fontSize: "0.74rem",
+                            fontWeight: 700,
+                            color: BRAND.muted,
+                            marginBottom: "0.35rem",
+                          }}
+                        >
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                            <FaBook style={{ color: BRAND.primary }} />
+                            Assigned Subjects
+                          </span>
+                          <span>{(teacher.assignedSubjects || []).length}</span>
+                        </div>
+                        {(teacher.assignedSubjects || []).length > 0 ? (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem" }}>
+                            {teacher.assignedSubjects.slice(0, 3).map((subj) => (
+                              <span
+                                key={subj._id}
+                                title={`${subj.code ? `${subj.code} - ` : ""}${subj.name}`}
+                                style={{
+                                  display: "inline-block",
+                                  padding: "0.15rem 0.48rem",
+                                  borderRadius: 6,
+                                  fontSize: "0.72rem",
+                                  fontWeight: 600,
+                                  background: BRAND.primaryLight,
+                                  color: BRAND.primaryDark,
+                                  maxWidth: "100%",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {subj.code ? `${subj.code}: ` : ""}
+                                {subj.name}
+                              </span>
+                            ))}
+                            {teacher.assignedSubjects.length > 3 && (
+                              <span
+                                style={{
+                                  display: "inline-block",
+                                  padding: "0.15rem 0.48rem",
+                                  borderRadius: 6,
+                                  fontSize: "0.72rem",
+                                  fontWeight: 600,
+                                  background: BRAND.surface,
+                                  color: BRAND.muted,
+                                }}
+                              >
+                                +{teacher.assignedSubjects.length - 3} more
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: "0.75rem", color: BRAND.muted }}>
+                            No subjects assigned yet
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Card Footer Actions */}
+                    <div
+                      style={{
+                        padding: "0.7rem 1.15rem",
+                        borderTop: `1px solid ${BRAND.border}`,
+                        background: BRAND.bg,
+                        display: "flex",
+                        gap: "0.5rem",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTeacherDetails(teacher)}
+                        style={{
+                          flex: 1,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "0.4rem",
+                          padding: "0.45rem 0.65rem",
+                          borderRadius: 8,
+                          border: `1px solid ${BRAND.border}`,
+                          background: BRAND.card,
+                          color: BRAND.ink,
+                          fontSize: "0.78rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <FaEye size={12} />
+                        View Details
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openAssignModal(teacher)}
+                        style={{
+                          flex: 1,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "0.4rem",
+                          padding: "0.45rem 0.65rem",
+                          borderRadius: 8,
+                          border: "none",
+                          background: BRAND.primary,
+                          color: "#ffffff",
+                          fontSize: "0.78rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <FaBook size={12} />
+                        Assign Subjects
+                      </button>
                     </div>
                   </div>
                 </motion.div>
@@ -829,6 +1106,597 @@ export default function HodTeachers() {
           </div>
         )}
       </div>
+
+      {/* ================= TEACHER DETAILS MODAL ================= */}
+      <AnimatePresence>
+        {selectedTeacherDetails && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Teacher details for ${selectedTeacherDetails.name}`}
+            style={{
+              position: "fixed",
+              inset: 0,
+              backgroundColor: "rgba(15, 23, 42, 0.55)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 1050,
+              padding: "1rem",
+            }}
+            onClick={() => setSelectedTeacherDetails(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                background: BRAND.card,
+                borderRadius: 16,
+                width: "100%",
+                maxWidth: 680,
+                maxHeight: "90vh",
+                overflowY: "auto",
+                boxShadow: "0 20px 45px rgba(15, 23, 42, 0.25)",
+                border: `1px solid ${BRAND.border}`,
+              }}
+            >
+              <div
+                style={{
+                  padding: "1.1rem 1.35rem",
+                  borderBottom: `1px solid ${BRAND.border}`,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "1rem",
+                  background: BRAND.bg,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
+                  <div
+                    style={{
+                      width: 46,
+                      height: 46,
+                      borderRadius: 12,
+                      background: `linear-gradient(135deg, ${BRAND.primary} 0%, ${BRAND.primaryDark} 100%)`,
+                      color: "#fff",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontWeight: 800,
+                      fontSize: "1rem",
+                    }}
+                  >
+                    {getInitials(selectedTeacherDetails.name)}
+                  </div>
+                  <div>
+                    <h4 style={{ margin: 0, fontWeight: 700, color: BRAND.ink, fontSize: "1.05rem" }}>
+                      {selectedTeacherDetails.name}
+                    </h4>
+                    <div style={{ fontSize: "0.8rem", color: BRAND.muted, marginTop: 2 }}>
+                      {selectedTeacherDetails.designation || "Faculty"}
+                      {selectedTeacherDetails.employeeId ? ` • ID: ${selectedTeacherDetails.employeeId}` : ""}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close teacher details"
+                  onClick={() => setSelectedTeacherDetails(null)}
+                  style={{
+                    border: "none",
+                    background: "transparent",
+                    color: BRAND.muted,
+                    cursor: "pointer",
+                    padding: 6,
+                    display: "flex",
+                  }}
+                >
+                  <FaTimes size={18} />
+                </button>
+              </div>
+
+              <div style={{ padding: "1.25rem 1.35rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                    gap: "0.85rem",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "0.72rem", fontWeight: 700, color: BRAND.muted, textTransform: "uppercase" }}>
+                      Email
+                    </div>
+                    <div style={{ fontSize: "0.88rem", color: BRAND.ink, fontWeight: 500, marginTop: 2 }}>
+                      {selectedTeacherDetails.email || "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.72rem", fontWeight: 700, color: BRAND.muted, textTransform: "uppercase" }}>
+                      Mobile Number
+                    </div>
+                    <div style={{ fontSize: "0.88rem", color: BRAND.ink, fontWeight: 500, marginTop: 2 }}>
+                      {getTeacherPhone(selectedTeacherDetails) || "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.72rem", fontWeight: 700, color: BRAND.muted, textTransform: "uppercase" }}>
+                      Qualification
+                    </div>
+                    <div style={{ fontSize: "0.88rem", color: BRAND.ink, fontWeight: 500, marginTop: 2 }}>
+                      {selectedTeacherDetails.qualification || "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.72rem", fontWeight: 700, color: BRAND.muted, textTransform: "uppercase" }}>
+                      Specialization
+                    </div>
+                    <div style={{ fontSize: "0.88rem", color: BRAND.ink, fontWeight: 500, marginTop: 2 }}>
+                      {selectedTeacherDetails.specialization || "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.72rem", fontWeight: 700, color: BRAND.muted, textTransform: "uppercase" }}>
+                      Experience & Type
+                    </div>
+                    <div style={{ fontSize: "0.88rem", color: BRAND.ink, fontWeight: 500, marginTop: 2 }}>
+                      {selectedTeacherDetails.experienceYears !== undefined &&
+                      selectedTeacherDetails.experienceYears !== null
+                        ? `${selectedTeacherDetails.experienceYears} years`
+                        : "—"}
+                      {selectedTeacherDetails.employmentType
+                        ? ` • ${selectedTeacherDetails.employmentType}`
+                        : ""}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.72rem", fontWeight: 700, color: BRAND.muted, textTransform: "uppercase" }}>
+                      Joining Date
+                    </div>
+                    <div style={{ fontSize: "0.88rem", color: BRAND.ink, fontWeight: 500, marginTop: 2, display: "flex", alignItems: "center", gap: 6 }}>
+                      <FaCalendarAlt size={12} color={BRAND.muted} />
+                      {formatJoiningDate(selectedTeacherDetails.joiningDate)}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.72rem", fontWeight: 700, color: BRAND.muted, textTransform: "uppercase" }}>
+                      Gender & Status
+                    </div>
+                    <div style={{ fontSize: "0.88rem", color: BRAND.ink, fontWeight: 500, marginTop: 2 }}>
+                      {selectedTeacherDetails.gender || "—"}
+                      {selectedTeacherDetails.status ? ` • ${selectedTeacherDetails.status}` : ""}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.72rem", fontWeight: 700, color: BRAND.muted, textTransform: "uppercase" }}>
+                      Address
+                    </div>
+                    <div style={{ fontSize: "0.88rem", color: BRAND.ink, fontWeight: 500, marginTop: 2, display: "flex", alignItems: "flex-start", gap: 6 }}>
+                      <FaMapMarkerAlt size={12} color={BRAND.muted} style={{ marginTop: 3, flexShrink: 0 }} />
+                      <span>{getTeacherAddress(selectedTeacherDetails) || "—"}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Assigned Courses */}
+                <div style={{ borderTop: `1px solid ${BRAND.border}`, paddingTop: "0.85rem" }}>
+                  <div style={{ fontSize: "0.78rem", fontWeight: 700, color: BRAND.ink, marginBottom: "0.45rem", display: "flex", alignItems: "center", gap: 6 }}>
+                    <FaLayerGroup color={BRAND.primary} />
+                    Assigned Courses ({(selectedTeacherDetails.courses || []).length})
+                  </div>
+                  {(selectedTeacherDetails.courses || []).length > 0 ? (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+                      {selectedTeacherDetails.courses.map((course) => (
+                        <span
+                          key={course._id || course.name}
+                          style={{
+                            padding: "0.25rem 0.65rem",
+                            borderRadius: 8,
+                            fontSize: "0.78rem",
+                            fontWeight: 600,
+                            background: BRAND.surface,
+                            color: BRAND.ink,
+                            border: `1px solid ${BRAND.border}`,
+                          }}
+                        >
+                          {course.code ? `${course.code} — ` : ""}
+                          {course.name}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: "0.82rem", color: BRAND.muted }}>
+                      No courses linked to this teacher profile.
+                    </div>
+                  )}
+                </div>
+
+                {/* Assigned Subjects */}
+                <div style={{ borderTop: `1px solid ${BRAND.border}`, paddingTop: "0.85rem" }}>
+                  <div style={{ fontSize: "0.78rem", fontWeight: 700, color: BRAND.ink, marginBottom: "0.45rem", display: "flex", alignItems: "center", gap: 6 }}>
+                    <FaBook color={BRAND.primary} />
+                    Assigned Subjects ({(selectedTeacherDetails.assignedSubjects || []).length})
+                  </div>
+                  {(selectedTeacherDetails.assignedSubjects || []).length > 0 ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
+                      {selectedTeacherDetails.assignedSubjects.map((subj) => (
+                        <div
+                          key={subj._id}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            padding: "0.5rem 0.75rem",
+                            borderRadius: 8,
+                            background: BRAND.primaryLight,
+                            fontSize: "0.82rem",
+                          }}
+                        >
+                          <div>
+                            <span style={{ fontWeight: 700, color: BRAND.primaryDark }}>
+                              {subj.code ? `${subj.code} — ` : ""}
+                              {subj.name}
+                            </span>
+                            {subj.course_id?.name && (
+                              <span style={{ color: BRAND.muted, marginLeft: 8, fontSize: "0.76rem" }}>
+                                ({subj.course_id.name})
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: "0.75rem", color: BRAND.muted, fontWeight: 600 }}>
+                            {subj.semester ? `Sem ${subj.semester}` : ""}
+                            {subj.credits ? ` • ${subj.credits} Cr` : ""}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: "0.82rem", color: BRAND.muted }}>
+                      No subjects assigned yet.
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: "0.9rem 1.35rem",
+                  borderTop: `1px solid ${BRAND.border}`,
+                  background: BRAND.bg,
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: "0.65rem",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedTeacherDetails(null)}
+                  style={{
+                    padding: "0.5rem 1rem",
+                    borderRadius: 8,
+                    border: `1px solid ${BRAND.border}`,
+                    background: BRAND.card,
+                    color: BRAND.ink,
+                    fontWeight: 600,
+                    fontSize: "0.82rem",
+                    cursor: "pointer",
+                  }}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = selectedTeacherDetails;
+                    setSelectedTeacherDetails(null);
+                    openAssignModal(target);
+                  }}
+                  style={{
+                    padding: "0.5rem 1rem",
+                    borderRadius: 8,
+                    border: "none",
+                    background: BRAND.primary,
+                    color: "#fff",
+                    fontWeight: 600,
+                    fontSize: "0.82rem",
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                  }}
+                >
+                  <FaBook size={12} />
+                  Assign Subjects
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* ================= ASSIGN SUBJECTS MODAL ================= */}
+      <AnimatePresence>
+        {assignTeacherTarget && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Assign subjects to ${assignTeacherTarget.name}`}
+            style={{
+              position: "fixed",
+              inset: 0,
+              backgroundColor: "rgba(15, 23, 42, 0.55)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 1050,
+              padding: "1rem",
+            }}
+            onClick={() => !savingSubjects && setAssignTeacherTarget(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                background: BRAND.card,
+                borderRadius: 16,
+                width: "100%",
+                maxWidth: 640,
+                maxHeight: "90vh",
+                display: "flex",
+                flexDirection: "column",
+                boxShadow: "0 20px 45px rgba(15, 23, 42, 0.25)",
+                border: `1px solid ${BRAND.border}`,
+                overflow: "hidden",
+              }}
+            >
+              <div
+                style={{
+                  padding: "1rem 1.35rem",
+                  borderBottom: `1px solid ${BRAND.border}`,
+                  background: BRAND.bg,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <div>
+                  <h4 style={{ margin: 0, fontWeight: 700, color: BRAND.ink, fontSize: "1rem" }}>
+                    Assign Subjects — {assignTeacherTarget.name}
+                  </h4>
+                  <div style={{ fontSize: "0.78rem", color: BRAND.muted, marginTop: 2 }}>
+                    Select department subjects for this teacher. Only subjects matching the teacher&apos;s assigned courses can be linked.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close assign subjects modal"
+                  disabled={savingSubjects}
+                  onClick={() => setAssignTeacherTarget(null)}
+                  style={{
+                    border: "none",
+                    background: "transparent",
+                    color: BRAND.muted,
+                    cursor: savingSubjects ? "not-allowed" : "pointer",
+                    padding: 6,
+                    display: "flex",
+                  }}
+                >
+                  <FaTimes size={18} />
+                </button>
+              </div>
+
+              <div style={{ padding: "0.85rem 1.35rem 0.5rem" }}>
+                <div
+                  style={{
+                    position: "relative",
+                    display: "flex",
+                    alignItems: "center",
+                  }}
+                >
+                  <FaSearch
+                    style={{
+                      position: "absolute",
+                      left: 12,
+                      color: BRAND.muted,
+                      fontSize: "0.8rem",
+                    }}
+                  />
+                  <input
+                    type="text"
+                    value={subjectSearch}
+                    onChange={(e) => setSubjectSearch(e.target.value)}
+                    placeholder="Search subjects by name, code, or course..."
+                    style={{
+                      width: "100%",
+                      padding: "0.5rem 0.75rem 0.5rem 2.1rem",
+                      borderRadius: 8,
+                      border: `1px solid ${BRAND.border}`,
+                      fontSize: "0.84rem",
+                      outline: "none",
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: "0.5rem 1.35rem 1rem",
+                  overflowY: "auto",
+                  flex: 1,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.5rem",
+                }}
+              >
+                {subjectsLoading ? (
+                  <div style={{ padding: "2rem 0", textAlign: "center", color: BRAND.muted, fontSize: "0.86rem" }}>
+                    Loading department subjects...
+                  </div>
+                ) : subjectsError ? (
+                  <div style={{ padding: "1rem", borderRadius: 8, background: BRAND.dangerLight, color: BRAND.danger, fontSize: "0.84rem" }}>
+                    {subjectsError}
+                  </div>
+                ) : departmentSubjects.length === 0 ? (
+                  <div style={{ padding: "2rem 0", textAlign: "center", color: BRAND.muted, fontSize: "0.86rem" }}>
+                    No active subjects found in your department.
+                  </div>
+                ) : (
+                  (() => {
+                    const teacherCourseIds = new Set(
+                      (assignTeacherTarget.courses || []).map((c) => String(c._id || c)),
+                    );
+                    const sq = subjectSearch.trim().toLowerCase();
+                    const visibleSubjects = departmentSubjects.filter((subj) => {
+                      if (!sq) return true;
+                      return (
+                        subj.name?.toLowerCase().includes(sq) ||
+                        subj.code?.toLowerCase().includes(sq) ||
+                        subj.course_id?.name?.toLowerCase().includes(sq)
+                      );
+                    });
+
+                    if (visibleSubjects.length === 0) {
+                      return (
+                        <div style={{ padding: "1.5rem 0", textAlign: "center", color: BRAND.muted, fontSize: "0.84rem" }}>
+                          No subjects match &quot;{subjectSearch}&quot;.
+                        </div>
+                      );
+                    }
+
+                    return visibleSubjects.map((subj) => {
+                      const subjId = String(subj._id);
+                      const subjCourseId = String(subj.course_id?._id || subj.course_id || "");
+                      const isCourseCompatible =
+                        teacherCourseIds.size === 0
+                          ? false
+                          : teacherCourseIds.has(subjCourseId);
+                      const isSelected = selectedSubjectIds.includes(subjId);
+                      const assignedOther =
+                        subj.teacher_id &&
+                        String(subj.teacher_id._id || subj.teacher_id) !==
+                          String(assignTeacherTarget._id)
+                          ? subj.teacher_id.name || "Another teacher"
+                          : null;
+                      const disabled = !isCourseCompatible && !isSelected;
+
+                      return (
+                        <label
+                          key={subjId}
+                          style={{
+                            display: "flex",
+                            alignItems: "flex-start",
+                            gap: "0.65rem",
+                            padding: "0.65rem 0.8rem",
+                            borderRadius: 10,
+                            border: `1px solid ${isSelected ? BRAND.primary : BRAND.border}`,
+                            background: isSelected ? BRAND.primaryLight : BRAND.card,
+                            opacity: disabled ? 0.65 : 1,
+                            cursor: disabled ? "not-allowed" : "pointer",
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            disabled={disabled}
+                            onChange={() => toggleSubjectSelection(subjId)}
+                            style={{ marginTop: 3 }}
+                          />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                              <span style={{ fontWeight: 700, fontSize: "0.86rem", color: BRAND.ink }}>
+                                {subj.code ? `${subj.code} — ` : ""}
+                                {subj.name}
+                              </span>
+                              {subj.semester && (
+                                <span style={{ fontSize: "0.73rem", fontWeight: 600, color: BRAND.muted }}>
+                                  Sem {subj.semester}
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: "0.76rem", color: BRAND.muted, marginTop: 2 }}>
+                              Course: {subj.course_id?.name || "N/A"}
+                              {subj.subjectType ? ` • ${subj.subjectType}` : ""}
+                              {subj.credits ? ` • ${subj.credits} Cr` : ""}
+                            </div>
+                            {assignedOther && (
+                              <div style={{ fontSize: "0.73rem", color: BRAND.warning, marginTop: 3, display: "flex", alignItems: "center", gap: 4 }}>
+                                <FaExclamationTriangle size={11} />
+                                Currently assigned to {assignedOther} (selecting will reassign)
+                              </div>
+                            )}
+                            {!isCourseCompatible && (
+                              <div style={{ fontSize: "0.73rem", color: BRAND.danger, marginTop: 3 }}>
+                                Teacher is not enrolled in {subj.course_id?.name || "this course"}
+                              </div>
+                            )}
+                          </div>
+                        </label>
+                      );
+                    });
+                  })()
+                )}
+              </div>
+
+              <div
+                style={{
+                  padding: "0.9rem 1.35rem",
+                  borderTop: `1px solid ${BRAND.border}`,
+                  background: BRAND.bg,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <span style={{ fontSize: "0.8rem", fontWeight: 600, color: BRAND.muted, display: "inline-flex", alignItems: "center", gap: 5 }}>
+                  <FaCheckCircle color={BRAND.primary} size={13} />
+                  {selectedSubjectIds.length} subject(s) selected
+                </span>
+                <div style={{ display: "flex", gap: "0.6rem" }}>
+                  <button
+                    type="button"
+                    disabled={savingSubjects}
+                    onClick={() => setAssignTeacherTarget(null)}
+                    style={{
+                      padding: "0.5rem 1rem",
+                      borderRadius: 8,
+                      border: `1px solid ${BRAND.border}`,
+                      background: BRAND.card,
+                      color: BRAND.ink,
+                      fontWeight: 600,
+                      fontSize: "0.82rem",
+                      cursor: savingSubjects ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingSubjects || subjectsLoading}
+                    onClick={handleSaveSubjects}
+                    style={{
+                      padding: "0.5rem 1.1rem",
+                      borderRadius: 8,
+                      border: "none",
+                      background: BRAND.primary,
+                      color: "#fff",
+                      fontWeight: 600,
+                      fontSize: "0.82rem",
+                      cursor: savingSubjects || subjectsLoading ? "not-allowed" : "pointer",
+                      opacity: savingSubjects || subjectsLoading ? 0.7 : 1,
+                    }}
+                  >
+                    {savingSubjects ? "Saving..." : "Save Assignments"}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 }

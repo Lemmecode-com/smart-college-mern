@@ -11,7 +11,9 @@ const {
   getHodDashboard,
   getHodProfile,
   getHodDepartment,
-  getHodTeachers
+  getHodTeachers,
+  getHodSubjects,
+  assignHodTeacherSubjects,
 } = require("../controllers/hod.controller");
 
 /* ================= HOD ROUTES ================= */
@@ -30,5 +32,9 @@ router.get("/department", getHodDepartment);
 
 // HOD Teachers (teachers in HOD's department)
 router.get("/teachers", getHodTeachers);
+
+// HOD Department Subjects & Teacher-Subject Assignment
+router.get("/subjects", getHodSubjects);
+router.put("/teachers/:teacherId/subjects", assignHodTeacherSubjects);
 
 module.exports = router;
