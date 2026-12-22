@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import { FaExclamationCircle } from "react-icons/fa";
 import publicApi from "../api/publicAxios";
+import { isValidEmail } from "../utils/emailValidator";
 import "./RegistrationPaymentResumeLinkRequest.css";
 const GENERIC_MESSAGE =
   "If an application is waiting for payment, we have emailed a link to that address.";
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function RegistrationPaymentResumeLinkRequest({
   collegeCode = "",
@@ -37,7 +36,7 @@ export default function RegistrationPaymentResumeLinkRequest({
     if (!value || value.trim() === "") {
       return "Please enter the email address used for your application.";
     }
-    if (!EMAIL_REGEX.test(value.trim())) {
+    if (!isValidEmail(value)) {
       return "Please enter a valid email address.";
     }
     return "";

@@ -5,6 +5,7 @@ import ConfirmModal from "../../../components/ConfirmModal";
 import ApiError from "../../../components/ApiError";
 import Breadcrumb from "../../../components/Breadcrumb";
 import { logger } from "../../../utils/logger";
+import { isValidEmail } from "../../../utils/emailValidator";
 import {
   FaUniversity,
   FaSave,
@@ -439,8 +440,7 @@ export default function EditCollegeProfile() {
   const validateEmailChangeField = (name, value) => {
     switch (name) {
       case "newEmail": {
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        if (!value || !emailRegex.test(value)) {
+        if (!value || !isValidEmail(value)) {
           return "Please enter a valid email address";
         }
         return "";

@@ -9,6 +9,7 @@ import {
   validateFileObject,
   getAcceptAttribute,
 } from "../../utils/fileValidation";
+import { isValidEmail } from "../../utils/emailValidator";
 import {
   FaUniversity,
   FaUserGraduate,
@@ -523,7 +524,10 @@ export default function StudentRegister() {
 
     if (step === steps.personal) {
       addError("fullName", validateField("Full Name", form.fullName, { required: true, minLength: 3, maxLength: 100 }));
-      addError("email", validateField("Email", form.email, { required: true, pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, patternMsg: "Please enter a valid email address" }));
+      addError("email", validateField("Email", form.email, {
+        required: true,
+        custom: (val) => (isValidEmail(val) ? null : "Please enter a valid email address"),
+      }));
       const passwordError = validateField("Password", form.password, { required: true, minLength: 8 });
       if (passwordError) {
         addError("password", passwordError);
@@ -565,10 +569,14 @@ export default function StudentRegister() {
     if (step === steps.parent) {
       addError("fatherName", validateField("Father Name", form.fatherName, { required: true, minLength: 3, maxLength: 100 }));
       addError("fatherMobile", validateField("Father Mobile", form.fatherMobile, { required: true, pattern: /^[6-9]\d{9}$/, patternMsg: "Please provide a valid 10-digit Indian mobile number (must start with 6-9)" }));
-      addError("fatherEmail", validateField("Father Email", form.fatherEmail, { pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, patternMsg: "Please enter a valid father's email address" }));
+      addError("fatherEmail", validateField("Father Email", form.fatherEmail, {
+        custom: (val) => (isValidEmail(val) ? null : "Please enter a valid father's email address"),
+      }));
       addError("motherName", validateField("Mother Name", form.motherName, { required: true, minLength: 3, maxLength: 100 }));
       addError("motherMobile", validateField("Mother Mobile", form.motherMobile, { required: true, pattern: /^[6-9]\d{9}$/, patternMsg: "Please provide a valid 10-digit Indian mobile number (must start with 6-9)" }));
-      addError("motherEmail", validateField("Mother Email", form.motherEmail, { pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, patternMsg: "Please enter a valid mother's email address" }));
+      addError("motherEmail", validateField("Mother Email", form.motherEmail, {
+        custom: (val) => (isValidEmail(val) ? null : "Please enter a valid mother's email address"),
+      }));
     }
 
     if (step === steps.address) {

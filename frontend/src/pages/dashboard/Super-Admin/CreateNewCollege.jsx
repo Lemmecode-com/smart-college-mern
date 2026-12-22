@@ -8,6 +8,7 @@ import Loading from "../../../components/Loading";
 import PageHeader from "../../../components/PageHeader";
 import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
+import { isValidEmail } from "../../../utils/emailValidator";
 
 import {
   FaUniversity,
@@ -41,7 +42,6 @@ import {
 const VALIDATION = {
   CODE_PATTERN: /^[A-Z0-9]{3,10}$/,
   PHONE_PATTERN: /^(\+91|0)?[6-9]\d{9}$/,
-  EMAIL_PATTERN: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
   PASSWORD_MIN_LENGTH: 8,
   PASSWORD_PATTERN:
     /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/,
@@ -155,7 +155,7 @@ export default function CreateNewCollege() {
         return "";
       case "collegeEmail":
         if (!value.trim()) return MESSAGES.COLLEGE_EMAIL_REQUIRED;
-        if (!VALIDATION.EMAIL_PATTERN.test(value))
+        if (!isValidEmail(value))
           return MESSAGES.COLLEGE_EMAIL_INVALID;
         return "";
       case "contactNumber":
@@ -180,7 +180,7 @@ export default function CreateNewCollege() {
         return "";
       case "adminEmail":
         if (!value.trim()) return MESSAGES.ADMIN_EMAIL_REQUIRED;
-        if (!VALIDATION.EMAIL_PATTERN.test(value))
+        if (!isValidEmail(value))
           return MESSAGES.ADMIN_EMAIL_INVALID;
         return "";
       case "adminPassword":

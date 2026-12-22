@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import api from "../../../../api/axios";
 import { toast } from "react-toastify";
 import { logger } from "../../../../utils/logger";
+import { isValidEmail } from "../../../../utils/emailValidator";
 import ApiError from "../../../../components/ApiError";
 import Breadcrumb from "../../../../components/Breadcrumb";
 import PageHeader from "../../../../components/PageHeader";
@@ -293,8 +294,7 @@ const EmailConfigurations = () => {
     if (!email || !email.trim()) {
       return "From email is required";
     }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email.trim())) {
+    if (!isValidEmail(email)) {
       return "Please enter a valid email address";
     }
     return "";
@@ -304,8 +304,7 @@ const EmailConfigurations = () => {
     if (!email || !email.trim()) {
       return "Test email address is required to verify SMTP configuration";
     }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email.trim())) {
+    if (!isValidEmail(email)) {
       return "Please enter a valid test email address";
     }
     return "";
@@ -333,8 +332,7 @@ const EmailConfigurations = () => {
     if (!user || !user.trim()) {
       return "SMTP username/email is required";
     }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(user.trim())) {
+    if (!isValidEmail(user)) {
       return "SMTP username must be a valid email address";
     }
     return "";
