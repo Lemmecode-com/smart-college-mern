@@ -5,6 +5,7 @@ import api from "../../../api/axios";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
 import ApiError from "../../../components/ApiError";
+import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
 import {
   validateFeeStructure,
@@ -317,6 +318,7 @@ export default function CreateFeeStructure() {
         })),
       });
 
+      toast.success("Fee structure created successfully");
       setSuccess("Fee structure created successfully");
       window.scrollTo({ top: 0, behavior: "smooth" });
       setDepartmentId("");

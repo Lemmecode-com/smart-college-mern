@@ -190,100 +190,259 @@ export default function MarkComponentsBuilder({
             </div>
           )}
 
-          <div className="d-flex flex-column gap-2">
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
             {components.map((comp, idx) => (
               <div
                 key={idx}
-                className="row g-2 align-items-end p-2 bg-white rounded border"
+                className="mark-component-card"
                 data-testid={`mark-component-row-${idx}`}
+                style={{
+                  background: "#ffffff",
+                  border: "1px solid #E5EAF0",
+                  borderRadius: "11px",
+                  padding: "1rem",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.75rem",
+                }}
               >
-                <div className="col-12 col-md-4">
-                  <label className="form-label small fw-semibold mb-1">
-                    Field Name <span className="text-danger">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control form-control-sm"
-                    placeholder="e.g. Unit Test 1"
-                    value={comp.label}
-                    onChange={(e) => handleRowChange(idx, "label", e.target.value)}
-                  />
-                </div>
-
-                {!isPractical && (
-                  <div className="col-6 col-md-3">
-                    <label className="form-label small fw-semibold mb-1">
-                      Category (Bucket)
-                    </label>
-                    <select
-                      className="form-select form-select-sm"
-                      value={comp.bucket || "INTERNAL"}
-                      onChange={(e) => handleRowChange(idx, "bucket", e.target.value)}
-                    >
-                      <option value="INTERNAL">Internal</option>
-                      <option value="EXTERNAL">External</option>
-                    </select>
-                  </div>
-                )}
-
-                <div className={isPractical ? "col-6 col-md-3" : "col-6 col-md-2"}>
-                  <label className="form-label small fw-semibold mb-1">
-                    Max Marks <span className="text-danger">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    className="form-control form-control-sm"
-                    placeholder="20"
-                    value={comp.maxMarks}
-                    onChange={(e) => handleRowChange(idx, "maxMarks", e.target.value)}
-                  />
-                </div>
-
-                <div className={isPractical ? "col-6 col-md-3" : "col-6 col-md-2"}>
-                  <label className="form-label small fw-semibold mb-1">
-                    Min Pass (Opt.)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    className="form-control form-control-sm"
-                    placeholder="Optional"
-                    value={comp.passMarks ?? ""}
-                    onChange={(e) => handleRowChange(idx, "passMarks", e.target.value)}
-                  />
-                </div>
-
-                <div className="col-auto">
-                  <button
-                    type="button"
-                    className="btn btn-outline-danger btn-sm"
-                    onClick={() => handleRemoveRow(idx)}
-                    disabled={components.length <= 1}
-                    title="Remove component"
-                    aria-label={`Remove component ${idx + 1}`}
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "0.75rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "0.5rem",
+                    }}
                   >
-                    <FaTrash />
-                  </button>
+                    <span
+                      style={{
+                        fontWeight: 600,
+                        color: "#1e293b",
+                        fontSize: "0.95rem",
+                      }}
+                    >
+                      {comp.label || `Component ${idx + 1}`}
+                    </span>
+                    {!isPractical && (
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          padding: "0.125rem 0.5rem",
+                          fontSize: "0.7rem",
+                          fontWeight: 600,
+                          borderRadius: "4px",
+                          textTransform: "uppercase",
+                          letterSpacing: "0.025em",
+                          backgroundColor:
+                            comp.bucket === "EXTERNAL"
+                              ? "#fef3c7"
+                              : "#dbeafe",
+                          color:
+                            comp.bucket === "EXTERNAL"
+                              ? "#92400e"
+                              : "#1e40af",
+                        }}
+                      >
+                        {comp.bucket === "EXTERNAL" ? "External" : "Internal"}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="row g-3 align-items-end">
+                  <div className="col-12 col-md-4">
+                    <label
+                      className="form-label small fw-semibold mb-1"
+                      style={{ display: "block", marginBottom: "0.25rem", fontSize: "0.8rem", color: "#64748b", fontWeight: 600 }}
+                    >
+                      Field Name <span className="text-danger" style={{ marginLeft: "0.125rem" }}>*</span>
+                    </label>
+                    <input
+                      type="text"
+                      className="form-control form-control-sm"
+                      placeholder="e.g. Unit Test 1"
+                      value={comp.label}
+                      onChange={(e) => handleRowChange(idx, "label", e.target.value)}
+                      style={{
+                        padding: "0.5rem 0.75rem",
+                        fontSize: "0.875rem",
+                        borderRadius: "6px",
+                        border: "1px solid #cbd5e1",
+                        width: "100%",
+                        boxSizing: "border-box",
+                      }}
+                    />
+                  </div>
+
+                  {!isPractical && (
+                    <div className="col-6 col-md-3">
+                      <label
+                        className="form-label small fw-semibold mb-1"
+                        style={{ display: "block", marginBottom: "0.25rem", fontSize: "0.8rem", color: "#64748b", fontWeight: 600 }}
+                      >
+                        Category (Bucket)
+                      </label>
+                      <select
+                        className="form-select form-select-sm"
+                        value={comp.bucket || "INTERNAL"}
+                        onChange={(e) => handleRowChange(idx, "bucket", e.target.value)}
+                        style={{
+                          padding: "0.5rem 0.75rem",
+                          fontSize: "0.875rem",
+                          borderRadius: "6px",
+                          border: "1px solid #cbd5e1",
+                          width: "100%",
+                          boxSizing: "border-box",
+                          backgroundColor: "#ffffff",
+                        }}
+                      >
+                        <option value="INTERNAL">Internal</option>
+                        <option value="EXTERNAL">External</option>
+                      </select>
+                    </div>
+                  )}
+
+                  <div className={isPractical ? "col-6 col-md-3" : "col-6 col-md-2"}>
+                    <label
+                      className="form-label small fw-semibold mb-1"
+                      style={{ display: "block", marginBottom: "0.25rem", fontSize: "0.8rem", color: "#64748b", fontWeight: 600 }}
+                    >
+                      Max Marks <span className="text-danger" style={{ marginLeft: "0.125rem" }}>*</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      className="form-control form-control-sm"
+                      placeholder="20"
+                      value={comp.maxMarks}
+                      onChange={(e) => handleRowChange(idx, "maxMarks", e.target.value)}
+                      style={{
+                        padding: "0.5rem 0.75rem",
+                        fontSize: "0.875rem",
+                        borderRadius: "6px",
+                        border: "1px solid #cbd5e1",
+                        width: "100%",
+                        boxSizing: "border-box",
+                      }}
+                    />
+                  </div>
+
+                  <div className={isPractical ? "col-6 col-md-3" : "col-6 col-md-2"}>
+                    <label
+                      className="form-label small fw-semibold mb-1"
+                      style={{ display: "block", marginBottom: "0.25rem", fontSize: "0.8rem", color: "#64748b", fontWeight: 600 }}
+                    >
+                      Min Pass (Opt.)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      className="form-control form-control-sm"
+                      placeholder="Optional"
+                      value={comp.passMarks ?? ""}
+                      onChange={(e) => handleRowChange(idx, "passMarks", e.target.value)}
+                      style={{
+                        padding: "0.5rem 0.75rem",
+                        fontSize: "0.875rem",
+                        borderRadius: "6px",
+                        border: "1px solid #cbd5e1",
+                        width: "100%",
+                        boxSizing: "border-box",
+                      }}
+                    />
+                  </div>
+
+                  <div className="col-auto">
+                    <button
+                      type="button"
+                      className="btn btn-outline-danger btn-sm"
+                      onClick={() => handleRemoveRow(idx)}
+                      disabled={components.length <= 1}
+                      title="Remove component"
+                      aria-label={`Remove component ${idx + 1}`}
+                      style={{
+                        padding: "0.5rem",
+                        border: "1px solid #fca5a5",
+                        borderRadius: "6px",
+                        backgroundColor: "#fff1f2",
+                        color: "#dc2626",
+                        cursor: components.length <= 1 ? "not-allowed" : "pointer",
+                        opacity: components.length <= 1 ? 0.5 : 1,
+                        minWidth: "32px",
+                        height: "32px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <FaTrash />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
           </div>
 
-          <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3">
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "1rem",
+              flexWrap: "wrap",
+              marginTop: "1rem",
+              paddingTop: "0.75rem",
+              borderTop: "1px solid #e2e8f0",
+            }}
+          >
             <button
               type="button"
               className="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1"
               onClick={handleAddRow}
+              style={{
+                padding: "0.6rem 1rem",
+                fontSize: "0.875rem",
+                border: "1px solid #2563eb",
+                borderRadius: "6px",
+                color: "#2563eb",
+                backgroundColor: "#ffffff",
+                cursor: "pointer",
+              }}
             >
               <FaPlus />
               Add Mark Field
             </button>
 
-            <div className="d-flex flex-wrap gap-3 small fw-semibold" style={{ color: "#1a4b6d" }}>
-              <span>Internal Max: {totals.internalMax}</span>
-              {!isPractical && <span>External Max: {totals.externalMax}</span>}
-              <span>Total Max: {totals.totalMax}</span>
+            <div
+              style={{
+                display: "flex",
+                gap: "1rem",
+                fontSize: "0.85rem",
+                fontWeight: 600,
+                color: "#1e293b",
+                flexWrap: "wrap",
+              }}
+            >
+              <span style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
+                Internal Max: {totals.internalMax}
+              </span>
+              {!isPractical && (
+                <span style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
+                  External Max: {totals.externalMax}
+                </span>
+              )}
+              <span style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
+                Total Max: {totals.totalMax}
+              </span>
             </div>
           </div>
         </div>

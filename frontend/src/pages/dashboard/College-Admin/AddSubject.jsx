@@ -6,6 +6,7 @@ import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
 import Loading from "../../../components/Loading";
 import ApiError from "../../../components/ApiError";
+import { toast } from "react-toastify";
 import MarkComponentsBuilder, {
   buildStarterComponents,
   computeComponentTotals,
@@ -480,6 +481,8 @@ export default function AddSubject() {
         ...examPayload,
       });
 
+      toast.success("Subject created successfully!");
+
       setSuccess("Subject created successfully!");
 
       // Reset form after success
@@ -548,11 +551,8 @@ if (loadingDepartments) {
         exit={{ opacity: 0 }}
         className="erp-page erp-viewport-min-100 add-subject-page"
         style={{
-          background: "linear-gradient(135deg, #f8fafc 0%, #e0f2fe 100%)",
-          paddingTop: "0.5rem",
-          paddingBottom: "2rem",
-          paddingLeft: "1rem",
-          paddingRight: "1rem",
+          background: "#F7F9FB",
+          padding: "1rem 1rem 2rem",
         }}
       >
         <div
@@ -707,6 +707,7 @@ if (loadingDepartments) {
                   }}
                 >
                   <div
+                    className="subject-section-header"
                     style={{
                       padding: "1.75rem",
                       background:
@@ -827,6 +828,7 @@ if (loadingDepartments) {
                   }}
                 >
                   <div
+                    className="subject-section-header"
                     style={{
                       padding: "1.75rem",
                       background:
@@ -951,6 +953,7 @@ if (loadingDepartments) {
                 custom={2}
                 initial="hidden"
                 animate="visible"
+                className="col-12 subject-code-section"
                 style={{ gridColumn: "1 / -1" }}
               >
                 <div
@@ -962,6 +965,7 @@ if (loadingDepartments) {
                   }}
                 >
                   <div
+                    className="subject-section-header"
                     style={{
                       padding: "1.75rem",
                       background:
@@ -1350,9 +1354,11 @@ if (loadingDepartments) {
                     borderRadius: "20px",
                     boxShadow: "0 10px 40px rgba(0, 0, 0, 0.08)",
                     overflow: "hidden",
+                    marginTop: "1.5rem",
                   }}
                 >
                   <div
+                    className="subject-section-header"
                     style={{
                       padding: "1.75rem",
                       background:
@@ -1395,7 +1401,9 @@ if (loadingDepartments) {
                     <div className="row g-4">
                       <div
                         className={`col-12 col-md-6 col-lg-4 ${
-                          formData.subjectType === "THEORY" ? "exam-subject-type-theory" : ""
+                          formData.subjectType === "THEORY"
+                            ? `exam-subject-type-theory${useCustomComponents ? " exam-subject-type-theory-compact" : ""}`
+                            : formData.subjectType === "PRACTICAL" ? "exam-subject-type-practical" : ""
                         }`}
                       >
                         <FormField
@@ -1606,34 +1614,34 @@ if (loadingDepartments) {
                           </div>
                         </>
                       )}
-
-                      {formData.subjectType && (
-                        <div className="col-12">
-                          <MarkComponentsBuilder
-                            subjectType={formData.subjectType}
-                            enabled={useCustomComponents}
-                            onToggle={(enabled) => {
-                              setUseCustomComponents(enabled);
-                              if (enabled && markComponents.length === 0) {
-                                setMarkComponents(buildStarterComponents(formData.subjectType));
-                              }
-                            }}
-                            components={markComponents}
-                            onChange={(next) => {
-                              setMarkComponents(next);
-                              if (validationErrors.markComponents) {
-                                setValidationErrors((prev) => {
-                                  const copy = { ...prev };
-                                  delete copy.markComponents;
-                                  return copy;
-                                });
-                              }
-                            }}
-                            error={validationErrors.markComponents}
-                          />
-                        </div>
-                      )}
                     </div>
+
+                    {formData.subjectType && (
+                      <div className="col-12" style={{ marginTop: "1.25rem" }}>
+                        <MarkComponentsBuilder
+                          subjectType={formData.subjectType}
+                          enabled={useCustomComponents}
+                          onToggle={(enabled) => {
+                            setUseCustomComponents(enabled);
+                            if (enabled && markComponents.length === 0) {
+                              setMarkComponents(buildStarterComponents(formData.subjectType));
+                            }
+                          }}
+                          components={markComponents}
+                          onChange={(next) => {
+                            setMarkComponents(next);
+                            if (validationErrors.markComponents) {
+                              setValidationErrors((prev) => {
+                                const copy = { ...prev };
+                                delete copy.markComponents;
+                                return copy;
+                              });
+                            }
+                          }}
+                          error={validationErrors.markComponents}
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
               </motion.div>
@@ -1725,6 +1733,7 @@ if (loadingDepartments) {
                 )}
                 {!loading && (
                   <div
+                    className="btn-shimmer"
                     style={{
                       position: "absolute",
                       top: 0,
@@ -1865,6 +1874,11 @@ if (loadingDepartments) {
     align-items: center !important;
   }
 
+  .exam-subject-type-theory-compact {
+    grid-row: 2 !important;
+    align-items: start !important;
+  }
+
   .exam-subject-type-theory .add-subject-field {
     width: 100% !important;
   }
@@ -1886,15 +1900,25 @@ if (loadingDepartments) {
   }
 
 
-  /* ================= PRACTICAL ================= */
+  .exam-subject-type-practical {
+    grid-column: 1 !important;
+    grid-row: 1 / span 2 !important;
+
+    display: flex !important;
+    align-items: center !important;
+  }
+
+  .exam-subject-type-practical .add-subject-field {
+    width: 100% !important;
+  }
 
   .exam-practical-max {
     grid-column: 2 !important;
-    grid-row: 1 !important;
+    grid-row: 2 !important;
   }
 
   .exam-practical-pass {
-    grid-column: 3 !important;
+    grid-column: 2 !important;
     grid-row: 1 !important;
   }
 }
@@ -2732,6 +2756,281 @@ if (loadingDepartments) {
               margin-right: auto !important;
             }
           }
+
+          @media (min-width: 1025px) {
+            .add-subject-page .standard-page-header-content {
+              align-items: center !important;
+            }
+
+            .add-subject-page .standard-page-header-main {
+              align-items: center !important;
+              gap: 20px !important;
+            }
+
+            .add-subject-page .standard-page-header-icon {
+              align-self: center !important;
+            }
+
+            .add-subject-page .standard-page-header-title,
+            .add-subject-page .standard-page-header-subtitle {
+              text-align: left !important;
+            }
+
+            .add-subject-page .standard-page-header-subtitle {
+              margin-top: 5px !important;
+            }
+          }
+
+          .add-subject-page {
+            background: #F7F9FB !important;
+          }
+
+          .subject-section-header {
+            padding: 0.9rem 1rem !important;
+            background: #FFFFFF !important;
+            border-bottom: 1px solid #E5EAF0 !important;
+            gap: 0.75rem !important;
+          }
+
+          .subject-section-header > div:first-child {
+            width: 36px !important;
+            height: 36px !important;
+            min-width: 36px !important;
+            min-height: 36px !important;
+            border-radius: 10px !important;
+            font-size: 1rem !important;
+          }
+
+          .subject-section-header h2 {
+            margin: 0 !important;
+            font-size: 0.95rem !important;
+            font-weight: 700 !important;
+            line-height: 1.3 !important;
+          }
+
+          @media (min-width: 768px) {
+            .add-subject-workflow {
+              padding: 0.7rem 1rem !important;
+              margin-bottom: 1rem !important;
+              border-radius: 10px !important;
+              background: #EFF6FF !important;
+              border: 1px solid #BFDBFE !important;
+            }
+
+            .add-subject-workflow > div {
+              font-size: 0.85rem !important;
+              line-height: 1.45 !important;
+            }
+
+            .add-subject-workflow > div strong {
+              color: #0E3746 !important;
+            }
+
+            .add-subject-workflow > svg {
+              color: #0E3746 !important;
+              font-size: 1.05rem !important;
+            }
+
+            .add-subject-page form > .row > [class*="col-"] > div,
+            .add-subject-page form > .exam-marks-section > div {
+              background: #FFFFFF !important;
+              border: 1px solid #E5EAF0 !important;
+              border-radius: 14px !important;
+              box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06) !important;
+              overflow: hidden !important;
+            }
+
+            .add-subject-page form > .row > [class*="col-"] > div > div:last-child,
+            .add-subject-page form > .exam-marks-section > div > div:last-child {
+              padding: 1.5rem !important;
+              box-sizing: border-box !important;
+            }
+
+            .add-subject-page .add-subject-field > label {
+              margin-bottom: 0.4rem !important;
+              gap: 0.55rem !important;
+              font-size: 0.88rem !important;
+            }
+
+            .add-subject-page .add-subject-field > label > span:first-child {
+              width: 28px !important;
+              height: 28px !important;
+              min-width: 28px !important;
+              border-radius: 8px !important;
+              font-size: 0.95rem !important;
+            }
+
+            .add-subject-page .add-subject-field > label + div {
+              margin-bottom: 0.45rem !important;
+            }
+
+            .add-subject-page .add-subject-helper {
+              margin-bottom: 0.45rem !important;
+              padding-left: 2.1rem !important;
+              font-size: 0.78rem !important;
+            }
+
+            .add-subject-page .add-subject-error {
+              margin-top: 0.4rem !important;
+              padding-left: 2.1rem !important;
+              font-size: 0.78rem !important;
+            }
+
+            .add-subject-page .form-control {
+              min-height: 42px !important;
+              padding: 0.6rem 0.8rem !important;
+              font-size: 0.85rem !important;
+              border-radius: 9px !important;
+              border-color: #DCE3EA !important;
+            }
+
+            .add-subject-page .form-control:focus {
+              border-color: #22B8E6 !important;
+              box-shadow: 0 0 0 3px rgba(34, 184, 230, 0.15) !important;
+            }
+
+            .code-generation-method {
+              padding: 1rem !important;
+              margin-bottom: 1rem !important;
+              border-radius: 12px !important;
+              background: #F8FAFC !important;
+              border: 1px solid #E2E8F0 !important;
+            }
+
+            .code-generation-method h4 {
+              margin-bottom: 0.7rem !important;
+              font-size: 0.9rem !important;
+            }
+
+            .code-generation-options {
+              display: grid !important;
+              grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+              gap: 0.7rem !important;
+            }
+
+            .code-mode-option {
+              padding: 0.85rem !important;
+              border-radius: 10px !important;
+            }
+
+            .code-mode-option > div:last-child > div:first-child {
+              font-size: 0.85rem !important;
+            }
+
+            .code-mode-option > div:last-child > div:last-child {
+              font-size: 0.75rem !important;
+            }
+
+            .generated-code-preview {
+              margin-top: 0.75rem !important;
+              padding: 0.8rem !important;
+              border-radius: 10px !important;
+            }
+
+            .generated-code-preview [style*="fontSize"] {
+              font-size: 1rem !important;
+            }
+
+            .subject-code-input-wrap {
+              width: 100% !important;
+            }
+
+            .subject-code-input-wrap input {
+              padding: 0.65rem 4.5rem 0.65rem 0.85rem !important;
+              font-size: 0.9rem !important;
+              border-radius: 9px !important;
+            }
+
+            .subject-code-input-wrap input:not(:disabled) {
+              border-color: #E2E8F0 !important;
+            }
+
+            .subject-code-input-wrap input:disabled {
+              border-color: #CBD5E1 !important;
+            }
+
+            .subject-code-input-wrap > div {
+              right: 10px !important;
+              font-size: 0.7rem !important;
+            }
+
+            .security-note {
+              margin-top: 0.65rem !important;
+              padding: 0.7rem !important;
+              font-size: 0.78rem !important;
+              line-height: 1.45 !important;
+              border-radius: 9px !important;
+            }
+
+            .add-subject-page form > div:last-child {
+              margin-top: 1.5rem !important;
+              display: flex !important;
+              flex-direction: row !important;
+              justify-content: space-between !important;
+              align-items: center !important;
+              gap: 1rem !important;
+              flex-wrap: nowrap !important;
+            }
+
+            .add-subject-page form > div:last-child > button {
+              width: auto !important;
+              min-width: 210px !important;
+              min-height: 46px !important;
+              padding: 0.75rem 1.5rem !important;
+              font-size: 0.95rem !important;
+              border-radius: 10px !important;
+              justify-content: center !important;
+              transition: all 0.2s ease !important;
+            }
+
+            .add-subject-page form > div:last-child > button:first-child {
+              background: #FFFFFF !important;
+              border: 1px solid #D5DEE5 !important;
+              color: #164E63 !important;
+              box-shadow: none !important;
+            }
+
+            .add-subject-page form > div:last-child > button:first-child:hover {
+              background: #EEF2F6 !important;
+              border-color: #B9C6D0 !important;
+              transform: translateY(-1px);
+            }
+
+            .add-subject-page form > div:last-child > button:last-child {
+              background: #0E3746 !important;
+              border: none !important;
+              color: #FFFFFF !important;
+              box-shadow: 0 6px 18px rgba(14, 55, 70, 0.22) !important;
+            }
+
+            .add-subject-page form > div:last-child > button:last-child:hover {
+              background: #164E63 !important;
+              transform: translateY(-1px);
+              box-shadow: 0 8px 22px rgba(14, 55, 70, 0.28) !important;
+            }
+
+            .add-subject-page form > div:last-child > button:active {
+              transform: translateY(0);
+            }
+
+            .add-subject-page form > div:last-child > button:disabled {
+              background: #94A3B8 !important;
+              border-color: transparent !important;
+              color: #FFFFFF !important;
+              box-shadow: none !important;
+              cursor: not-allowed !important;
+              transform: none !important;
+            }
+
+            .add-subject-page form > div:last-child > button:focus-visible {
+              outline: 2px solid #22B8E6 !important;
+              outline-offset: 2px !important;
+            }
+          }
+
+          .add-subject-page .btn-shimmer {
+            display: none !important;
+          }
         `}</style>
       </motion.div>
     </AnimatePresence>
@@ -2750,7 +3049,7 @@ function FormField({
   return (
     <div
   className="add-subject-field"
-  style={{ marginBottom: "1.5rem" }}
+  style={{ marginBottom: "1rem" }}
 >
       <label
         style={{
@@ -2794,6 +3093,7 @@ function FormField({
 
       {helperText && (
         <div
+          className="add-subject-helper"
           style={{
             fontSize: "0.85rem",
             color: "#64748b",
@@ -2809,6 +3109,7 @@ function FormField({
 
       {error && (
         <div
+          className="add-subject-error"
           style={{
             display: "flex",
             alignItems: "center",

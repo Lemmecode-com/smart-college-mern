@@ -7,6 +7,7 @@ import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
 import ApiError from "../../../components/ApiError";
 import { logger } from "../../../utils/logger";
+import { showSuccess } from "../../../utils/toast";
 
 import {
   FaBookOpen,
@@ -197,6 +198,8 @@ export default function EditCourse() {
         credits: Number(formData.credits),
         maxStudents: Number(formData.maxStudents)
       });
+
+      showSuccess("Course updated successfully!");
 
       navigate(returnToCourses);
     } catch (err) {

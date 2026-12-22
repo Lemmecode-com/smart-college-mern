@@ -378,16 +378,75 @@
   right: 0;
   left: auto;
   width: min(350px, calc(100vw - 2.5rem));
-  max-height: 450px;
-  overflow-y: auto;
-  overflow-x: hidden;
   transform: none;
   z-index: 1040;
   background: #ffffff;
   backdrop-filter: blur(8px);
   font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    -apple-system, BlinkMacSystemFont, "Segoo UI", Roboto, "Helvetica Neue",
     Arial, sans-serif;
+}
+
+.notification-dropdown.dropdown-menu {
+  max-height: min(450px, calc(100vh - 100px));
+  overflow: hidden;
+}
+
+.notification-dropdown.dropdown-menu.show {
+  display: flex;
+  flex-direction: column;
+}
+
+.notification-dropdown .dropdown-header {
+  flex-shrink: 0;
+  gap: 0.75rem;
+  padding-right: 1rem;
+}
+
+.notification-dropdown .notification-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+.notification-dropdown .dropdown-footer {
+  flex-shrink: 0;
+}
+
+/* Mark all read button */
+.notification-mark-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+  padding: 0.30rem 0.65rem;
+  border: 1px solid rgba(15, 58, 74, 0.15);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--navbar-primary);
+  font-size: 0.65rem;
+  font-weight: 600;
+  line-height: 1;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease,
+    border-color 0.2s ease;
+  
+}
+
+.notification-mark-all-btn:hover {
+  background: var(--navbar-primary);
+  border-color: var(--navbar-primary);
+  color: #ffffff;
+}
+
+.notification-mark-all-btn:focus-visible {
+  outline: 2px solid var(--navbar-accent);
+  outline-offset: 2px;
 }
 
 @media (max-width: 575.98px) {
@@ -561,38 +620,7 @@
   color: var(--navbar-text-muted);
 }
 
-/* Notification Dropdown Scrollbar */
-.notification-dropdown::-webkit-scrollbar {
-  width: 5px;
-}
-
-.notification-dropdown::-webkit-scrollbar-track {
-  background: #f8fafc;
-}
-
-.notification-dropdown::-webkit-scrollbar-thumb {
-  background: linear-gradient(
-    180deg,
-    var(--navbar-accent) 0%,
-    var(--navbar-primary) 100%
-  );
-  border-radius: 10px;
-}
-
-.notification-dropdown::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(
-    180deg,
-    var(--navbar-accent-light) 0%,
-    var(--navbar-accent) 100%
-  );
-}
-
 /* Firefox */
-.notification-dropdown {
-  scrollbar-width: thin;
-  scrollbar-color: var(--navbar-primary) #f8fafc;
-}
-
 /* ================= PROFILE HEADER ================= */
 .profile-header {
   background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
@@ -1138,15 +1166,15 @@
 
 /* ================= SCROLLBAR - Light Theme ================= */
 /* Chrome, Edge, Safari */
-.notification-dropdown::-webkit-scrollbar {
+.notification-dropdown .notification-list::-webkit-scrollbar {
   width: 6px;
 }
 
-.notification-dropdown::-webkit-scrollbar-track {
+.notification-dropdown .notification-list::-webkit-scrollbar-track {
   background: #f8fafc;
 }
 
-.notification-dropdown::-webkit-scrollbar-thumb {
+.notification-dropdown .notification-list::-webkit-scrollbar-thumb {
   background: linear-gradient(
     180deg,
     var(--navbar-accent) 0%,
@@ -1155,7 +1183,7 @@
   border-radius: 10px;
 }
 
-.notification-dropdown::-webkit-scrollbar-thumb:hover {
+.notification-dropdown .notification-list::-webkit-scrollbar-thumb:hover {
   background: linear-gradient(
     180deg,
     var(--navbar-accent-light) 0%,
@@ -1163,7 +1191,11 @@
   );
 }
 
-/* ================= UTILITY CLASSES ================= */
+/* Firefox */
+.notification-dropdown .notification-list {
+  scrollbar-width: thin;
+  scrollbar-color: var(--navbar-primary) #f8fafc;
+}
 .cursor-pointer {
   cursor: pointer;
 }
@@ -1253,6 +1285,9 @@
     z-index: 9999 !important;
 
     overflow: hidden !important;
+
+    max-height: calc(100vh - 72px) !important;
+    max-height: calc(100dvh - 72px) !important;
   }
 
   .notification-dropdown .dropdown-header {
@@ -1263,10 +1298,8 @@
     overflow: hidden;
   }
 
-  .notification-dropdown .p-2 {
-    max-height: calc(100vh - 210px) !important;
-    overflow-y: auto !important;
-    overflow-x: hidden !important;
+  .notification-dropdown .notification-list {
+    padding: 0.5rem !important;
   }
 
   .notification-dropdown .notification-card {
@@ -1302,10 +1335,8 @@
     white-space: nowrap !important;
   }
 
-  .notification-dropdown .p-2 {
+  .notification-dropdown .notification-list {
     padding: 0.5rem !important;
-
-    max-height: calc(100vh - 190px) !important;
   }
 
   .notification-dropdown .notification-card {

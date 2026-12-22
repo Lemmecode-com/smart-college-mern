@@ -2007,8 +2007,8 @@
 
 .enq-page .enq-directory-footer {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  gap: 8px;
   padding: 12px 14px;
 }
 

@@ -6,6 +6,7 @@ import Loading from "../../../components/Loading";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
 import ApiError from "../../../components/ApiError";
+import { toast } from "react-toastify";
 import MarkComponentsBuilder, {
   buildStarterComponents,
   computeComponentTotals,
@@ -234,6 +235,8 @@ export default function EditSubject() {
       }
 
       await api.put(`/subjects/${id}`, payload);
+
+      toast.success("Subject updated successfully!");
 
       navigate(`/subjects/view/${id}`);
     } catch (err) {

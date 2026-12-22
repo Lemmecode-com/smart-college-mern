@@ -6,6 +6,7 @@ import Loading from "../../../components/Loading";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
 import ApiError from "../../../components/ApiError";
+import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
 import {
   validateFeeStructure,
@@ -140,13 +141,17 @@ export default function EditFeeStructure() {
       setLibraryFee(libFee ? libFee.toString() : "");
       setTransportFee(trFee ? trFee.toString() : "");
 
-      setDepartmentId(fee.course_id?.department_id);
-      setCourseId(fee.course_id?._id);
+      const deptRef = fee.course_id?.department_id;
+      const courseRef = fee.course_id?._id || fee.course_id || "";
+
+      setDepartmentId(deptRef?._id || deptRef || "");
+      setCourseId(courseRef);
 
       setDepartments(deptRes.data || []);
 
-      if (fee.course_id?.department_id) {
-        loadCourses(fee.course_id.department_id);
+      if (deptRef) {
+        const deptId = deptRef?._id || deptRef;
+        loadCourses(deptId);
       }
     } catch (err) {
       const statusCode = err.response?.status;
@@ -364,6 +369,7 @@ export default function EditFeeStructure() {
         })),
       });
 
+      toast.success("Fee structure updated successfully");
       setSuccess("Fee structure updated successfully!");
       setTimeout(() => navigate("/fees/list"), 1500);
     } catch (err) {
