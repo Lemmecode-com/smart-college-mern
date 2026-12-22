@@ -7,6 +7,7 @@ import ExportButtons from "../../../components/ExportButtons";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
 import Pagination from "../../../components/Pagination";
+import { formatDate } from "../../../utils/format";
 import { toast } from "react-toastify";
 import {
   FaUserTimes,
@@ -136,7 +137,7 @@ export default function DefaulterList() {
       "Course": d.course?.name || "N/A",
       "Installment": d.installment?.name || "N/A",
       "Amount": formatCurrency(d.installment?.amount),
-      "Due Date": d.installment?.dueDate ? new Date(d.installment.dueDate).toLocaleDateString() : "N/A",
+      "Due Date": formatDate(d.installment?.dueDate),
       "Days Overdue": d.installment?.daysOverdue || 0,
       "Escalation Level": getEscalationLabel(d.installment?.escalationLevel),
     }));
@@ -320,11 +321,7 @@ export default function DefaulterList() {
                       <td>{d.course?.name}</td>
                       <td>{d.installment?.name}</td>
                       <td>{formatCurrency(d.installment?.amount)}</td>
-                      <td>
-                        {d.installment?.dueDate 
-                          ? new Date(d.installment.dueDate).toLocaleDateString() 
-                          : "N/A"}
-                      </td>
+                      <td>{formatDate(d.installment?.dueDate)}</td>
                       <td>{d.installment?.daysOverdue || 0}</td>
                       <td>
                         <span className={`escalation-badge ${getEscalationBadgeClass(d.installment?.escalationLevel)}`}>

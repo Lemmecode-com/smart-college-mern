@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { stripPasswordWhitespace, hasPasswordWhitespace } from "../../utils/passwordValidator";
 import { useLocation, useNavigate, Link } from "react-router-dom";
 import api from "../../api/axios";
 import { toast } from "react-toastify";
@@ -62,8 +63,14 @@ export default function VerifyOTP() {
   const formatTime = (s) =>
     `${Math.floor(s / 60).toString().padStart(2, "0")}:${(s % 60).toString().padStart(2, "0")}`;
 
-  const handleChange = (e) =>
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    const nextValue =
+      name === "newPassword" || name === "confirmPassword"
+        ? stripPasswordWhitespace(value)
+        : value;
+    setFormData({ ...formData, [name]: nextValue });
+  };
 
   const handleResendOTP = async () => {
     if (!canResend) return;
@@ -86,6 +93,10 @@ export default function VerifyOTP() {
     e.preventDefault();
     setError("");
 
+    if (hasPasswordWhitespace(formData.newPassword)) {
+      setError("Password cannot contain spaces.");
+      return;
+    }
     if (formData.newPassword !== formData.confirmPassword) {
       setError("Passwords do not match!");
       return;

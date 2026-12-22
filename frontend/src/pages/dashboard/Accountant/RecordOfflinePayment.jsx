@@ -9,6 +9,7 @@ import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
 import { clearStudentDashboardCache } from "../../../utils/studentDashboardCache";
 import Pagination from "../../../components/Pagination";
+import { formatDate } from "../../../utils/format";
 import {
    FaMoneyBillWave,
    FaSearch,
@@ -536,7 +537,7 @@ if (loading) {
                                         <div>
                                            <strong>{inst.name}</strong>
                                            <br />
-                                           <small>Due: {inst.dueDate ? new Date(inst.dueDate).toLocaleDateString() : "N/A"}</small>
+                                           <small>Due: {formatDate(inst.dueDate)}</small>
                                            {isBlocked && (
                                               <div className="text-warning small mt-1">
                                                  <FaExclamationTriangle /> Pay previous installments first

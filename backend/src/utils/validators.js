@@ -145,20 +145,21 @@ exports.yearValidatorMessage = (minYear = 1900, maxYearOffset = 5) => {
 /**
  * 8. Password Strength Validator
  * Centralized password policy for all password entry points
- * Policy: min 8 characters, with uppercase, lowercase, number, and special character
+ * Policy: min 8 characters, no whitespace, with uppercase, lowercase, number, and special character
  */
 exports.validatePassword = (password, minLength = 8) => {
   if (!password || typeof password !== 'string') return false;
+  if (/\s/.test(password)) return false;
   if (password.length < (minLength || 8)) return false;
   if (!/[A-Z]/.test(password)) return false;
   if (!/[a-z]/.test(password)) return false;
   if (!/[0-9]/.test(password)) return false;
-  if (!/[^A-Za-z0-9]/.test(password)) return false;
+  if (!/[^A-Za-z0-9\s]/.test(password)) return false;
   return true;
 };
 
 exports.getPasswordValidationMessage = (minLength = 8) =>
-  `Password must be at least ${minLength || 8} characters long and include uppercase, lowercase, number, and special character`;
+  `Password must be at least ${minLength || 8} characters long, must not contain spaces, and must include uppercase, lowercase, number, and special character`;
 
 exports.passwordValidationMessage = exports.getPasswordValidationMessage(8);
 

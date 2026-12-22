@@ -9,6 +9,10 @@ import PageHeader from "../../../components/PageHeader";
 import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
 import { isValidEmail } from "../../../utils/emailValidator";
+import {
+  stripPasswordWhitespace,
+  hasPasswordWhitespace,
+} from "../../../utils/passwordValidator";
 
 import {
   FaUniversity,
@@ -185,6 +189,8 @@ export default function CreateNewCollege() {
         return "";
       case "adminPassword":
         if (!value.trim()) return MESSAGES.PASSWORD_REQUIRED;
+        if (hasPasswordWhitespace(value))
+          return "Password cannot contain spaces";
         if (value.length < VALIDATION.PASSWORD_MIN_LENGTH)
           return MESSAGES.PASSWORD_TOO_SHORT;
         if (!VALIDATION.PASSWORD_PATTERN.test(value))
@@ -207,7 +213,9 @@ export default function CreateNewCollege() {
   /* ================= HANDLERS ================= */
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    const nextValue =
+      name === "adminPassword" ? stripPasswordWhitespace(value) : value;
+    setFormData((prev) => ({ ...prev, [name]: nextValue }));
     setTouched((prev) => ({ ...prev, [name]: true }));
     if (error) setError("");
   };

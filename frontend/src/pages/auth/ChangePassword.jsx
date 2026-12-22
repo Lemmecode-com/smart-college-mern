@@ -5,6 +5,10 @@ import { useNavigate } from "react-router-dom";
 import api from "../../api/axios";
 import { AuthContext } from "../../auth/AuthContext";
 import useCountdown from "../../hooks/useCountdown";
+import {
+  stripPasswordWhitespace,
+  validateStrongPassword,
+} from "../../utils/passwordValidator";
 
 export default function ChangePassword() {
   const navigate = useNavigate();
@@ -80,7 +84,8 @@ export default function ChangePassword() {
   }, [success, navigate, user?.role, isFirstLogin]);
 
   const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    setFormData({ ...formData, [name]: stripPasswordWhitespace(value) });
   };
 
   const handleTogglePassword = (field) => {
@@ -101,19 +106,9 @@ export default function ChangePassword() {
       return;
     }
 
-    if (formData.newPassword.length < 8) {
-      setError("New password must be at least 8 characters long");
-      setLoading(false);
-      return;
-    }
-
-    if (
-      !/[A-Z]/.test(formData.newPassword) ||
-      !/[a-z]/.test(formData.newPassword) ||
-      !/[0-9]/.test(formData.newPassword) ||
-      !/[^A-Za-z0-9]/.test(formData.newPassword)
-    ) {
-      setError("Password must include uppercase, lowercase, number, and a special character (e.g. @, #, $, !)");
+    const passwordError = validateStrongPassword(formData.newPassword, 8);
+    if (passwordError) {
+      setError(passwordError);
       setLoading(false);
       return;
     }

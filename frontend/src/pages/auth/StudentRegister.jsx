@@ -11,6 +11,10 @@ import {
 } from "../../utils/fileValidation";
 import { isValidEmail } from "../../utils/emailValidator";
 import {
+  stripPasswordWhitespace,
+  validateStrongPassword,
+} from "../../utils/passwordValidator";
+import {
   FaUniversity,
   FaUserGraduate,
   FaSpinner,
@@ -353,9 +357,10 @@ export default function StudentRegister() {
   /* ── Handlers ── */
   const handleChange = (e) => {
     const { name, value } = e.target;
+    const nextValue = name === "password" ? stripPasswordWhitespace(value) : value;
     setForm((prev) => ({
       ...prev,
-      [name]: value,
+      [name]: nextValue,
       ...(name === "department_id" ? { course_id: "" } : {}),
     }));
     if (success) setSuccess("");
@@ -528,14 +533,9 @@ export default function StudentRegister() {
         required: true,
         custom: (val) => (isValidEmail(val) ? null : "Please enter a valid email address"),
       }));
-      const passwordError = validateField("Password", form.password, { required: true, minLength: 8 });
+      const passwordError = validateStrongPassword(form.password, 8);
       if (passwordError) {
         addError("password", passwordError);
-      } else if (form.password) {
-        if (!/[A-Z]/.test(form.password)) addError("password", "Password must include at least one uppercase letter (A-Z)");
-        else if (!/[a-z]/.test(form.password)) addError("password", "Password must include at least one lowercase letter (a-z)");
-        else if (!/[0-9]/.test(form.password)) addError("password", "Password must include at least one number (0-9)");
-        else if (!/[^A-Za-z0-9]/.test(form.password)) addError("password", "Password must include at least one special character (!@#$%^&* etc.)");
       }
       addError("mobileNumber", validateField("Mobile Number", form.mobileNumber, { required: true, pattern: /^[6-9]\d{9}$/, patternMsg: "Please provide a valid 10-digit Indian mobile number (must start with 6-9)" }));
       addError("gender", validateField("Gender", form.gender, { required: true }));

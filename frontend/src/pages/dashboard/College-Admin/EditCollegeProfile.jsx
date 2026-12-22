@@ -6,6 +6,7 @@ import ApiError from "../../../components/ApiError";
 import Breadcrumb from "../../../components/Breadcrumb";
 import { logger } from "../../../utils/logger";
 import { isValidEmail } from "../../../utils/emailValidator";
+import { stripPasswordWhitespace } from "../../../utils/passwordValidator";
 import {
   FaUniversity,
   FaSave,
@@ -556,7 +557,9 @@ export default function EditCollegeProfile() {
 
   const handleEmailChangeInputChange = (e) => {
     const { name, value } = e.target;
-    setEmailChangeForm((prev) => ({ ...prev, [name]: value }));
+    const nextValue =
+      name === "currentPassword" ? stripPasswordWhitespace(value) : value;
+    setEmailChangeForm((prev) => ({ ...prev, [name]: nextValue }));
   };
 
   const closeEmailModal = () => {

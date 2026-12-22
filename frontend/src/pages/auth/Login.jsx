@@ -3,6 +3,10 @@ import { useNavigate, Link, useSearchParams } from "react-router-dom";
 import { AuthContext } from "../../auth/AuthContext";
 import { motion, AnimatePresence } from "framer-motion";
 import { showSuccess } from "../../utils/toast";
+import {
+  stripPasswordWhitespace,
+  hasPasswordWhitespace,
+} from "../../utils/passwordValidator";
 
 import {
   FaUser,
@@ -71,6 +75,7 @@ export default function Login() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [passwordSpaceNotice, setPasswordSpaceNotice] = useState("");
 
   const {
     seconds: lockSeconds,
@@ -86,13 +91,16 @@ export default function Login() {
   const submitHandler = async (e) => {
     e.preventDefault();
 
-    if (!email || (!forgotMode && !password)) {
+    const cleanPassword = stripPasswordWhitespace(password);
+
+    if (!email || (!forgotMode && !cleanPassword)) {
       setError("All fields are required");
       return;
     }
 
     setLoading(true);
     setError("");
+    setPasswordSpaceNotice("");
     setSuccessMsg("");
 
     if (forgotMode) {
@@ -103,7 +111,7 @@ export default function Login() {
       return;
     }
 
-    const result = await login({ email, password });
+    const result = await login({ email, password: cleanPassword });
 
     if (!result.success) {
       const errorMsg = result.message || "Invalid credentials";
@@ -456,7 +464,22 @@ export default function Login() {
                       className="lp-input lp-input--password"
                       placeholder="••••••••••"
                       value={password}
-                      onChange={(e) => setPassword(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === " ") {
+                          e.preventDefault();
+                          setPasswordSpaceNotice("Spaces are not allowed in passwords.");
+                        }
+                      }}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (hasPasswordWhitespace(raw)) {
+                          setPassword(stripPasswordWhitespace(raw));
+                          setPasswordSpaceNotice("Spaces are not allowed in passwords and were removed.");
+                        } else {
+                          setPassword(raw);
+                          if (passwordSpaceNotice) setPasswordSpaceNotice("");
+                        }
+                      }}
                       onFocus={() => setFocusedField("password")}
                       onBlur={() => setFocusedField("")}
                       autoComplete="current-password"
@@ -471,6 +494,18 @@ export default function Login() {
                     </button>
                     <div className="lp-input-bar" />
                   </div>
+                  {passwordSpaceNotice && (
+                    <div
+                      role="status"
+                      style={{
+                        fontSize: "0.75rem",
+                        color: "#b45309",
+                        marginTop: "0.35rem",
+                      }}
+                    >
+                      {passwordSpaceNotice}
+                    </div>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>
