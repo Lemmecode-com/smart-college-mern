@@ -623,6 +623,7 @@ async function handlePaymentCaptured(payload, collegeId, webhookEventId = null) 
     {
       $set: {
         "installments.$.status": "PAID",
+        "installments.$.escalationLevel": "NONE",
         "installments.$.paidAt": new Date(),
         "installments.$.transactionId": payment.entity.id,
         "installments.$.paymentGateway": "RAZORPAY",
@@ -896,6 +897,7 @@ async function handleOrderPaid(payload, collegeId, webhookEventId = null) {
 
   const updateSet = {
     "installments.$.status": "PAID",
+    "installments.$.escalationLevel": "NONE",
     "installments.$.paidAt": order.entity.paid_at
       ? new Date(order.entity.paid_at * 1000)
       : new Date(),

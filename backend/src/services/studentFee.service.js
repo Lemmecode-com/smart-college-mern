@@ -311,6 +311,37 @@ async function getActiveStudentFee(studentId, collegeId, options = {}) {
   return selectAuthoritativeFee(fees);
 }
 
+const MS_PER_DAY = 1000 * 60 * 60 * 24;
+
+/**
+ * Returns whole calendar days elapsed since `dueDate` relative to `referenceDate`.
+ * Negative => future due date (not yet due), 0 => due today, >= 1 => days overdue.
+ */
+function getDueDayDiff(dueDate, referenceDate = new Date()) {
+  if (!dueDate) return null;
+  const due = dueDate instanceof Date ? dueDate : new Date(dueDate);
+  const ref = referenceDate instanceof Date ? referenceDate : new Date(referenceDate);
+  if (Number.isNaN(due.getTime()) || Number.isNaN(ref.getTime())) return null;
+
+  const dueMidnight = new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime();
+  const refMidnight = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate()).getTime();
+  return Math.round((refMidnight - dueMidnight) / MS_PER_DAY);
+}
+
+/**
+ * Maps elapsed due days (from getDueDayDiff) to an escalation level.
+ */
+function getEscalationLevelForDays(daysOverdue) {
+  if (daysOverdue === null || daysOverdue === undefined || daysOverdue < 0) {
+    return "NONE";
+  }
+  if (daysOverdue === 0) return "DUE_TODAY";
+  if (daysOverdue <= 7) return "SLIGHTLY_OVERDUE";
+  if (daysOverdue <= 15) return "MODERATELY_OVERDUE";
+  if (daysOverdue <= 30) return "SEVERELY_OVERDUE";
+  return "CRITICALLY_OVERDUE";
+}
+
 module.exports = {
   getActiveStudentFee,
   normalizeAcademicYear,
@@ -321,5 +352,7 @@ module.exports = {
   getAuthoritativeFeeIdsMemory,
   recalculateStudentFeePaidAmount,
   getSplitPaymentStudentSummary,
+  getDueDayDiff,
+  getEscalationLevelForDays,
 };
 

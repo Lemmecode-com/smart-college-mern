@@ -52,6 +52,7 @@ exports.mockPaymentSuccess = async (req, res, next) => {
 
     // ✅ Mark installment paid
     installment.status = "PAID";
+    installment.escalationLevel = "NONE";
     installment.paidAt = new Date();
     installment.paymentGateway = "MOCK";
     installment.transactionId = `MOCK_TXN_${Date.now()}`;

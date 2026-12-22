@@ -382,6 +382,7 @@ exports.confirmStripePayment = async (req, res, next) => {
       {
         $set: {
           "installments.$.status": "PAID",
+          "installments.$.escalationLevel": "NONE",
           "installments.$.paidAt": new Date(),
           "installments.$.transactionId": paymentIntent.id,
           "installments.$.paymentGateway": "STRIPE",

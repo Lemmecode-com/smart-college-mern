@@ -20,6 +20,8 @@ const {
 const {
    selectAuthoritativeFee,
    recalculateStudentFeePaidAmount,
+   getDueDayDiff,
+   getEscalationLevelForDays,
 } = require("../services/studentFee.service");
 
 /**
@@ -385,6 +387,7 @@ exports.markInstallmentAsPaid = async (req, res, next) => {
 
     // Update installment as PAID
     installment.status = "PAID";
+    installment.escalationLevel = "NONE";
     installment.paymentGateway = "OFFLINE";
     installment.paymentMode = paymentMode;
     installment.referenceNumber = referenceNumber || null;
@@ -486,34 +489,13 @@ exports.markInstallmentAsPaid = async (req, res, next) => {
 };
 
 /**
- * Calculate days overdue
- */
-const calculateDaysOverdue = (dueDate) => {
-  const today = new Date();
-  const diffMs = today - new Date(dueDate);
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-  return diffDays > 0 ? diffDays : 0;
-};
-
-/**
- * Get Escalation Level based on days overdue
- */
-const getEscalationLevel = (daysOverdue) => {
-  if (daysOverdue === 0) return "DUE_TODAY";
-  if (daysOverdue <= 7) return "SLIGHTLY_OVERDUE";
-  if (daysOverdue <= 15) return "MODERATELY_OVERDUE";
-  if (daysOverdue <= 30) return "SEVERELY_OVERDUE";
-  return "CRITICALLY_OVERDUE";
-};
-
-/**
  * COLLEGE ADMIN/ACCOUNTANT/PRINCIPAL: Get defaulters list with filters
  * GET /api/admin/payments/defaulters
  *
  * Includes:
  * - Student details (name, email, enrollment)
  * - Installment details (name, amount, due date, days overdue)
- * - Escalation level
+ * - Escalation level (always derived from live daysOverdue)
  * - Pending amount
  * - Filters: courseId, escalationLevel, search term
  * - Summary totals
@@ -522,16 +504,28 @@ exports.getDefaulters = async (req, res, next) => {
   try {
     const collegeId = req.college_id;
     const { courseId, escalationLevel, search } = req.query;
+    const now = new Date();
+    // Pre-filter upper bound (+1 day) safely accommodates UTC/local date offsets;
+    // exact calendar-day due check is enforced per installment via getDueDayDiff.
+    const queryUpperBound = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + 1,
+      23,
+      59,
+      59,
+      999,
+    );
 
     const matchConditions = {
       college_id: collegeId,
-      "installments.status": "PENDING",
-      "installments.dueDate": { $lt: new Date() },
+      installments: {
+        $elemMatch: {
+          status: "PENDING",
+          dueDate: { $lte: queryUpperBound },
+        },
+      },
     };
-
-    if (escalationLevel) {
-      matchConditions["installments.escalationLevel"] = escalationLevel;
-    }
 
     if (courseId) {
       matchConditions.course_id = courseId;
@@ -584,10 +578,14 @@ exports.getDefaulters = async (req, res, next) => {
       if (!fee.student_id || !fee.course_id) return;
 
       fee.installments.forEach((installment) => {
+        if (installment.status !== "PENDING") return;
         if (!installment.dueDate || !installment._id) return;
 
-        const daysOverdue = calculateDaysOverdue(installment.dueDate);
-        const escalation = installment.escalationLevel || getEscalationLevel(daysOverdue);
+        const dayDiff = getDueDayDiff(installment.dueDate, now);
+        if (dayDiff === null || dayDiff < 0) return;
+
+        const daysOverdue = dayDiff;
+        const escalation = getEscalationLevelForDays(daysOverdue);
 
         if (escalationLevel && escalation !== escalationLevel) return;
 

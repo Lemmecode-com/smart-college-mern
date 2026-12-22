@@ -399,6 +399,7 @@ exports.handleStripeWebhook = async (req, res) => {
           {
             $set: {
               "installments.$.status": "PAID",
+              "installments.$.escalationLevel": "NONE",
               "installments.$.paidAt": new Date(),
               "installments.$.transactionId": session.payment_intent,
               "installments.$.paymentGateway": "STRIPE",

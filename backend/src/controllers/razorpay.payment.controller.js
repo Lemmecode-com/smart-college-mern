@@ -103,6 +103,7 @@ async function processPaymentVerification(
                         "$$inst",
                         {
                           status: "PAID",
+                          escalationLevel: "NONE",
                           paidAt: "$$NOW",
                           transactionId: razorpay_payment_id,
                           paymentGateway: "RAZORPAY",
@@ -474,6 +475,7 @@ exports.createRazorpayOrder = async (req, res, next) => {
             },
           );
           installment.status = "PAID";
+          installment.escalationLevel = "NONE";
           installment.transactionId = existingOrder.receipt;
           installment.paidAt = new Date();
           await studentFee.save();
