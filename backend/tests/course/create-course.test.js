@@ -45,7 +45,7 @@ describe("CRS-TC-001 — Admin Create Course", () => {
       programsOffered: ["UG"],
       startYear: 2024,
       sanctionedFacultyCount: 5,
-      sanctionedStudentIntake: 60,
+      sanctionedStudentIntake: 120,
       createdBy: admin._id,
     });
 
@@ -125,7 +125,7 @@ describe("CRS-TC-002 — Duplicate Course Code", () => {
       programsOffered: ["UG"],
       startYear: 2024,
       sanctionedFacultyCount: 5,
-      sanctionedStudentIntake: 60,
+      sanctionedStudentIntake: 120,
       createdBy: admin._id,
     });
 
@@ -190,7 +190,7 @@ describe("CRS-TC-002 — Duplicate Course Code", () => {
       programsOffered: ["UG"],
       startYear: 2024,
       sanctionedFacultyCount: 5,
-      sanctionedStudentIntake: 60,
+      sanctionedStudentIntake: 120,
       createdBy: admin._id,
     });
 
@@ -204,7 +204,7 @@ describe("CRS-TC-002 — Duplicate Course Code", () => {
       programsOffered: ["UG"],
       startYear: 2024,
       sanctionedFacultyCount: 5,
-      sanctionedStudentIntake: 60,
+      sanctionedStudentIntake: 120,
       createdBy: admin._id,
     });
 
@@ -428,7 +428,7 @@ describe("CRS-TC-003 — Update Course Duplicate Code", () => {
       programsOffered: ["UG"],
       startYear: 2024,
       sanctionedFacultyCount: 5,
-      sanctionedStudentIntake: 60,
+      sanctionedStudentIntake: 120,
       createdBy: admin._id,
     });
 
@@ -442,7 +442,7 @@ describe("CRS-TC-003 — Update Course Duplicate Code", () => {
       programsOffered: ["UG"],
       startYear: 2024,
       sanctionedFacultyCount: 5,
-      sanctionedStudentIntake: 60,
+      sanctionedStudentIntake: 120,
       createdBy: admin._id,
     });
 
@@ -522,7 +522,7 @@ describe("CRS-TC-004 — Update Course durationYears Recalculation (Issue #413)"
       programsOffered: ["UG"],
       startYear: 2024,
       sanctionedFacultyCount: 5,
-      sanctionedStudentIntake: 60,
+      sanctionedStudentIntake: 100,
       createdBy: admin._id,
     });
 
@@ -659,5 +659,47 @@ describe("CRS-TC-004 — Update Course durationYears Recalculation (Issue #413)"
     // Must be 3 (calculated from 6 semesters), not 99 (client-supplied)
     expect(res.body.data.course.durationYears).toBe(3);
     expect(res.body.data.course.durationSemesters).toBe(6);
+  });
+
+  it("rejects empty/invalid course code and normalizes trimmed manual code on create & update", async () => {
+    await agent
+      .post("/api/courses")
+      .send({
+        department_id: dept._id,
+        name: "BSc Biology",
+        code: "   ",
+        type: "THEORY",
+        programLevel: "UG",
+        durationSemesters: 6,
+        credits: 120,
+        maxStudents: 40,
+      })
+      .expect(400);
+
+    const created = await agent
+      .post("/api/courses")
+      .send({
+        department_id: dept._id,
+        name: "BSc Biology",
+        code: "  sci-bio  ",
+        type: "THEORY",
+        programLevel: "UG",
+        durationSemesters: 6,
+        credits: 120,
+        maxStudents: 40,
+      })
+      .expect(201);
+    expect(created.body.data.course.code).toBe("SCI-BIO");
+
+    await agent
+      .put(`/api/courses/${created.body.data.course._id}`)
+      .send({ code: "" })
+      .expect(400);
+
+    const updated = await agent
+      .put(`/api/courses/${created.body.data.course._id}`)
+      .send({ code: " bsc-bio-2 " })
+      .expect(200);
+    expect(updated.body.data.course.code).toBe("BSC-BIO-2");
   });
 });

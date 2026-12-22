@@ -7,6 +7,7 @@ import { getDashboardPath } from "../components/Sidebar/config/navigation.config
 import {
   FaBell,
   FaCheck,
+  FaCheckDouble,
   FaBars,
   FaUser,
   FaSignOutAlt,
@@ -62,16 +63,18 @@ export default function NavbarComponent({
   const positionDropdown = (triggerRef, menuRef, setMenuStyle) => {
     if (!triggerRef.current || !menuRef.current) return;
     const triggerRect = triggerRef.current.getBoundingClientRect();
-    const menuRect = menuRef.current.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
+    const viewportWidth = document.documentElement.clientWidth;
     const safeMargin = 8;
 
     let left = triggerRect.left;
     let top = triggerRect.bottom + 8;
 
+    const menuWidth = menuRef.current.offsetWidth;
+    const menuHeight = menuRef.current.offsetHeight;
+
     // Ensure dropdown doesn't overflow right edge
-    if (left + menuRect.width > viewportWidth - safeMargin) {
-      left = viewportWidth - safeMargin - menuRect.width;
+    if (left + menuWidth > viewportWidth - safeMargin) {
+      left = viewportWidth - safeMargin - menuWidth;
     }
 
     // Ensure dropdown doesn't overflow left edge
@@ -80,9 +83,11 @@ export default function NavbarComponent({
     }
 
     // Ensure dropdown doesn't overflow bottom
-    if (top + menuRect.height > window.innerHeight - safeMargin) {
-      top = triggerRect.top - menuRect.height - 8;
+    if (top + menuHeight > window.innerHeight - safeMargin) {
+      top = triggerRect.top - menuHeight - 8;
     }
+
+    top = Math.max(safeMargin, top);
 
     setMenuStyle({
       position: "fixed",
@@ -93,10 +98,10 @@ export default function NavbarComponent({
   };
 
   useEffect(() => {
-    if (notifOpen && notifTriggerRef.current && notifMenuRef.current) {
+    if (notifOpen) {
       positionDropdown(notifTriggerRef, notifMenuRef, setNotifMenuStyle);
     }
-  }, [notifOpen]);
+  }, [notifOpen, fetchingNotes, notes]);
 
   useEffect(() => {
     if (profileOpen && profileTriggerRef.current && profileMenuRef.current) {
@@ -133,8 +138,6 @@ export default function NavbarComponent({
     };
   }, [notifOpen, profileOpen]);
 
-  if (!user) return null;
-
   // Auto-clear backoff when time expires
   useEffect(() => {
     if (rateLimitBackoff && backoffUntil) {
@@ -150,6 +153,12 @@ export default function NavbarComponent({
 
    // Fetch college information when user is available
    useEffect(() => {
+     if (!user) {
+       setCollege(null);
+       setLoading(false);
+       return;
+     }
+
      const fetchCollegeInfo = async () => {
        setLoading(true);
        try {
@@ -195,17 +204,18 @@ export default function NavbarComponent({
      };
 
      fetchCollegeInfo();
-   }, [user.college_id, user.role]);
+   }, [user]);
 
 /* ================= FETCH COUNT (UNREAD ONLY) ================= */
    const fetchCount = async (silent = false) => {
+    if (!user) return;
     // Skip if in backoff period
     if (rateLimitBackoff && backoffUntil && Date.now() < backoffUntil) {
       return;
     }
 
     // Only supported roles have notification endpoints
-    const supportedRoles = ["COLLEGE_ADMIN", "TEACHER", "STUDENT", "HOD", "PARENT_GUARDIAN"];
+    const supportedRoles = ["COLLEGE_ADMIN", "ADMISSION_OFFICER", "PRINCIPAL", "TEACHER", "STUDENT", "HOD", "PARENT_GUARDIAN", "SUPER_ADMIN"];
     if (!supportedRoles.includes(user.role)) {
       return;
     }
@@ -213,7 +223,9 @@ export default function NavbarComponent({
     try {
       let res;
 
-      if (user.role === "COLLEGE_ADMIN")
+      if (user.role === "SUPER_ADMIN")
+        res = await api.get("/notifications/count/super-admin");
+      if (["COLLEGE_ADMIN", "ADMISSION_OFFICER", "PRINCIPAL"].includes(user.role))
         res = await api.get("/notifications/count/admin");
       if (user.role === "TEACHER")
         res = await api.get("/notifications/count/teacher");
@@ -268,8 +280,12 @@ export default function NavbarComponent({
 
 /* ================= FETCH UNREAD FOR BELL ================= */
    const fetchNotes = async () => {
+     if (!user) {
+       setNotes([]);
+       return;
+     }
      // Only supported roles have notification endpoints
-      const supportedRoles = ["COLLEGE_ADMIN", "TEACHER", "STUDENT", "HOD", "PARENT_GUARDIAN"];
+      const supportedRoles = ["COLLEGE_ADMIN", "ADMISSION_OFFICER", "PRINCIPAL", "TEACHER", "STUDENT", "HOD", "PARENT_GUARDIAN", "SUPER_ADMIN"];
       if (!supportedRoles.includes(user.role)) {
         setNotes([]);
         return;
@@ -330,7 +346,9 @@ export default function NavbarComponent({
   /* ================= ROLE BASED VIEW ALL ================= */
    const goToNotificationList = () => {
      setNotifOpen(false);
-     if (user.role === "COLLEGE_ADMIN") {
+     if (user.role === "SUPER_ADMIN") {
+       navigate("/super-admin/enquiries");
+     } else if (["COLLEGE_ADMIN", "ADMISSION_OFFICER", "PRINCIPAL"].includes(user.role)) {
        navigate("/notification/list");
      } else if (user.role === "TEACHER") {
        navigate("/teacher/notifications/list");
@@ -390,6 +408,11 @@ export default function NavbarComponent({
 
   /* ================= INITIAL POLLING ================= */
   useEffect(() => {
+    if (!user) {
+      setCount(0);
+      return;
+    }
+
     fetchCount(true); // Silent initial fetch
     const interval = setInterval(() => {
       // Skip polling if in backoff period
@@ -400,18 +423,33 @@ export default function NavbarComponent({
     return () => clearInterval(interval);
   }, [user, rateLimitBackoff]);
 
+  /* ================= NOTIFICATION READ EVENT LISTENER ================= */
+  useEffect(() => {
+    if (!user) return;
+
+    const handleNotificationRead = () => {
+      fetchCount(true);
+    };
+    window.addEventListener("notification-read", handleNotificationRead);
+    return () => {
+      window.removeEventListener("notification-read", handleNotificationRead);
+    };
+  }, [user]);
+
   /* ================= FETCH NOTES WHEN COUNT INCREASES ================= */
   useEffect(() => {
     // Only fetch notes if count increased (new notifications arrived)
-    if (count > 0 && count > prevCount.current) {
+    if (user && count > 0 && count > prevCount.current) {
       fetchNotes(); // ✅ Auto-fetch new notifications
     }
     // Update ref for next comparison
     prevCount.current = count;
-  }, [count]);
+  }, [user, count]);
 
   /* ================= KEYBOARD SHORTCUTS ================= */
   useEffect(() => {
+    if (!user) return;
+
     const handleKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "b") {
         e.preventDefault();
@@ -425,7 +463,7 @@ export default function NavbarComponent({
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [notifOpen]);
+  }, [user, notifOpen]);
 
   /* ================= LOGOUT ================= */
   const handleLogoutClick = () => {
@@ -451,6 +489,8 @@ export default function NavbarComponent({
 
   /* ================= GET USER INITIALS ================= */
   const getUserInitials = () => {
+    if (!user) return "U";
+
     // Priority 1: Use user.name from context (dynamically fetched)
     if (user.name) {
       const nameParts = user.name.trim().split(" ");
@@ -482,6 +522,8 @@ export default function NavbarComponent({
 
   /* ================= GET USER DISPLAY NAME ================= */
   const getUserDisplayName = () => {
+    if (!user) return "User";
+
     // Priority 1: Use user.name from context (dynamically fetched)
     if (user.name) {
       return user.name;
@@ -518,6 +560,8 @@ export default function NavbarComponent({
     if (hours < 24) return `${hours}h ago`;
     return date.toLocaleDateString();
   };
+
+  if (!user) return null;
 
   return (
     <>
@@ -588,10 +632,8 @@ export default function NavbarComponent({
 
           {/* RIGHT */}
           <Nav className="nav-items-gap navbar-right-group d-flex align-items-center flex-row">
-            {user.role !== "SUPER_ADMIN" && (
-              <>
-                {/* BELL NOTIFICATION - Opens dropdown panel */}
-                <Dropdown
+            {/* BELL NOTIFICATION - Opens dropdown panel */}
+            <Dropdown
                   show={notifOpen}
               onToggle={(isOpen) => {
                 setNotifOpen(isOpen);
@@ -612,8 +654,14 @@ export default function NavbarComponent({
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    setNotifOpen(!notifOpen);
-                    if (!notifOpen) fetchNotes();
+                    const shouldOpen = !notifOpen;
+
+                    setProfileOpen(false);
+                    setNotifOpen(shouldOpen);
+
+                    if (shouldOpen) {
+                      fetchNotes();
+                    }
                   }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
@@ -653,18 +701,20 @@ export default function NavbarComponent({
                 <Dropdown.Header className="dropdown-header d-flex justify-content-between align-items-center">
                   <span className="mb-0">🔔 Unread Notifications</span>
                   {notes.length > 0 && (
-                    <button
-                      className="btn btn-sm btn-link text-primary p-0 notification-mark-all-btn"
-                      onClick={markAllAsRead}
-                      aria-label="Mark all as read"
-                    >
-                      Mark all read
-                    </button>
+                <button
+                  type="button"
+                  className="notification-mark-all-btn"
+                  onClick={markAllAsRead}
+                  aria-label="Mark all as read"
+                >
+                  <FaCheckDouble aria-hidden="true" />
+                  Mark Read All
+                </button>
                   )}
                 </Dropdown.Header>
 
                 {/* Body */}
-                <div className="p-2">
+                <div className="notification-list p-2">
                   {fetchingNotes ? (
                     <div className="notification-loading">
                       <div
@@ -691,7 +741,17 @@ export default function NavbarComponent({
                         onClick={async () => {
                           setNotifOpen(false);
                           await markAsRead(n._id);
-                          navigate(`/notification/view/${n._id}`);
+                          const isSafeInternalUrl = (url) => {
+                            if (!url || typeof url !== "string") return false;
+                            const trimmed = url.trim();
+                            if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return false;
+                            if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) || /javascript:/i.test(trimmed)) return false;
+                            return true;
+                          };
+                          const destination = isSafeInternalUrl(n.actionUrl)
+                            ? n.actionUrl.trim()
+                            : `/notification/view/${n._id}`;
+                          navigate(destination);
                         }}
                         style={{ cursor: "pointer" }}
                       >
@@ -747,8 +807,6 @@ export default function NavbarComponent({
                 </div>
               </Dropdown.Menu>
                 </Dropdown>
-              </>
-            )}
 
             {/* User Profile Dropdown - Clickable Icon */}
             <Dropdown

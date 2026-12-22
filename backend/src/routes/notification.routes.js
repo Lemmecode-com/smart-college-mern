@@ -19,6 +19,7 @@ const {
   updateNotification,
   deleteNotification,
   getAdminNotificationCount,
+  getSuperAdminNotificationCount,
   getTeacherNotificationCount,
   getHodNotificationCount,
   getStudentNotificationCount,
@@ -58,7 +59,9 @@ router.post(
 router.get(
   "/admin/read",
   auth,
-  role(ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL),
+  // Step 8A: ADMISSION_OFFICER added — visibility service restricts this
+  // role to SYSTEM enquiry alerts addressed to them only.
+  role(ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL, ROLE.ADMISSION_OFFICER),
   collegeMiddleware,
   getAdminNotifications,
 );
@@ -91,9 +94,19 @@ router.get(
 router.get(
   "/count/admin",
   auth,
-  role(ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL),
+  // Step 8A: ADMISSION_OFFICER added (same visibility restriction).
+  role(ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL, ROLE.ADMISSION_OFFICER),
   collegeMiddleware,
   getAdminNotificationCount,
+);
+
+// Super Admin
+router.get(
+  "/count/super-admin",
+  auth,
+  role(ROLE.SUPER_ADMIN),
+  collegeMiddleware,
+  getSuperAdminNotificationCount,
 );
 
 // Teacher

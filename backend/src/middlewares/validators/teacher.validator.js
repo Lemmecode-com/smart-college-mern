@@ -11,6 +11,7 @@ const {
   validateAge,
   ageValidatorMessage,
 } = require("../../utils/validators");
+const normalizeEmail = require("../../utils/normalizeEmail");
 
 const handleValidationErrors = (req, res, next) => {
   const errors = validationResult(req);
@@ -72,7 +73,7 @@ exports.validateTeacherCreation = [
     .trim()
     .notEmpty().withMessage("Email is required")
     .isEmail().withMessage("Invalid email format")
-    .normalizeEmail(),
+    .customSanitizer(normalizeEmail),
 
   body("designation")
     .notEmpty().withMessage("Designation is required")

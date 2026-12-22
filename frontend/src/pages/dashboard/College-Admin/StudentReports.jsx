@@ -5,6 +5,7 @@ import api from "../../../api/axios";
 import Loading from "../../../components/Loading";
 import ApiError from "../../../components/ApiError";
 import Breadcrumb from "../../../components/Breadcrumb";
+import PageHeader from "../../../components/PageHeader";
 import {
   FaSearch,
   FaUser,
@@ -145,7 +146,7 @@ export default function StudentReports() {
   };
 
   return (
-    <div className="student-reports-page">
+    <div className="student-reports-page" style={{ paddingTop: "0.5rem" }}>
       <style>{`
         .student-reports-page {
           min-height: 100vh;
@@ -154,37 +155,47 @@ export default function StudentReports() {
           font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         }
 
-        .reports-header {
-          background: linear-gradient(135deg, #1a4b6d 0%, #0f3a4a 100%);
-          padding: 2rem;
-          border-radius: 16px;
-          margin-bottom: 2rem;
-          color: white;
-          text-align: center;
+        .layout-wrapper:has(.student-reports-page),
+        .layout-content:has(.student-reports-page) {
+          overflow-x: clip;
+          overflow-y: visible;
         }
 
-        .reports-header h1 {
-          margin: 0 0 0.5rem 0;
-          font-size: 2rem;
-          font-weight: 700;
-        }
-
-        .reports-header p {
-          margin: 0;
-          font-size: 1.1rem;
-          opacity: 0.9;
+        .student-reports-page .student-reports-sticky-header {
+          position: sticky;
+          top: var(--erp-navbar-height, 64px);
+          z-index: 1010;
+          background: linear-gradient(135deg, #0f3a4a 0%, #164e63 100%);
         }
 
         .search-section {
-          background: white;
-          border-radius: 16px;
-          box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
-          padding: 2rem;
-          margin-bottom: 2rem;
+          background: #ffffff;
+          border: 1px solid #dce6ef;
+          border-radius: 14px;
+          box-shadow: 0 2px 10px rgba(15, 58, 74, 0.06);
+          padding: 20px;
+          margin-bottom: 20px;
+        }
+
+        .search-section-heading {
+          margin-bottom: 16px;
+        }
+
+        .search-section-heading h2 {
+          margin: 0;
+          color: #0e3746;
+          font-size: 1.1rem;
+          font-weight: 700;
+        }
+
+        .search-section-heading p {
+          margin: 5px 0 0;
+          color: #64748b;
+          font-size: 0.875rem;
         }
 
         .search-form {
-          margin-bottom: 1rem;
+          margin-bottom: 10px;
         }
 
         .search-input-wrapper {
@@ -192,23 +203,38 @@ export default function StudentReports() {
           width: 100%;
         }
 
+        .search-leading-icon {
+          position: absolute;
+          top: 50%;
+          left: 15px;
+          width: 18px;
+          height: 18px;
+          color: #0e5362;
+          transform: translateY(-50%);
+          pointer-events: none;
+        }
+
         .search-input {
-          flex: 1;
-          padding: 0.75rem 1rem;
-          border: 2px solid #e9ecef;
-          border-radius: 8px;
+          box-sizing: border-box;
+          width: 100%;
+          min-height: 50px;
+          padding: 12px 48px 12px 44px;
+          border: 1px solid #d4e0e8;
+          border-radius: 10px;
+          color: #0e3746;
           font-size: 1rem;
-          transition: border-color 0.3s ease;
+          transition: border-color 180ms ease, box-shadow 180ms ease;
         }
 
         .search-input:focus {
-          border-color: #1a4b6d;
+          border-color: #22b8e6;
           outline: none;
+          box-shadow: 0 0 0 3px rgba(34, 184, 230, 0.14);
         }
 
         .search-loading {
           position: absolute;
-          right: 1rem;
+          right: 15px;
           top: 50%;
           transform: translateY(-50%);
           display: flex;
@@ -218,23 +244,16 @@ export default function StudentReports() {
         .search-spinner {
           width: 20px;
           height: 20px;
-          border: 2px solid #e9ecef;
-          border-top: 2px solid #1a4b6d;
+          border: 2px solid #dce6ef;
+          border-top: 2px solid #0e5362;
           border-radius: 50%;
           animation: spin 1s linear infinite;
         }
 
-        .search-indicator {
-          position: absolute;
-          right: 1rem;
-          top: 50%;
-          transform: translateY(-50%);
-          color: #1a4b6d;
-        }
-
-        .search-icon-small {
-          font-size: 1rem;
-          opacity: 0.6;
+        .search-hint {
+          margin: 0;
+          color: #64748b;
+          font-size: 0.8125rem;
         }
 
         @keyframes spin {
@@ -242,12 +261,41 @@ export default function StudentReports() {
           100% { transform: rotate(360deg); }
         }
 
-        .search-hint {
-          color: #6c757d;
-          font-size: 0.9rem;
-          margin: 0;
-        }
+.reports-header {
+  position: relative;
+  background: linear-gradient(135deg, #1a4b6d 0%, #0f3a4a 100%);
+  min-height: -10vh;
+  padding: 1.5rem 3rem;
+  border-radius: 20px;
+  margin-bottom: 2rem;
+  color: white;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(15, 58, 74, 0.16);
+  overflow: hidden;
+}
 
+.reports-header h1 {
+  margin-right: 32rem;
+  // margin-bottom: 0.6rem;
+  font-size: 1.65rem;
+  line-height: 1.15;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.reports-header p {
+  margin-right: 25rem;
+  // margin: 0;
+  max-width: 760px;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  font-weight: 400;
+  opacity: 0.88;
+}
         .results-section {
           background: white;
           border-radius: 16px;
@@ -364,30 +412,107 @@ export default function StudentReports() {
           opacity: 0.5;
         }
 
-        .back-btn {
-          background: rgba(255, 255, 255, 0.2);
-          border: 1px solid rgba(255, 255, 255, 0.3);
-          color: white;
-          padding: 0.75rem 1.5rem;
-          border-radius: 8px;
-          display: flex;
-          align-items: center;
-          gap: 0.5rem;
-          font-weight: 600;
-          cursor: pointer;
-          transition: all 0.3s ease;
-          margin-bottom: 1rem;
-          align-self: flex-start;
+        .initial-results-section {
+          background: #ffffff;
+          border: 1px solid #dce6ef;
+          border-radius: 14px;
+          box-shadow: 0 2px 10px rgba(15, 58, 74, 0.05);
         }
 
-        .back-btn:hover {
-          background: rgba(255, 255, 255, 0.3);
-          transform: translateY(-2px);
+        .initial-search-state {
+          padding: 28px 20px;
+          color: #64748b;
+        }
+
+        .initial-search-icon {
+          width: 60px;
+          height: 60px;
+          margin: 0 auto 14px;
+          border-radius: 16px;
+          background: #e4f2f5;
+          color: #0e3746;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 24px;
+        }
+
+        .initial-search-state h3 {
+          margin: 0;
+          color: #0e3746;
+          font-size: 1.125rem;
+          font-weight: 700;
+        }
+
+        .initial-search-state p {
+          max-width: 560px;
+          margin: 8px auto 0;
+          color: #64748b;
+          font-size: 0.9rem;
+          line-height: 1.55;
+        }
+
+        .initial-search-hint {
+          display: block;
+          margin-top: 12px;
+          color: #94a3b8;
+          font-size: 0.8125rem;
+        }
+
+.back-btn {
+  position: absolute;
+  top: 2.15rem;
+  left: 1.75rem;
+
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: white;
+
+  padding: 0.56rem 1.05rem;
+  border-radius: 10px;
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+
+  font-size: 0.95rem;
+  font-weight: 600;
+
+  cursor: pointer;
+  transition: all 0.2s ease;
+
+  margin: 0;
+  z-index: 2;
+}
+
+.back-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.42);
+  transform: translateY(-1px);
+}
+
+        @media (max-width: 767.98px) {
+          .student-reports-page .student-reports-sticky-header {
+            top: var(--erp-navbar-height-mobile, 56px);
+          }
         }
 
         @media (max-width: 768px) {
           .student-reports-page {
             padding: 1rem;
+          }
+
+          .search-section {
+            padding: 16px;
+          }
+
+          .search-section-heading h2 {
+            font-size: 1.05rem;
+          }
+
+          .initial-search-state {
+            padding: 24px 16px;
           }
 
           .reports-header {
@@ -422,20 +547,58 @@ export default function StudentReports() {
         ]}
       />
 
-      {/* HEADER */}
-      <div className="reports-header">
-        <button className="back-btn" onClick={() => navigate(-1)}>
-          <FaArrowLeft />
-          Back
-        </button>
-        <h1>Student Payment Reports</h1>
-        <p>Search and access detailed payment reports for individual students</p>
-      </div>
+     
+{/* HEADER */}
+<PageHeader
+  className="student-reports-sticky-header"
+  icon={FaFileInvoiceDollar}
+  title="Student Payment Reports"
+  subtitle="Search and access detailed payment reports for individual students"
+  actions={
+    <button
+      type="button"
+      onClick={() => navigate(-1)}
+                      style={{
+                    minHeight: "48px",
+                    padding: "0 20px",
+                    border: "1px solid rgba(255, 255, 255, 0.35)",
+                    borderRadius: "12px",
+                    background: "rgba(255, 255, 255, 0.12)",
+                    color: "#ffffff",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "9px",
+                    fontSize: "15px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    transition: "all 0.2s ease",       
+                }}
+                  onMouseEnter={(e) => {
+                  e.currentTarget.style.transform = "translateY(-1px)";
+                  e.currentTarget.style.boxShadow =
+                    "0 4px 10px rgba(20, 27, 41, 0.18)";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.transform = "translateY(0)";
+                  e.currentTarget.style.boxShadow = "none";
+                }}
+    >
+      <FaArrowLeft />
+      <span>Back</span>
+    </button>
+  }
+/>
 
       {/* SEARCH SECTION */}
       <div className="search-section">
+        <div className="search-section-heading">
+          <h2>Find Student Payment Report</h2>
+          <p>Search using a student's name or email address.</p>
+        </div>
         <div className="search-form">
           <div className="search-input-wrapper">
+            <FaSearch className="search-leading-icon" aria-hidden="true" />
             <input
               ref={searchInputRef}
               type="text"
@@ -450,15 +613,10 @@ export default function StudentReports() {
                 <div className="search-spinner"></div>
               </div>
             )}
-            {searchTerm.length >= 2 && !loading && (
-              <div className="search-indicator">
-                <FaSearch className="search-icon-small" />
-              </div>
-            )}
           </div>
         </div>
         <p className="search-hint">
-          Start typing to automatically search for students (minimum 2 characters)
+          Enter at least 2 characters to search
         </p>
         {searchTerm.length > 0 && searchTerm.length < 2 && (
           <p className="search-tip" style={{ color: '#6c757d', fontSize: '0.875rem', marginTop: '0.5rem' }}>
@@ -528,17 +686,19 @@ export default function StudentReports() {
 
       {/* INITIAL STATE */}
       {!searchTerm && (
-        <div className="results-section">
-          <div className="no-results">
-            <FaSearch className="no-results-icon" style={{ opacity: 0.5 }} />
-            <h3>Start Searching</h3>
-            <p>Type a student's name or email above to find their payment report.</p>
+        <div className="results-section initial-results-section">
+          <div className="no-results initial-search-state">
+            <div className="initial-search-icon">
+              <FaSearch />
+            </div>
+            <h3>Find a Student Report</h3>
+            <p>Search for a student to view their fee payments, outstanding dues and transaction history.</p>
+            <span className="initial-search-hint">Search results will appear here</span>
           </div>
         </div>
       )}
 
-      {/* LOADING */}
-      {loading && <Loading fullScreen size="lg" text="Searching students..." />}
+  
 
       {/* ERROR */}
       {error && !loading && (

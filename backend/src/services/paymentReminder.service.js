@@ -3,31 +3,10 @@ const Student = require("../models/student.model");
 const { sendPaymentReminderEmail } = require("./email.service");
 const Notification = require("../models/notification.model");
 const CollegeEmailConfig = require("../models/collegeEmailConfig.model");
-
-/**
- * Calculate days overdue
- * @param {Date} dueDate - The due date
- * @returns {number} Number of days overdue (0 if not overdue)
- */
-const calculateDaysOverdue = (dueDate) => {
-  const today = new Date();
-  const diffMs = today - new Date(dueDate);
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-  return diffDays > 0 ? diffDays : 0;
-};
-
-/**
- * Get escalation level based on days overdue
- * @param {number} daysOverdue - Number of days overdue
- * @returns {string} Escalation level
- */
-const getEscalationLevel = (daysOverdue) => {
-  if (daysOverdue === 0) return "DUE_TODAY";
-  if (daysOverdue <= 7) return "SLIGHTLY_OVERDUE";
-  if (daysOverdue <= 15) return "MODERATELY_OVERDUE";
-  if (daysOverdue <= 30) return "SEVERELY_OVERDUE";
-  return "CRITICALLY_OVERDUE";
-};
+const {
+  getDueDayDiff,
+  getEscalationLevelForDays,
+} = require("./studentFee.service");
 
 /**
  * Get reminder message based on escalation level
@@ -88,8 +67,11 @@ exports.sendPaymentDueReminders = async () => {
 
       for (const installment of fee.installments) {
         if (installment.status === "PENDING") {
-          const daysOverdue = calculateDaysOverdue(installment.dueDate);
-          const escalationLevel = getEscalationLevel(daysOverdue);
+          const dayDiff = getDueDayDiff(installment.dueDate, today);
+          if (dayDiff === null || dayDiff < 0) continue;
+
+          const daysOverdue = dayDiff;
+          const escalationLevel = getEscalationLevelForDays(daysOverdue);
           
           // Determine if we should send a reminder
           let shouldSendReminder = false;
@@ -211,9 +193,10 @@ exports.getPaymentOverdueReport = async () => {
 
       for (const installment of fee.installments) {
         if (installment.status === "PENDING") {
-          const daysOverdue = calculateDaysOverdue(installment.dueDate);
-          if (daysOverdue >= 0) {
-            const escalationLevel = getEscalationLevel(daysOverdue);
+          const dayDiff = getDueDayDiff(installment.dueDate);
+          if (dayDiff !== null && dayDiff >= 0) {
+            const daysOverdue = dayDiff;
+            const escalationLevel = getEscalationLevelForDays(daysOverdue);
             report[escalationLevel].push({
               student: {
                 id: student._id,
