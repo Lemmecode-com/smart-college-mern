@@ -2241,6 +2241,16 @@ function AppContent({
                   </ProtectedRoute>
                 }
               />
+              <Route
+                path="/timetable/today-schedule"
+                element={
+                  <ProtectedRoute
+                    allowedRoles={["TEACHER", "PRINCIPAL", "HOD"]}
+                  >
+                    <MySchedule />
+                  </ProtectedRoute>
+                }
+              />
 
               <Route
                 path="/timetable/:timetableId/weekly"

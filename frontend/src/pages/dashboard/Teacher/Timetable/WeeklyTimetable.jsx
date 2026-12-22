@@ -153,16 +153,21 @@ const formatTime12Hour = (time24) => {
   return `${hours12}:${minutes.toString().padStart(2, "0")} ${period}`;
 };
 
-const TIMES = [
+const DEFAULT_INITIAL_TIME_ROWS = [
   { start: "09:00", end: "10:00" },
   { start: "10:00", end: "11:00" },
   { start: "11:00", end: "12:00" },
   { start: "12:00", end: "13:00" },
-  { start: "13:00", end: "14:00" },
-  { start: "14:00", end: "15:00" },
-  { start: "15:00", end: "16:00" },
-  { start: "16:00", end: "17:00" },
 ];
+
+const addMinutesToTime = (timeStr, minutesToAdd = 60) => {
+  if (!timeStr || !/^\d{2}:\d{2}$/.test(timeStr)) return "09:00";
+  const [h, m] = timeStr.split(":").map(Number);
+  const total = Math.min(23 * 60 + 59, Math.max(0, h * 60 + m + minutesToAdd));
+  const nh = String(Math.floor(total / 60)).padStart(2, "0");
+  const nm = String(total % 60).padStart(2, "0");
+  return `${nh}:${nm}`;
+};
 
 const AUTH_ERROR_CODES = new Set([
   "TOKEN_MISSING",
@@ -204,11 +209,18 @@ export default function WeeklyTimetable() {
   const [submitting, setSubmitting] = useState(false);
   const [confirmModal, setConfirmModal] = useState({
     isOpen: false,
+    action: "delete",
     slotId: null,
     title: "",
     message: "",
     type: "danger",
   });
+  const [publishing, setPublishing] = useState(false);
+  const [customTimeRows, setCustomTimeRows] = useState(DEFAULT_INITIAL_TIME_ROWS);
+  const [removedDefaultRows, setRemovedDefaultRows] = useState([]);
+  const [editingRowKey, setEditingRowKey] = useState(null);
+  const [rowTimeDraft, setRowTimeDraft] = useState({ start: "", end: "" });
+  const [savingRowTime, setSavingRowTime] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
   const [isRetrying, setIsRetrying] = useState(false);
   const [timetableIdForSchedule, setTimetableIdForSchedule] = useState(null);
@@ -252,6 +264,33 @@ export default function WeeklyTimetable() {
       !isReadOnly
     );
   }, [user, isReadOnly]);
+
+  // Build visible time period rows dynamically from saved slots + custom rows
+  const timeRows = useMemo(() => {
+    const map = new Map();
+    const removedSet = new Set(removedDefaultRows);
+    customTimeRows.forEach((r) => {
+      if (r?.start && r?.end) {
+        const key = `${r.start}-${r.end}`;
+        if (!removedSet.has(key)) {
+          map.set(key, { start: r.start, end: r.end });
+        }
+      }
+    });
+    Object.values(weekly || {})
+      .flat()
+      .forEach((slot) => {
+        if (slot?.startTime && slot?.endTime && !slot?.isHolidayOnly) {
+          const key = `${slot.startTime}-${slot.endTime}`;
+          map.set(key, { start: slot.startTime, end: slot.endTime });
+        }
+      });
+    return Array.from(map.values()).sort((a, b) =>
+      a.start !== b.start
+        ? a.start.localeCompare(b.start)
+        : a.end.localeCompare(b.end),
+    );
+  }, [customTimeRows, removedDefaultRows, weekly]);
 
   /* ================= LOAD WEEKLY ================= */
   useEffect(() => {
@@ -575,6 +614,10 @@ export default function WeeklyTimetable() {
       setModalError("Please select a subject");
       return;
     }
+    if (!form.startTime || !form.endTime || form.startTime >= form.endTime) {
+      setModalError("Start time must be before end time");
+      return;
+    }
 
     setSubmitting(true);
     setModalError("");
@@ -589,6 +632,17 @@ export default function WeeklyTimetable() {
       } else {
         await api.post("/timetable/slot", payload);
       }
+
+      const rowKey = `${form.startTime}-${form.endTime}`;
+      setRemovedDefaultRows((prev) => prev.filter((k) => k !== rowKey));
+      setCustomTimeRows((prev) => {
+        const exists = prev.some(
+          (r) => r.start === form.startTime && r.end === form.endTime,
+        );
+        return exists
+          ? prev
+          : [...prev, { start: form.startTime, end: form.endTime }];
+      });
 
       setShowModal(false);
       toast.success(
@@ -619,11 +673,167 @@ export default function WeeklyTimetable() {
   const showDeleteConfirm = (slotId) => {
     setConfirmModal({
       isOpen: true,
+      action: "delete",
       slotId: slotId,
       title: "Delete Slot?",
       message: "Are you sure you want to delete this timetable slot? This action cannot be undone.",
       type: "danger",
     });
+  };
+
+  const showPublishConfirm = () => {
+    setConfirmModal({
+      isOpen: true,
+      action: "publish",
+      slotId: null,
+      title: "Publish Timetable?",
+      message:
+        "Are you sure you want to publish this timetable? Students and teachers will be able to view it immediately.",
+      type: "warning",
+    });
+  };
+
+  const confirmPublishTimetable = async () => {
+    if (!timetable?._id) return;
+    setPublishing(true);
+    try {
+      await api.put(`/timetable/${timetable._id}/publish`);
+      toast.success("Timetable published successfully!", {
+        position: "top-right",
+        autoClose: 3000,
+        icon: <FaCheckCircle />,
+      });
+      setConfirmModal({ ...confirmModal, isOpen: false });
+      if (hasNavigatedWeek) {
+        await fetchScheduleForDateRange(dateRange.startDate, dateRange.endDate);
+      } else {
+        await refreshWeekly();
+      }
+    } catch (err) {
+      const errorMsg =
+        err.response?.data?.message || "Failed to publish timetable.";
+      toast.error(errorMsg, {
+        position: "top-right",
+        autoClose: 5000,
+        icon: <FaExclamationTriangle />,
+      });
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handleAddTimeRow = () => {
+    const lastRow = timeRows[timeRows.length - 1];
+    let nextStart = lastRow ? lastRow.end : "09:00";
+    if (nextStart >= "23:00") nextStart = "08:00";
+    let nextEnd = addMinutesToTime(nextStart, 60);
+    // Avoid colliding with an existing row
+    const existingKeys = new Set(timeRows.map((r) => `${r.start}-${r.end}`));
+    while (existingKeys.has(`${nextStart}-${nextEnd}`) && nextStart < "23:00") {
+      nextStart = addMinutesToTime(nextStart, 30);
+      nextEnd = addMinutesToTime(nextStart, 60);
+    }
+    if (nextStart >= nextEnd) {
+      toast.warning("No more valid time slots available to add.");
+      return;
+    }
+    const key = `${nextStart}-${nextEnd}`;
+    setRemovedDefaultRows((prev) => prev.filter((k) => k !== key));
+    setCustomTimeRows((prev) => [...prev, { start: nextStart, end: nextEnd }]);
+    setEditingRowKey(key);
+    setRowTimeDraft({ start: nextStart, end: nextEnd });
+  };
+
+  const handleRemoveEmptyTimeRow = (row) => {
+    if (timeRows.length <= 1) return;
+    const key = `${row.start}-${row.end}`;
+    setCustomTimeRows((prev) =>
+      prev.filter((r) => `${r.start}-${r.end}` !== key),
+    );
+    setRemovedDefaultRows((prev) =>
+      prev.includes(key) ? prev : [...prev, key],
+    );
+    if (editingRowKey === key) setEditingRowKey(null);
+  };
+
+  const startEditRowTime = (row) => {
+    setEditingRowKey(`${row.start}-${row.end}`);
+    setRowTimeDraft({ start: row.start, end: row.end });
+  };
+
+  const saveEditRowTime = async (oldRow) => {
+    const newStart = rowTimeDraft.start;
+    const newEnd = rowTimeDraft.end;
+    if (!newStart || !newEnd || newStart >= newEnd) {
+      toast.error("Start time must be before end time.");
+      return;
+    }
+    const oldKey = `${oldRow.start}-${oldRow.end}`;
+    const newKey = `${newStart}-${newEnd}`;
+    if (oldKey === newKey) {
+      setEditingRowKey(null);
+      return;
+    }
+    if (timeRows.some((r) => `${r.start}-${r.end}` === newKey)) {
+      toast.error("A time row with this period already exists.");
+      return;
+    }
+
+    const rowSlots = Object.values(weekly || {})
+      .flat()
+      .filter(
+        (s) =>
+          s?._id &&
+          !s?.isHolidayOnly &&
+          s.startTime === oldRow.start &&
+          s.endTime === oldRow.end,
+      );
+
+    if (rowSlots.length > 0) {
+      setSavingRowTime(true);
+      try {
+        await Promise.all(
+          rowSlots.map((slot) =>
+            api.put(`/timetable/slot/${slot._id}`, {
+              startTime: newStart,
+              endTime: newEnd,
+            }),
+          ),
+        );
+        toast.success("Time period updated for scheduled slots!", {
+          position: "top-right",
+          autoClose: 3000,
+          icon: <FaCheckCircle />,
+        });
+        if (hasNavigatedWeek) {
+          await fetchScheduleForDateRange(dateRange.startDate, dateRange.endDate);
+        } else {
+          await refreshWeekly();
+        }
+      } catch (err) {
+        const msg =
+          err.response?.data?.message || "Failed to update time period.";
+        toast.error(msg, {
+          position: "top-right",
+          autoClose: 5000,
+          icon: <FaExclamationTriangle />,
+        });
+        setSavingRowTime(false);
+        return;
+      } finally {
+        setSavingRowTime(false);
+      }
+    }
+
+    setRemovedDefaultRows((prev) => {
+      const filtered = prev.filter((k) => k !== newKey);
+      return filtered.includes(oldKey) ? filtered : [...filtered, oldKey];
+    });
+    setCustomTimeRows((prev) => {
+      const updated = prev.filter((r) => `${r.start}-${r.end}` !== oldKey);
+      return [...updated, { start: newStart, end: newEnd }];
+    });
+    setEditingRowKey(null);
   };
 
   const confirmDeleteSlot = async () => {
@@ -1232,38 +1442,102 @@ export default function WeeklyTimetable() {
 
                 </div>
               </div>
-              {canManageTimetable && (
-              <motion.button
-                whileHover={{
-                  y: -2,
-                  boxShadow: "0 6px 16px rgba(0, 0, 0, 0.18)"
-                }}
-                whileTap={{ scale: 0.98 }}
-                onClick={() => navigate(`/timetable/create-timetable`)}
-                style={{
-                  backgroundColor: "white",
-                  color: "#0E3746",
-                  border: "1px solid rgba(255, 255, 255, 0.8)",
-                  padding: "0 1rem",
-                  height: "42px",
-                  borderRadius: "12px",
-                  fontSize: "0.9rem",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "0.3rem",
-                  transition: "all 0.25s ease",
-                  flexShrink: 0,
-                  whiteSpace: "nowrap",
-                  boxShadow: "0 4px 12px rgba(0, 0, 0, 0.12)",
-                }}
-              >
-                <FaPlus />
-                Create New Timetable
-              </motion.button>
-              )}
+              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+                <motion.button
+                  type="button"
+                  whileHover={{ y: -2, boxShadow: "0 6px 16px rgba(0, 0, 0, 0.18)" }}
+                  whileTap={{ scale: 0.98 }}
+                  onClick={() => navigate("/timetable/list")}
+                  style={{
+                    backgroundColor: "rgba(255, 255, 255, 0.14)",
+                    color: "white",
+                    border: "1px solid rgba(255, 255, 255, 0.35)",
+                    padding: "0 1rem",
+                    height: "42px",
+                    borderRadius: "12px",
+                    fontSize: "0.9rem",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "0.4rem",
+                    flexShrink: 0,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <FaArrowLeft size={13} />
+                  Back
+                </motion.button>
+                {canManageTimetable &&
+                  user?.role === "HOD" &&
+                  timetable?.status === "DRAFT" && (
+                    <motion.button
+                      type="button"
+                      whileHover={{
+                        y: -2,
+                        boxShadow: "0 6px 16px rgba(0, 0, 0, 0.18)",
+                      }}
+                      whileTap={{ scale: 0.98 }}
+                      onClick={showPublishConfirm}
+                      disabled={publishing}
+                      style={{
+                        backgroundColor: BRAND_COLORS.success.main,
+                        color: "white",
+                        border: "1px solid rgba(255, 255, 255, 0.3)",
+                        padding: "0 1rem",
+                        height: "42px",
+                        borderRadius: "12px",
+                        fontSize: "0.9rem",
+                        fontWeight: 600,
+                        cursor: publishing ? "not-allowed" : "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "0.4rem",
+                        flexShrink: 0,
+                        whiteSpace: "nowrap",
+                        boxShadow: "0 4px 12px rgba(0, 0, 0, 0.16)",
+                      }}
+                    >
+                      <FaCheckCircle size={14} />
+                      {publishing ? "Publishing..." : "Publish Timetable"}
+                    </motion.button>
+                  )}
+                {canManageTimetable && (
+                  <motion.button
+                    type="button"
+                    whileHover={{
+                      y: -2,
+                      boxShadow: "0 6px 16px rgba(0, 0, 0, 0.18)",
+                    }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => navigate(`/timetable/create-timetable`)}
+                    style={{
+                      backgroundColor: "white",
+                      color: "#0E3746",
+                      border: "1px solid rgba(255, 255, 255, 0.8)",
+                      padding: "0 1rem",
+                      height: "42px",
+                      borderRadius: "12px",
+                      fontSize: "0.9rem",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "0.3rem",
+                      transition: "all 0.25s ease",
+                      flexShrink: 0,
+                      whiteSpace: "nowrap",
+                      boxShadow: "0 4px 12px rgba(0, 0, 0, 0.12)",
+                    }}
+                  >
+                    <FaPlus />
+                    Create New Timetable
+                  </motion.button>
+                )}
+              </div>
             </div>
 
             {/* Info Banner */}
@@ -1396,58 +1670,207 @@ export default function WeeklyTimetable() {
                   </tr>
                 </thead>
                 <tbody>
-                  {TIMES.map((timeSlot, timeIdx) => (
-                    <motion.tr
-                      key={timeSlot.start} variants={fadeInVariants} custom={timeIdx + 1} initial="hidden" animate="visible" className="bg-white"
-                    >
-                      <td className="py-3 px-3 fw-semibold border-end erp-timetable-time" style={{ color: "#1e293b", fontSize: "0.95rem", whiteSpace: "nowrap", minWidth: "140px" }}>
-                        <div style={{ lineHeight: 1.3 }}>
-                          <div>{formatTime12Hour(timeSlot.start)}</div>
-                          <div style={{ fontSize: "0.75rem", color: "#64748b" }}>to</div>
-                          <div>{formatTime12Hour(timeSlot.end)}</div>
-                        </div>
-                      </td>
-                      {DAYS.map((day) => {
-                        const slots = weekly[day] || [];
-                        const slot = slots.find((s) => s.startTime === timeSlot.start && s.endTime === timeSlot.end);
-                        return (
-                          <td
-                              key={`${day}-${timeSlot.start}`} className="py-2 px-2 align-top erp-timetable-cell"
-                            style={{
-                              ...cellStyle, padding: "0.5rem", backgroundColor: slot ? "white" : "#f8fafc",
-                              borderLeft: slot ? `3px solid ${BRAND_COLORS.primary.main}` : "1px solid #e2e8f0",
-                            }}
-                          >
-                            {slot ? (
-                              <TimetableSlot
-                                slot={slot}
-                                canManageTimetable={canManageTimetable}
-                                onEdit={() => openEdit(slot, day)}
-                                onDelete={() => showDeleteConfirm(slot._id)}
-                                handleTooltip={handleTooltip}
-                                handleTooltipLeave={handleTooltipLeave}
+                  {timeRows.map((timeSlot, timeIdx) => {
+                    const rowKey = `${timeSlot.start}-${timeSlot.end}`;
+                    const isEditingThisRow = editingRowKey === rowKey;
+                    const rowHasSlots = DAYS.some((day) =>
+                      (weekly[day] || []).some(
+                        (s) =>
+                          s.startTime === timeSlot.start &&
+                          s.endTime === timeSlot.end,
+                      ),
+                    );
+                    return (
+                      <motion.tr
+                        key={rowKey}
+                        variants={fadeInVariants}
+                        custom={timeIdx + 1}
+                        initial="hidden"
+                        animate="visible"
+                        className="bg-white"
+                      >
+                        <td
+                          className="py-3 px-2 fw-semibold border-end erp-timetable-time"
+                          style={{
+                            color: "#1e293b",
+                            fontSize: "0.9rem",
+                            whiteSpace: "nowrap",
+                            minWidth: "150px",
+                          }}
+                        >
+                          {isEditingThisRow ? (
+                            <div
+                              style={{
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "0.35rem",
+                              }}
+                            >
+                              <input
+                                type="time"
+                                aria-label="Row start time"
+                                value={rowTimeDraft.start}
+                                onChange={(e) =>
+                                  setRowTimeDraft((p) => ({
+                                    ...p,
+                                    start: e.target.value,
+                                  }))
+                                }
+                                className="form-control form-control-sm"
                               />
-                            ) : canManageTimetable ? (
-                              <AddSlotButton
-                                onClick={() => openCreate(day, timeSlot)}
-                                time={timeSlot}
-                                day={day}
-                                handleTooltip={handleTooltip}
-                                handleTooltipLeave={handleTooltipLeave}
+                              <input
+                                type="time"
+                                aria-label="Row end time"
+                                value={rowTimeDraft.end}
+                                onChange={(e) =>
+                                  setRowTimeDraft((p) => ({
+                                    ...p,
+                                    end: e.target.value,
+                                  }))
+                                }
+                                className="form-control form-control-sm"
                               />
-                            ) : (
-                              <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "#cbd5e1", fontSize: "2rem" }}>
-                                —
+                              <div className="d-flex gap-1 justify-content-center">
+                                <button
+                                  type="button"
+                                  className="btn btn-xs btn-success py-0 px-2"
+                                  style={{ fontSize: "0.75rem" }}
+                                  disabled={savingRowTime}
+                                  onClick={() => saveEditRowTime(timeSlot)}
+                                >
+                                  {savingRowTime ? "..." : "Save"}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-xs btn-outline-secondary py-0 px-2"
+                                  style={{ fontSize: "0.75rem" }}
+                                  disabled={savingRowTime}
+                                  onClick={() => setEditingRowKey(null)}
+                                >
+                                  Cancel
+                                </button>
                               </div>
-                            )}
-                          </td>
-                        );
-                      })}
-                    </motion.tr>
-                  ))}
+                            </div>
+                          ) : (
+                            <div style={{ lineHeight: 1.3, textAlign: "center" }}>
+                              <div>{formatTime12Hour(timeSlot.start)}</div>
+                              <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
+                                to
+                              </div>
+                              <div>{formatTime12Hour(timeSlot.end)}</div>
+                              {canManageTimetable && (
+                                <div className="d-flex justify-content-center gap-1 mt-1">
+                                  <button
+                                    type="button"
+                                    className="btn btn-link btn-sm p-0 text-primary"
+                                    title="Edit time period"
+                                    aria-label={`Edit time period ${timeSlot.start} to ${timeSlot.end}`}
+                                    onClick={() => startEditRowTime(timeSlot)}
+                                    style={{ fontSize: "0.75rem" }}
+                                  >
+                                    <FaEdit />
+                                  </button>
+                                  {!rowHasSlots && timeRows.length > 1 && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-link btn-sm p-0 text-danger"
+                                      title="Remove empty row"
+                                      aria-label={`Remove empty row ${timeSlot.start} to ${timeSlot.end}`}
+                                      onClick={() =>
+                                        handleRemoveEmptyTimeRow(timeSlot)
+                                      }
+                                      style={{ fontSize: "0.75rem" }}
+                                    >
+                                      <FaTrash />
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        {DAYS.map((day) => {
+                          const slots = weekly[day] || [];
+                          const slot = slots.find(
+                            (s) =>
+                              s.startTime === timeSlot.start &&
+                              s.endTime === timeSlot.end,
+                          );
+                          return (
+                            <td
+                              key={`${day}-${rowKey}`}
+                              className="py-2 px-2 align-top erp-timetable-cell"
+                              style={{
+                                ...cellStyle,
+                                padding: "0.5rem",
+                                backgroundColor: slot ? "white" : "#f8fafc",
+                                borderLeft: slot
+                                  ? `3px solid ${BRAND_COLORS.primary.main}`
+                                  : "1px solid #e2e8f0",
+                              }}
+                            >
+                              {slot ? (
+                                <TimetableSlot
+                                  slot={slot}
+                                  canManageTimetable={canManageTimetable}
+                                  onEdit={() => openEdit(slot, day)}
+                                  onDelete={() => showDeleteConfirm(slot._id)}
+                                  handleTooltip={handleTooltip}
+                                  handleTooltipLeave={handleTooltipLeave}
+                                />
+                              ) : canManageTimetable ? (
+                                <AddSlotButton
+                                  onClick={() => openCreate(day, timeSlot)}
+                                  time={timeSlot}
+                                  day={day}
+                                  handleTooltip={handleTooltip}
+                                  handleTooltipLeave={handleTooltipLeave}
+                                />
+                              ) : (
+                                <div
+                                  style={{
+                                    height: "100%",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    color: "#cbd5e1",
+                                    fontSize: "2rem",
+                                  }}
+                                >
+                                  —
+                                </div>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </motion.tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
+
+            {canManageTimetable && (
+              <div
+                style={{
+                  padding: "0.85rem 1.5rem",
+                  borderTop: "1px solid #e2e8f0",
+                  backgroundColor: "#ffffff",
+                  display: "flex",
+                  justifyContent: "center",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={handleAddTimeRow}
+                  className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-2 fw-semibold"
+                  style={{ borderRadius: "10px", padding: "0.45rem 1rem" }}
+                >
+                  <FaPlus size={12} />
+                  Add Time Row
+                </button>
+              </div>
+            )}
 
             {/* Legend */}
             <div style={{ padding: "1.5rem", borderTop: "1px solid #e2e8f0", display: "flex", flexWrap: "wrap", gap: "1.5rem", justifyContent: "center", backgroundColor: "#f8fafc" }}>
@@ -1459,7 +1882,21 @@ export default function WeeklyTimetable() {
               ))}
               {canManageTimetable && (
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                  <div style={{ width: "16px", height: "16px", borderRadius: "50%", backgroundColor: BRAND_COLORS.primary.main, border: "2px dashed white", boxShadow: "0 0 0 2px #1a4b6d" }} />
+                  <div
+                    style={{
+                      width: "20px",
+                      height: "20px",
+                      borderRadius: "4px",
+                      backgroundColor: "#eff6ff",
+                      border: "1.5px dashed #93c5fd",
+                      color: BRAND_COLORS.primary.main,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <FaPlus size={10} />
+                  </div>
                   <span style={{ fontSize: "0.85rem", color: "#4a5568" }}>Click to add slot (HOD only)</span>
                 </div>
               )}
@@ -1566,10 +2003,39 @@ export default function WeeklyTimetable() {
                         </select>
                       </FormField>
 
-                      <div style={{ padding: "1rem", borderRadius: "12px", backgroundColor: "#dbeafe", border: "1px solid #93c5fd", display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                      <div className="row g-2">
+                        <div className="col-6">
+                          <FormField label="Start Time" icon={<FaClock />}>
+                            <input
+                              type="time"
+                              aria-label="Slot start time"
+                              value={form.startTime}
+                              onChange={(e) =>
+                                setForm({ ...form, startTime: e.target.value })
+                              }
+                              style={inputStyle}
+                            />
+                          </FormField>
+                        </div>
+                        <div className="col-6">
+                          <FormField label="End Time" icon={<FaClock />}>
+                            <input
+                              type="time"
+                              aria-label="Slot end time"
+                              value={form.endTime}
+                              onChange={(e) =>
+                                setForm({ ...form, endTime: e.target.value })
+                              }
+                              style={inputStyle}
+                            />
+                          </FormField>
+                        </div>
+                      </div>
+
+                      <div style={{ padding: "0.85rem 1rem", borderRadius: "12px", backgroundColor: "#dbeafe", border: "1px solid #93c5fd", display: "flex", alignItems: "center", gap: "0.75rem" }}>
                         <FaInfoCircle style={{ color: BRAND_COLORS.primary.main, flexShrink: 0 }} />
                         <span style={{ fontSize: "0.9rem", color: "#1e293b" }}>
-                          <strong>Time:</strong> {form.startTime} - {form.endTime} • <strong>Day:</strong> {form.day}
+                          <strong>Day:</strong> {form.day} • <strong>Period:</strong> {formatTime12Hour(form.startTime)} - {formatTime12Hour(form.endTime)}
                         </span>
                       </div>
                     </div>
@@ -1686,13 +2152,26 @@ export default function WeeklyTimetable() {
       {/* ================= CONFIRM MODAL ================= */}
       <ConfirmModal
         isOpen={confirmModal.isOpen}
-        onClose={() => setConfirmModal({ isOpen: false, slotId: null, title: "", message: "", type: "danger" })}
-        onConfirm={confirmDeleteSlot}
+        onClose={() =>
+          setConfirmModal({
+            isOpen: false,
+            action: "delete",
+            slotId: null,
+            title: "",
+            message: "",
+            type: "danger",
+          })
+        }
+        onConfirm={
+          confirmModal.action === "publish"
+            ? confirmPublishTimetable
+            : confirmDeleteSlot
+        }
         title={confirmModal.title}
         message={confirmModal.message}
         type={confirmModal.type}
-        confirmText="Delete"
-        isLoading={submitting}
+        confirmText={confirmModal.action === "publish" ? "Publish" : "Delete"}
+        isLoading={submitting || publishing}
       />
 
       {/* ================= NAVIGATION LOADING OVERLAY CSS ================= */}

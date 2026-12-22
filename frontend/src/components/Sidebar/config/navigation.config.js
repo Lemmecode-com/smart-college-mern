@@ -539,7 +539,7 @@ export const navigationConfig = {
           {
             path: "/timetable/weekly-timetable",
             icon: FaClock,
-            label: "Weekly Schedule",
+            label: "Today's Schedule",
             exact: true,
           },
         ],
@@ -1429,7 +1429,7 @@ export const navigationConfig = {
           {
             path: "/timetable/weekly-timetable",
             icon: FaClock,
-            label: "Weekly Schedule",
+            label: "Today's Schedule",
             exact: true,
           },
           {
@@ -1442,6 +1442,20 @@ export const navigationConfig = {
             path: "/hod/exception-approvals",
             icon: FaExclamationTriangle,
             label: "Exception Approvals",
+            exact: true,
+          },
+        ],
+      },
+      {
+        id: "hod-sessions",
+        title: "Attendance Sessions",
+        icon: FaClipboardList,
+        defaultOpen: true,
+        items: [
+          {
+            path: "/attendance/my-sessions-list",
+            icon: FaListOl,
+            label: "My Sessions",
             exact: true,
           },
         ],

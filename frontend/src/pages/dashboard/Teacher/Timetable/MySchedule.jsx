@@ -868,6 +868,7 @@ export default function MySchedule() {
     timeSlot: null,
   });
   const [teacherId, setTeacherId] = useState(null);
+  const [onlyMyClasses, setOnlyMyClasses] = useState(false);
   const { user } = useContext(AuthContext);
   const isHod = user?.role === "HOD";
   const navigate = useNavigate();
@@ -1310,6 +1311,17 @@ export default function MySchedule() {
 
   // Filter today's slots only - Use todaySlotsData if available, otherwise fall back to weekly
   const todaysSlots = todaySlotsData?.slots || weekly[currentDayAbbr] || [];
+  const displayedSlots =
+    isHod && onlyMyClasses
+      ? todaysSlots.filter((slot) => {
+          const slotTeacherId = slot.teacher_id?._id || slot.teacher_id;
+          return (
+            teacherId &&
+            slotTeacherId &&
+            String(slotTeacherId) === String(teacherId)
+          );
+        })
+      : todaysSlots;
 
   // Responsive styles
   const getResponsiveStyles = () => {
@@ -1383,7 +1395,13 @@ if (loading || !sessionsLoaded) {
               <div style={{ width: "100%" }}>
                 <Breadcrumb
                   items={[
-                    { label: "Dashboard", path: "/hod/dashboard" },
+                    {
+                      label: "Dashboard",
+                      path:
+                        user?.role === "TEACHER"
+                          ? "/teacher/dashboard"
+                          : "/hod/dashboard",
+                    },
                     { label: "Today's Schedule" },
                   ]}
                 />
@@ -1437,7 +1455,7 @@ if (loading || !sessionsLoaded) {
               <StatItem
                 icon={<FaUniversity />}
                 label="Total Classes"
-                value={todaysSlots.length}
+                value={displayedSlots.length}
                 color="#2563eb"
                 styles={styles}
               />
@@ -1445,10 +1463,14 @@ if (loading || !sessionsLoaded) {
                 icon={<FaCheckCircle />}
                 label="Available for Attendance"
                 value={
-                  todaySlotsData?.availableForAttendance ||
-                  todaysSlots.filter(
-                    (s) => s.timetable_id?.status === "PUBLISHED",
-                  ).length
+                  isHod && onlyMyClasses
+                    ? displayedSlots.filter(
+                        (s) => s.timetable_id?.status === "PUBLISHED",
+                      ).length
+                    : todaySlotsData?.availableForAttendance ||
+                      displayedSlots.filter(
+                        (s) => s.timetable_id?.status === "PUBLISHED",
+                      ).length
                 }
                 color="#16a34a"
                 styles={styles}
@@ -1456,7 +1478,11 @@ if (loading || !sessionsLoaded) {
               <StatItem
                 icon={<FaBell />}
                 label="Active Sessions"
-                value={Object.keys(activeSessions).length}
+                value={
+                  displayedSlots.filter(
+                    (s) => !!activeSessions[s._id] || s.hasOpenSession,
+                  ).length
+                }
                 color="#d97706"
                 styles={styles}
               />
@@ -1501,26 +1527,62 @@ if (loading || !sessionsLoaded) {
               <h2>
                 <FaSun className="sun-icon" /> Today's Classes
               </h2>
-              <div className="info-badge">
-                <FaInfoCircle />
-                <span className="info-text">
-                  Only today's classes are shown
-                </span>
+              <div className="d-flex align-items-center gap-3 flex-wrap">
+                {isHod && (
+                  <label
+                    className="form-check form-switch d-inline-flex align-items-center gap-2 m-0 px-3 py-1 rounded-pill"
+                    style={{
+                      backgroundColor: onlyMyClasses ? "#dbeafe" : "#f1f5f9",
+                      border: `1px solid ${onlyMyClasses ? "#93c5fd" : "#cbd5e1"}`,
+                      cursor: "pointer",
+                      userSelect: "none",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      className="form-check-input m-0"
+                      role="switch"
+                      aria-label="My Classes"
+                      checked={onlyMyClasses}
+                      onChange={(e) => setOnlyMyClasses(e.target.checked)}
+                      style={{ cursor: "pointer" }}
+                    />
+                    <span
+                      style={{
+                        fontSize: "0.85rem",
+                        fontWeight: 600,
+                        color: onlyMyClasses ? "#1e40af" : "#334155",
+                      }}
+                    >
+                      My Classes
+                    </span>
+                  </label>
+                )}
+                <div className="info-badge">
+                  <FaInfoCircle />
+                  <span className="info-text">
+                    Only today's classes are shown
+                  </span>
+                </div>
               </div>
             </div>
             <div
               className="card-body"
               style={{ padding: styles.cardPadding.padding }}
             >
-              {todaysSlots.length === 0 ? (
+              {displayedSlots.length === 0 ? (
                 <EmptyState
                   icon={<FaCalendarAlt />}
                   title="No Classes Today"
-                  message={`You don't have any scheduled classes for ${currentDayName}. Enjoy your day off!`}
+                  message={
+                    isHod && onlyMyClasses
+                      ? `You don't have any personal classes scheduled for ${currentDayName}.`
+                      : `You don't have any scheduled classes for ${currentDayName}. Enjoy your day off!`
+                  }
                 />
               ) : (
                 <div className="slots-list">
-                  {todaysSlots.map((slot, idx) => {
+                  {displayedSlots.map((slot, idx) => {
                     const time = `${slot.startTime} - ${slot.endTime}`;
                     return (
 <ScheduleRow
