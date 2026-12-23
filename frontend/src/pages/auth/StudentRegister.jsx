@@ -81,6 +81,7 @@ export default function StudentRegister() {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [errors, setErrors] = useState({});
   const [setupIncomplete, setSetupIncomplete] = useState(false);
+  const [collegeNotFound, setCollegeNotFound] = useState(false);
   const [statusLoading, setStatusLoading] = useState(true);
 
   // Registration Fee Collection (#608 Phase 1)
@@ -167,6 +168,7 @@ export default function StudentRegister() {
   const fetchCollegePublicData = useCallback(async () => {
     if (!collegeCode) return;
     setStatusLoading(true);
+    setCollegeNotFound(false);
     try {
       const response = await publicApi.get(`/public/departments/${collegeCode}`);
       const res = response.data;
@@ -187,6 +189,12 @@ export default function StudentRegister() {
       );
       setError("");
     } catch (err) {
+      if (err?.response?.status === 404) {
+        setCollegeNotFound(true);
+        setSetupIncomplete(false);
+        setCollegeName("");
+        setDepartments([]);
+      }
       setError(err.response?.data?.message || "Failed to load departments");
     } finally {
       setStatusLoading(false);
@@ -2145,6 +2153,28 @@ export default function StudentRegister() {
               <div className="sr-loader-wrap">
                 <div className="sr-loader" />
                 <p>Checking admission availability…</p>
+              </div>
+            </div>
+          ) : collegeNotFound ? (
+            <div className="sr-closed-state" role="alert">
+              <div className="sr-closed-icon" aria-hidden="true">
+                <FaExclamationTriangle />
+              </div>
+              <h2 className="sr-closed-title">College Not Found</h2>
+              <p className="sr-closed-desc">
+                No institution matches the code <strong>{collegeCode}</strong>.
+                Please verify your registration link or QR code with the college
+                admissions office.
+              </p>
+              <div className="sr-closed-actions">
+                <button
+                  type="button"
+                  className="sr-btn-prev"
+                  onClick={() => navigate("/")}
+                >
+                  <FaHome />
+                  <span>Go to Home</span>
+                </button>
               </div>
             </div>
           ) : setupIncomplete ? (

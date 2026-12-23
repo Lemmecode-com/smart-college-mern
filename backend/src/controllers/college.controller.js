@@ -99,10 +99,36 @@ exports.updateMyCollegeProfile = async (req, res) => {
       });
     }
 
-    // Allowed fields (whitelist) — email deliberately excluded
+    // ── BLOCK direct code update via profile editing ──
+    // College.code is the immutable public slug used across registration URLs,
+    // QR codes, enquiry links, document configs, and payment resume hashes.
+    // This guard executes BEFORE any file upload or database write.
+    const existingCollege = await College.findById(collegeId)
+      .select("code documentRefs")
+      .lean();
+
+    if (!existingCollege) {
+      return res.status(404).json({
+        message: "College not found",
+      });
+    }
+
+    if (req.body && req.body.code !== undefined) {
+      const incomingCode = String(req.body.code).trim().toLowerCase();
+      const currentCode = String(existingCollege.code || "").trim().toLowerCase();
+      if (incomingCode !== currentCode) {
+        return res.status(400).json({
+          success: false,
+          code: "COLLEGE_CODE_CHANGE_NOT_ALLOWED",
+          message:
+            "College code cannot be changed after creation because registration links, QR codes, and configurations depend on it.",
+        });
+      }
+    }
+
+    // Allowed fields (whitelist) — email and code deliberately excluded
     const allowedUpdates = [
       "name",
-      "code",
       "contactNumber",
       "address",
       "establishedYear",
@@ -169,8 +195,7 @@ exports.updateMyCollegeProfile = async (req, res) => {
        updates.logoDocumentId = document.documentId;
        
        // Update documentRefs array
-       const existingRefs = await College.findById(collegeId).select("documentRefs").lean();
-       const refs = existingRefs.documentRefs || [];
+       const refs = existingCollege.documentRefs || [];
        const logoRefIdx = refs.findIndex(r => r.documentType === "logo");
        const newRef = { documentId: document.documentId, documentType: "logo" };
        if (logoRefIdx >= 0) {

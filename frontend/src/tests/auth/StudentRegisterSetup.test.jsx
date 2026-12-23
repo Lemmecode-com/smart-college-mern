@@ -81,4 +81,27 @@ describe("StudentRegister Setup Gate", () => {
     expect(container.querySelector("form")).toBeNull();
     expect(container.querySelector('input[name="fullName"]')).toBeNull();
   });
+
+  it("blocks registration form and displays College Not Found when /public/departments/:collegeCode returns 404", async () => {
+    mockPublicGet.mockImplementation((url) => {
+      if (url === "/public/departments/aes001") {
+        return Promise.reject({
+          response: {
+            status: 404,
+            data: { message: "College not found" },
+          },
+        });
+      }
+      return Promise.resolve({ data: { documents: [] } });
+    });
+
+    await act(async () => {
+      root.render(<StudentRegister />);
+    });
+
+    expect(container.textContent).toContain("College Not Found");
+    expect(container.textContent).toContain("aes001");
+    expect(container.querySelector("form")).toBeNull();
+    expect(container.querySelector('input[name="fullName"]')).toBeNull();
+  });
 });

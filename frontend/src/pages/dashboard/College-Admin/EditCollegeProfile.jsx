@@ -226,14 +226,6 @@ export default function EditCollegeProfile() {
           return "College name must be at least 3 characters";
         }
         break;
-      case "code":
-        if (!value || value.trim().length < 3) {
-          return "College code must be at least 3 characters";
-        }
-        if (!/^[A-Z0-9-]+$/i.test(value)) {
-          return "Code can only contain letters, numbers, and hyphens";
-        }
-        break;
       case "contactNumber":
         const phoneRegex = /^[6-9]\d{9}$/;
         const cleaned = value.replace(/\s/g, "");
@@ -376,7 +368,6 @@ export default function EditCollegeProfile() {
     try {
        const payload = new FormData();
       payload.append("name", form.name.trim());
-      payload.append("code", form.code.trim());
       payload.append(
         "contactNumber",
         form.contactNumber.replace(/\s/g, "")
@@ -684,7 +675,7 @@ export default function EditCollegeProfile() {
                   )}
                 </div>
 
-                {/* CODE */}
+                {/* CODE — immutable after creation */}
                 <div className="form-group">
                   <label htmlFor="code" className="form-label">
                     <FaIdBadge className="me-2 text-warning blink" aria-hidden="true" />
@@ -695,30 +686,19 @@ export default function EditCollegeProfile() {
                       type="text"
                       id="code"
                       name="code"
-                      className={`form-control ${validationErrors.code && touchedFields.code ? "is-invalid" : ""} ${
-                        touchedFields.code && !validationErrors.code ? "is-valid" : ""
-                      }`}
-                      value={form.code}
-                      onChange={handleChange}
-                      onBlur={handleBlur}
-                      placeholder="e.g., NOVAA-2024"
-                      disabled={saving}
-                      required
-                      aria-required="true"
-                      aria-invalid={!!(validationErrors.code && touchedFields.code)}
-                      aria-describedby={validationErrors.code ? "code-error" : undefined}
+                      className="form-control"
+                      value={form.code || ""}
+                      readOnly
+                      disabled
+                      aria-readonly="true"
+                      aria-describedby="code-immutable-help"
+                      style={{ backgroundColor: "#f8f9fa", cursor: "not-allowed" }}
                     />
-                    {touchedFields.code && !validationErrors.code && (
-                      <FaCheckCircle className="validation-icon valid" aria-hidden="true" />
-                    )}
+                    <FaLock className="validation-icon" aria-hidden="true" style={{ color: "#6c757d" }} />
                   </div>
-                  {validationErrors.code && touchedFields.code && (
-                    <div id="code-error" className="invalid-feedback" role="alert">
-                      <FaExclamationTriangle className="me-1" aria-hidden="true" />
-                      {validationErrors.code}
-                    </div>
-                  )}
-                  <small className="form-hint">Use letters, numbers, and hyphens only</small>
+                  <small id="code-immutable-help" className="form-hint">
+                    College code cannot be changed after creation as registration links, enquiry links, and QR codes depend on it.
+                  </small>
                 </div>
 
                 {/* EMAIL — read-only with secure change flow */}
