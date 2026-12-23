@@ -202,4 +202,52 @@ describe("EditCourse success toast", () => {
     await waitForCondition(() => showSuccess.mock.calls.length === 1);
     expect(showSuccess).toHaveBeenCalledWith("Course updated successfully!");
   });
+
+  it("explains why Program Level is cleared when saved level is no longer offered by the department", async () => {
+    const mismatchedCourse = {
+      ...course,
+      programLevel: "UG",
+      department_id: {
+        _id: "dept-1",
+        name: "Computer Science",
+        programsOffered: ["PG"],
+      },
+    };
+    mock.onGet(/\/courses\/course-1$/).reply(200, {
+      course: mismatchedCourse,
+      departmentQuota,
+    });
+    mock.onPut(/\/courses\/course-1$/).reply(200, {
+      course: { ...mismatchedCourse, programLevel: "PG" },
+    });
+
+    await act(async () => {
+      root.render(
+        <AuthContext.Provider value={{ user: adminUser, isAuthenticated: true }}>
+          <EditCourse />
+        </AuthContext.Provider>
+      );
+      await flushPromises();
+    });
+
+    await waitForCondition(
+      () => container.querySelector('input[name="name"]')?.value === "Data Structures"
+    );
+
+    const levelSelect = container.querySelector('select[name="programLevel"]');
+    expect(levelSelect.value).toBe("");
+    expect(container.textContent).toContain(
+      "Previously saved program level (UG) is not offered by Computer Science"
+    );
+
+    const ugOption = Array.from(levelSelect.options).find((opt) => opt.value === "UG");
+    expect(ugOption.disabled).toBe(true);
+    expect(ugOption.textContent).toContain("Not offered");
+
+    await setInput('select[name="programLevel"]', "PG");
+    expect(container.textContent).not.toContain("Previously saved program level");
+
+    await clickUpdate();
+    await waitForCondition(() => showSuccess.mock.calls.length === 1);
+  });
 });

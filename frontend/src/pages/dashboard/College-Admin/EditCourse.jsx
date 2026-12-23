@@ -60,6 +60,7 @@ export default function EditCourse() {
 
   /* ================= STATE ================= */
   const [formData, setFormData] = useState(null);
+  const [clearedProgramLevel, setClearedProgramLevel] = useState(null);
   const [departmentQuota, setDepartmentQuota] = useState(null);
   const [originalCourse, setOriginalCourse] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -71,13 +72,17 @@ export default function EditCourse() {
     try {
       const res = await api.get(`/courses/${id}`);
       const loadedCourse = res.data.course;
-      // Clear the level locally (not saved) when the department no longer offers it
+      // Clear the level locally (not saved) when the department no longer offers it,
+      // and remember the previously saved value so we can explain why the select is blank.
       const offeredLevels = normalizeProgramLevels(
         loadedCourse?.department_id?.programsOffered
       );
+      const loadedLevel = String(loadedCourse?.programLevel || "").trim().toUpperCase();
+      const isLevelNotOffered =
+        offeredLevels.length > 0 && !offeredLevels.includes(loadedLevel);
+      setClearedProgramLevel(isLevelNotOffered ? loadedLevel || null : null);
       setFormData(
-        offeredLevels.length &&
-          !offeredLevels.includes(String(loadedCourse?.programLevel).toUpperCase())
+        isLevelNotOffered
           ? { ...loadedCourse, programLevel: "" }
           : loadedCourse
       );
@@ -354,7 +359,12 @@ if (loading) {
             <Select label="Status" name="status" value={formData.status} onChange={handleChange}
               options={["ACTIVE", "INACTIVE"]} />
 
-            <Select label="Program Level" name="programLevel" value={formData.programLevel || ""} onChange={handleChange}
+            <Select
+              label="Program Level"
+              name="programLevel"
+              value={formData.programLevel || ""}
+              onChange={handleChange}
+              required
               options={[
                 { value: "", label: "Select program level", disabled: true },
                 ...PROGRAM_LEVEL_OPTIONS.map((option) => {
@@ -367,7 +377,18 @@ if (loading) {
                     disabled: isNotOffered,
                   };
                 }),
-              ]} />
+              ]}
+            >
+              {clearedProgramLevel && !formData.programLevel && (
+                <div className="ec-warning" role="alert">
+                  <FaExclamationTriangle className="ec-warning-icon" />
+                  <span>
+                    Previously saved program level (<strong>{clearedProgramLevel}</strong>) is not offered by{" "}
+                    <strong>{formData.department_id?.name || "this department"}</strong>. Please select one of the offered levels ({offeredProgramLevels.join(", ")}).
+                  </span>
+                </div>
+              )}
+            </Select>
 
             <div className="ec-field">
               <label className="ec-label">Program Duration (Semesters)</label>
@@ -744,7 +765,7 @@ function Input({ label, ...props }) {
 }
 
 /* SELECT */
-function Select({ label, options, ...props }) {
+function Select({ label, options, children, ...props }) {
   return (
     <div className="ec-field">
       <label className="ec-label">{label}</label>
@@ -759,6 +780,7 @@ function Select({ label, options, ...props }) {
           )
         )}
       </select>
+      {children}
     </div>
   );
 }

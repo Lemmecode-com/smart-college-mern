@@ -244,19 +244,27 @@ export default function AddCourse() {
       [name]: value
     }));
 
-    // Reset auto-generated code when department or name changes (preserve manual edits).
-    // Selecting a department also clears the program level when it is not offered there.
+    // Reset auto-generated code when department or name changes.
+    // Selecting a department also aligns the program level with offered levels.
     if (name === "department_id") {
       const dept = departments.find((dep) => String(dep._id) === String(value));
       const offered = normalizeProgramLevels(dept?.programsOffered);
-      setFormData((prev) => ({
-        ...prev,
-        ...(isAutoCode ? { code: "" } : {}),
-        ...(offered.length &&
-        !offered.includes(String(prev.programLevel).toUpperCase())
-          ? { programLevel: "" }
-          : {}),
-      }));
+      setFormData((prev) => {
+        const currentLevel = String(prev.programLevel || "").toUpperCase();
+        let nextLevel = prev.programLevel;
+        if (!value) {
+          nextLevel = "";
+        } else if (offered.length === 1) {
+          nextLevel = offered[0];
+        } else if (offered.length > 1 && !offered.includes(currentLevel)) {
+          nextLevel = "";
+        }
+        return {
+          ...prev,
+          ...(isAutoCode ? { code: "" } : {}),
+          programLevel: nextLevel,
+        };
+      });
     } else if (name === "name" && isAutoCode) {
       setFormData((prev) => ({
         ...prev,
@@ -648,9 +656,13 @@ if (loadingDeps) {
                       name="programLevel"
                       value={formData.programLevel}
                       onChange={handleChange}
+                      disabled={!formData.department_id}
+                      required
                       ref={programLevelRef}
                     >
-                      <option value="" disabled>Select program level</option>
+                      <option value="" disabled>
+                        {formData.department_id ? "Select program level" : "Select a department first"}
+                      </option>
                       {PROGRAM_LEVEL_OPTIONS.map((option) => {
                         const isNotOffered =
                           isProgramLevelRestricted &&
@@ -662,6 +674,13 @@ if (loadingDeps) {
                         );
                       })}
                     </select>
+                    <small className="text-muted d-block mt-1">
+                      {!formData.department_id
+                        ? "Select a department first to see offered program levels."
+                        : isProgramLevelRestricted
+                          ? `Offered by ${selectedDept?.name || "selected department"}: ${offeredProgramLevels.join(", ")}`
+                          : "Select the academic level for this course."}
+                    </small>
                   </div>
                 </div>
 

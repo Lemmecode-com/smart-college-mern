@@ -233,4 +233,54 @@ describe("AddCourse — Department Intake Quota Display & Client Validation (#59
 
     expect(postedPayload?.code).toBe("BSC-BIO-1");
   });
+
+  it("disables Program Level until a department is selected, auto-selects single offered level, and disables unoffered levels", async () => {
+    mock.onGet("/departments").reply(200, {
+      success: true,
+      data: {
+        departments: [
+          {
+            _id: "dept-pg-only",
+            name: "Data Science",
+            code: "DS",
+            programsOffered: ["PG"],
+            sanctionedStudentIntake: 60,
+            allocatedCourseCapacity: 0,
+            remainingIntake: 60,
+          },
+          {
+            _id: "dept-multi",
+            name: "Management",
+            code: "MGT",
+            programsOffered: ["PG", "PhD"],
+            sanctionedStudentIntake: 60,
+            allocatedCourseCapacity: 0,
+            remainingIntake: 60,
+          },
+        ],
+      },
+    });
+
+    await renderPage();
+
+    const levelSelect = container.querySelector('select[name="programLevel"]');
+    expect(levelSelect.disabled).toBe(true);
+    expect(container.textContent).toContain("Select a department first to see offered program levels.");
+
+    // Single offered level ("PG") should auto-select and disable UG/DIPLOMA/PHD
+    await setInput('select[name="department_id"]', "dept-pg-only");
+    expect(levelSelect.disabled).toBe(false);
+    expect(levelSelect.value).toBe("PG");
+    expect(container.textContent).toContain("Offered by Data Science: PG");
+
+    const ugOpt = Array.from(levelSelect.options).find((opt) => opt.value === "UG");
+    expect(ugOpt.disabled).toBe(true);
+    expect(ugOpt.textContent).toContain("Not offered");
+
+    // Multi offered levels ("PG", "PHD") keeps PG when already valid, and disables UG/DIPLOMA
+    await setInput('select[name="department_id"]', "dept-multi");
+    expect(container.textContent).toContain("Offered by Management: PG, PHD");
+    const diplomaOpt = Array.from(levelSelect.options).find((opt) => opt.value === "DIPLOMA");
+    expect(diplomaOpt.disabled).toBe(true);
+  });
 });

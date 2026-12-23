@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
@@ -7,7 +7,7 @@ import Pagination from "../../../components/Pagination";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
 import StandardListView from "../../../components/StandardListView/StandardListView";
-import { FaSearch, FaEye, FaCheckCircle, FaGraduationCap, FaBuilding, FaBookOpen, FaCalendarAlt, FaChevronLeft, FaChevronRight, FaExclamationTriangle, FaSyncAlt, FaUserCheck, FaUserTimes, FaEnvelope, FaUsers, FaCheckDouble, FaEdit } from "react-icons/fa";
+import { FaSearch, FaEye, FaCheckCircle, FaGraduationCap, FaBuilding, FaBookOpen, FaCalendarAlt, FaChevronLeft, FaChevronRight, FaExclamationTriangle, FaSyncAlt, FaUserCheck, FaUserTimes, FaEnvelope, FaUsers, FaCheckDouble, FaEdit, FaCopy, FaCheck } from "react-icons/fa";
 import { toast } from "react-toastify";
 import ConfirmModal from "../../../components/ConfirmModal";
 import ApiError from "../../../components/ApiError";
@@ -62,6 +62,8 @@ export default function ApproveStudents({ admissionOfficerMode = false, principa
   const [showEnrollModal, setShowEnrollModal] = useState(false);
   const [enrollStudentId, setEnrollStudentId] = useState(null);
   const [parentCreds, setParentCreds] = useState(null);
+  const [copiedCredKey, setCopiedCredKey] = useState(null);
+  const copyTimerRef = useRef(null);
   const [showDivisionModal, setShowDivisionModal] = useState(false);
   const [validDivisions, setValidDivisions] = useState([]);
   const [selectedDivision, setSelectedDivision] = useState("");
@@ -302,6 +304,45 @@ const executeToggleActive = async () => {
   }
 };
 
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const closeParentCredsModal = () => {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setCopiedCredKey(null);
+    setParentCreds(null);
+  };
+
+  const handleCopyParentCred = async (key, value, label) => {
+    if (!value) return;
+    try {
+      if (!navigator?.clipboard?.writeText) {
+        throw new Error("Clipboard API unavailable");
+      }
+      await navigator.clipboard.writeText(value);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      setCopiedCredKey(key);
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedCredKey(null);
+        copyTimerRef.current = null;
+      }, 2000);
+      toast.success(`${label} copied to clipboard!`, {
+        position: "top-right",
+        autoClose: 2000,
+      });
+    } catch {
+      toast.error(`Failed to copy ${label.toLowerCase()}`, {
+        position: "top-right",
+      });
+    }
+  };
 
   /* ================= CONFIRM ENROLLMENT ================= */
   const handleConfirmEnrollment = (studentId) => {
@@ -2158,13 +2199,41 @@ const executeToggleActive = async () => {
         }
 
         .parent-creds-copy {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
           border: none;
           background: #0d6efd;
           color: #fff;
           border-radius: 6px;
-          padding: 3px 10px;
+          padding: 5px 11px;
           cursor: pointer;
           font-size: 12px;
+          font-weight: 600;
+          transition: background-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+        }
+
+        .parent-creds-copy:hover {
+          background: #0b5ed7;
+          box-shadow: 0 2px 6px rgba(13, 110, 253, 0.35);
+        }
+
+        .parent-creds-copy:active {
+          transform: scale(0.96);
+        }
+
+        .parent-creds-copy:focus-visible {
+          outline: 2px solid #0b5ed7;
+          outline-offset: 2px;
+        }
+
+        .parent-creds-copy.is-copied {
+          background: #198754;
+        }
+
+        .parent-creds-copy.is-copied:hover {
+          background: #157347;
+          box-shadow: 0 2px 6px rgba(25, 135, 84, 0.35);
         }
 
         .parent-creds-done {
@@ -2612,47 +2681,57 @@ const executeToggleActive = async () => {
 
       {/* PARENT CREDENTIALS MODAL */}
       {parentCreds && (
-        <div className="parent-creds-overlay" onClick={() => setParentCreds(null)}>
+        <div className="parent-creds-overlay" onClick={closeParentCredsModal}>
           <div className="parent-creds-modal" onClick={(e) => e.stopPropagation()}>
             <div className="parent-creds-header">
               <h3>Parent/Guardian Account Credentials</h3>
-              <button className="parent-creds-close" onClick={() => setParentCreds(null)}>
+              <button type="button" className="parent-creds-close" onClick={closeParentCredsModal} aria-label="Close">
                 ×
               </button>
             </div>
             <p className="parent-creds-note">
               Share these credentials with the respective parent/guardian. They must change the password on first login.
             </p>
-            {parentCreds.map((p, i) => (
-              <div className="parent-creds-card" key={i}>
-                <div className="parent-creds-relation">
-                  {p.relation ? p.relation.charAt(0).toUpperCase() + p.relation.slice(1) : "Parent"} — {p.name}
-                </div>
-                <div className="parent-creds-row">
-                  <span className="parent-creds-label">Email:</span>
-                  <span className="parent-creds-value">{p.email}</span>
-                  <button
-                    className="parent-creds-copy"
-                    onClick={() => navigator.clipboard.writeText(p.email)}
-                  >
-                    Copy
-                  </button>
-                </div>
-                {p.tempPassword && (
+            {parentCreds.map((p, i) => {
+              const emailKey = `email-${i}`;
+              const passwordKey = `password-${i}`;
+              const isEmailCopied = copiedCredKey === emailKey;
+              const isPasswordCopied = copiedCredKey === passwordKey;
+              return (
+                <div className="parent-creds-card" key={i}>
+                  <div className="parent-creds-relation">
+                    {p.relation ? p.relation.charAt(0).toUpperCase() + p.relation.slice(1) : "Parent"} — {p.name}
+                  </div>
                   <div className="parent-creds-row">
-                    <span className="parent-creds-label">Password:</span>
-                    <span className="parent-creds-value">{p.tempPassword}</span>
+                    <span className="parent-creds-label">Email:</span>
+                    <span className="parent-creds-value">{p.email}</span>
                     <button
-                      className="parent-creds-copy"
-                      onClick={() => navigator.clipboard.writeText(p.tempPassword)}
+                      type="button"
+                      className={`parent-creds-copy ${isEmailCopied ? "is-copied" : ""}`}
+                      onClick={() => handleCopyParentCred(emailKey, p.email, "Email")}
+                      aria-label={`Copy email for ${p.name || "parent"}`}
                     >
-                      Copy
+                      {isEmailCopied ? <><FaCheck aria-hidden="true" /> Copied!</> : <><FaCopy aria-hidden="true" /> Copy</>}
                     </button>
                   </div>
-                )}
-              </div>
-            ))}
-            <button className="parent-creds-done" onClick={() => setParentCreds(null)}>
+                  {p.tempPassword && (
+                    <div className="parent-creds-row">
+                      <span className="parent-creds-label">Password:</span>
+                      <span className="parent-creds-value">{p.tempPassword}</span>
+                      <button
+                        type="button"
+                        className={`parent-creds-copy ${isPasswordCopied ? "is-copied" : ""}`}
+                        onClick={() => handleCopyParentCred(passwordKey, p.tempPassword, "Password")}
+                        aria-label={`Copy password for ${p.name || "parent"}`}
+                      >
+                        {isPasswordCopied ? <><FaCheck aria-hidden="true" /> Copied!</> : <><FaCopy aria-hidden="true" /> Copy</>}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            <button type="button" className="parent-creds-done" onClick={closeParentCredsModal}>
               Done
             </button>
           </div>
