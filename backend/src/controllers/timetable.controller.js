@@ -858,6 +858,7 @@ exports.getWeeklyTimetableForTeacher = async (req, res) => {
 
     // Fetch exceptions for this week
     const TimetableExceptionModel = require("../models/timetableException.model");
+    const { applyExceptionsToSlot } = require("../services/timetableSchedule.service");
     const exceptions = await TimetableExceptionModel.find({
       college_id: req.college_id,
       timetable_id: { $in: timetableIds },
@@ -867,7 +868,9 @@ exports.getWeeklyTimetableForTeacher = async (req, res) => {
       },
       status: { $in: ["APPROVED", "COMPLETED"] },
       isActive: true,
-    }).populate("slot_id", "day startTime endTime");
+    })
+      .populate("slot_id", "day startTime endTime")
+      .populate("substituteTeacher", "name");
 
     // Group exceptions by day of week for easy lookup
     const exceptionsByDay = {};
@@ -906,31 +909,11 @@ exports.getWeeklyTimetableForTeacher = async (req, res) => {
       );
 
       if (applicableExceptions.length > 0) {
-        // Check if there's a HOLIDAY (overrides everything)
-        const holiday = applicableExceptions.find((e) => e.type === "HOLIDAY");
-        if (holiday) {
-          slot.exception = {
-            type: "HOLIDAY",
-            reason: holiday.reason,
-          };
-          slot.status = "HOLIDAY";
-        } else {
-          // Use the first applicable exception
-          const exc = applicableExceptions[0];
-          slot.exception = {
-            type: exc.type,
-            reason: exc.reason,
-            rescheduledTo: exc.rescheduledTo,
-          };
-
-          if (exc.type === "CANCELLED") {
-            slot.status = "CANCELLED";
-          } else if (exc.type === "EXTRA") {
-            slot.status = "EXTRA";
-          } else if (exc.type === "RESCHEDULED") {
-            slot.status = "RESCHEDULED";
-          }
-        }
+        const resolved = applyExceptionsToSlot(slot, new Date(applicableExceptions[0].exceptionDate), [], applicableExceptions);
+        slot.status = resolved.status;
+        slot.exception = resolved.exception;
+        if (resolved.teacher_id) slot.teacher_id = resolved.teacher_id;
+        if (resolved.room) slot.room = resolved.room;
       }
 
       weekly[slot.day].push(slot);
@@ -1032,6 +1015,7 @@ exports.getStudentTimetable = async (req, res) => {
 
     // Fetch exceptions for this week
     const TimetableExceptionModel = require("../models/timetableException.model");
+    const { applyExceptionsToSlot } = require("../services/timetableSchedule.service");
     const exceptions = await TimetableExceptionModel.find({
       college_id: req.college_id,
       timetable_id: { $in: timetableIds },
@@ -1041,7 +1025,9 @@ exports.getStudentTimetable = async (req, res) => {
       },
       status: { $in: ["APPROVED", "COMPLETED"] },
       isActive: true,
-    }).populate("slot_id", "day startTime endTime");
+    })
+      .populate("slot_id", "day startTime endTime")
+      .populate("substituteTeacher", "name");
 
     // Group exceptions by day of week for easy lookup
     const exceptionsByDay = {};
@@ -1068,31 +1054,11 @@ exports.getStudentTimetable = async (req, res) => {
       );
 
       if (applicableExceptions.length > 0) {
-        // Check if there's a HOLIDAY (overrides everything)
-        const holiday = applicableExceptions.find((e) => e.type === "HOLIDAY");
-        if (holiday) {
-          slotObj.exception = {
-            type: "HOLIDAY",
-            reason: holiday.reason,
-          };
-          slotObj.status = "HOLIDAY";
-        } else {
-          // Use the first applicable exception
-          const exc = applicableExceptions[0];
-          slotObj.exception = {
-            type: exc.type,
-            reason: exc.reason,
-            rescheduledTo: exc.rescheduledTo,
-          };
-
-          if (exc.type === "CANCELLED") {
-            slotObj.status = "CANCELLED";
-          } else if (exc.type === "EXTRA") {
-            slotObj.status = "EXTRA";
-          } else if (exc.type === "RESCHEDULED") {
-            slotObj.status = "RESCHEDULED";
-          }
-        }
+        const resolved = applyExceptionsToSlot(slotObj, new Date(applicableExceptions[0].exceptionDate), [], applicableExceptions);
+        slotObj.status = resolved.status;
+        slotObj.exception = resolved.exception;
+        if (resolved.teacher_id) slotObj.teacher_id = resolved.teacher_id;
+        if (resolved.room) slotObj.room = resolved.room;
       }
 
       return slotObj;
@@ -1256,8 +1222,91 @@ exports.getWeeklyTimetableById = async (req, res) => {
       .populate("subject_id", "name")
       .populate("teacher_id", "name");
 
+    // Load current week's approved/completed exceptions so initial render matches date-range view
+    const today = new Date();
+    const dayOfWeek = today.getDay();
+    const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    const monday = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate() + mondayOffset,
+      0,
+      0,
+      0,
+      0,
+    );
+    const sunday = new Date(
+      monday.getFullYear(),
+      monday.getMonth(),
+      monday.getDate() + 6,
+      23,
+      59,
+      59,
+      999,
+    );
+
+    const { formatDate } = require("../utils/date.utils");
+    const { applyExceptionsToSlot } = require("../services/timetableSchedule.service");
+    const TimetableExceptionModel = require("../models/timetableException.model");
+
+    const dayNames = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+    const dateByDay = {};
+    const dateObjByDay = {};
+    for (let i = 0; i < 7; i += 1) {
+      const d = new Date(
+        monday.getFullYear(),
+        monday.getMonth(),
+        monday.getDate() + i,
+      );
+      const name = dayNames[d.getDay()];
+      dateByDay[name] = formatDate(d);
+      dateObjByDay[name] = d;
+    }
+
+    const exceptions = await TimetableExceptionModel.find({
+      college_id: req.college_id,
+      timetable_id: timetable._id,
+      exceptionDate: { $gte: monday, $lte: sunday },
+      status: { $in: ["APPROVED", "COMPLETED"] },
+      isActive: true,
+    })
+      .populate("slot_id", "day startTime endTime")
+      .populate("substituteTeacher", "name");
+
+    const exceptionsByDay = {};
+    exceptions.forEach((exc) => {
+      const excDate = new Date(exc.exceptionDate);
+      const name = dayNames[excDate.getDay()];
+      if (!exceptionsByDay[name]) exceptionsByDay[name] = [];
+      exceptionsByDay[name].push(exc);
+    });
+
     const weekly = { MON: [], TUE: [], WED: [], THU: [], FRI: [], SAT: [] };
-    slots.forEach((s) => weekly[s.day].push(s));
+    slots.forEach((s) => {
+      if (!weekly[s.day]) return;
+      const dayExcs = exceptionsByDay[s.day] || [];
+      const slotIdStr = s._id.toString();
+      const applicableExceptions = dayExcs.filter(
+        (exc) =>
+          !exc.slot_id ||
+          (exc.slot_id._id ? exc.slot_id._id.toString() : exc.slot_id.toString()) ===
+            slotIdStr,
+      );
+
+      if (applicableExceptions.length > 0) {
+        const resolved = applyExceptionsToSlot(
+          s,
+          dateObjByDay[s.day] || new Date(),
+          [],
+          applicableExceptions,
+        );
+        weekly[s.day].push(resolved);
+      } else {
+        const plain = typeof s.toObject === "function" ? s.toObject() : { ...s };
+        plain.exceptionDate = dateByDay[s.day] || null;
+        weekly[s.day].push(plain);
+      }
+    });
 
     ApiResponse.success(
       res,

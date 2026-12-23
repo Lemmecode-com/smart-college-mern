@@ -33,11 +33,31 @@ let responseInterceptor401CallCount = 0;
 // executions for a single session-expiry event.
 let authInvalidationInProgress = false;
 let authInvalidationTimeoutId = null;
+let refreshPromise = null;
+const tokenRefreshedListeners = new Set();
 
 const AUTH_INVALIDATION_TIMEOUT_MS = 30000;
 
+export function onTokenRefreshed(callback) {
+  tokenRefreshedListeners.add(callback);
+  return () => {
+    tokenRefreshedListeners.delete(callback);
+  };
+}
+
+function notifyTokenRefreshed() {
+  tokenRefreshedListeners.forEach((cb) => {
+    try {
+      cb();
+    } catch {
+      // Ignore listener errors
+    }
+  });
+}
+
 export function resetAuthInvalidationGuard() {
   authInvalidationInProgress = false;
+  refreshPromise = null;
   if (authInvalidationTimeoutId) {
     clearTimeout(authInvalidationTimeoutId);
     authInvalidationTimeoutId = null;
@@ -131,15 +151,19 @@ api.interceptors.response.use(
       const errorCode = error.response?.data?.code;
       const now = new Date().toISOString();
       const requestUrl = error.config?.url || "unknown";
+      const originalRequest = error.config;
 
       console.log(
-        `[AxiosResponseInterceptor] Time=${now} | URL=${requestUrl} | Status=401 | ErrorCode=${errorCode || "NONE"} | CallCount=${responseInterceptor401CallCount} | SkipBroadcast=${error.config?._skipAuthBroadcast || false}`
+        `[AxiosResponseInterceptor] Time=${now} | URL=${requestUrl} | Status=401 | ErrorCode=${errorCode || "NONE"} | CallCount=${responseInterceptor401CallCount} | SkipBroadcast=${originalRequest?._skipAuthBroadcast || false}`
       );
 
-      if (errorCode && AUTH_ERROR_CODES.has(errorCode) && !error.config?._skipAuthBroadcast) {
+      const triggerAuthInvalidation = (codeToBroadcast) => {
+        if (!codeToBroadcast || !AUTH_ERROR_CODES.has(codeToBroadcast) || originalRequest?._skipAuthBroadcast) {
+          return;
+        }
         if (authInvalidationInProgress) {
           console.log(
-            `[AxiosResponseInterceptor] 401 deduplicated | URL=${requestUrl} | ErrorCode=${errorCode} | InFlightGuard=true`
+            `[AxiosResponseInterceptor] 401 deduplicated | URL=${requestUrl} | ErrorCode=${codeToBroadcast} | InFlightGuard=true`
           );
         } else {
           authInvalidationInProgress = true;
@@ -147,8 +171,50 @@ api.interceptors.response.use(
             authInvalidationInProgress = false;
             authInvalidationTimeoutId = null;
           }, AUTH_INVALIDATION_TIMEOUT_MS);
-          broadcastAuthInvalidation(errorCode);
+          broadcastAuthInvalidation(codeToBroadcast);
         }
+      };
+
+      const canAttemptSilentRefresh =
+        errorCode === "TOKEN_EXPIRED" &&
+        originalRequest &&
+        !originalRequest._retry &&
+        !originalRequest._skipAuthRefresh &&
+        requestUrl !== "/auth/refresh" &&
+        requestUrl !== "/auth/logout" &&
+        requestUrl !== "/auth/login";
+
+      if (canAttemptSilentRefresh) {
+        originalRequest._retry = true;
+        if (!refreshPromise) {
+          refreshPromise = api
+            .post("/auth/refresh", null, {
+              _skipAuthBroadcast: true,
+              _skipAuthRefresh: true,
+            })
+            .then(() => {
+              notifyTokenRefreshed();
+            })
+            .finally(() => {
+              refreshPromise = null;
+            });
+        }
+
+        return refreshPromise
+          .then(() => api(originalRequest))
+          .catch((refreshError) => {
+            const refreshCode = refreshError?.response?.data?.code;
+            triggerAuthInvalidation(
+              refreshCode && AUTH_ERROR_CODES.has(refreshCode)
+                ? refreshCode
+                : errorCode,
+            );
+            return Promise.reject(error);
+          });
+      }
+
+      if (errorCode && AUTH_ERROR_CODES.has(errorCode) && !originalRequest?._skipAuthBroadcast) {
+        triggerAuthInvalidation(errorCode);
       }
     }
 

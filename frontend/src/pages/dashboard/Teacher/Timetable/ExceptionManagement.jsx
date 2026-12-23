@@ -68,6 +68,25 @@ const renderExceptionDetails = (exc, options = {}) => {
     rows.push({ label: "Substitute Teacher", value: exc.substituteTeacher.name });
   }
 
+  if (exc.reassignedExceptionId?.substituteTeacher?.name) {
+    rows.push({
+      label: "Substitute Assigned",
+      value: exc.reassignedExceptionId.substituteTeacher.name,
+    });
+  }
+
+  if (exc.slot_id?.subject_id?.name || exc.slot_id?.startTime) {
+    const subj = exc.slot_id?.subject_id?.name ? `${exc.slot_id.subject_id.name} ` : "";
+    const time =
+      exc.slot_id?.startTime && exc.slot_id?.endTime
+        ? `(${exc.slot_id.startTime} - ${exc.slot_id.endTime})`
+        : "";
+    rows.push({
+      label: "Class Slot",
+      value: `${subj}${time}`.trim(),
+    });
+  }
+
   if (exc.type === "EXTRA") {
     const startTime = exc.extraSlot?.startTime;
     const endTime = exc.extraSlot?.endTime;
@@ -155,7 +174,7 @@ export default function ExceptionManagement() {
   const navigate = useNavigate();
 
   const [timetables, setTimetables] = useState([]);
-  const [selectedTimetable, setSelectedTimetable] = useState(null);
+  const [selectedTimetable, setSelectedTimetable] = useState("ALL");
   const [exceptions, setExceptions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -182,15 +201,6 @@ export default function ExceptionManagement() {
       const res = await api.get("/timetable");
       const timetablesList = res.data.timetables || [];
       setTimetables(timetablesList);
-
-      if (timetablesList.length > 0) {
-        if (!selectedTimetable) {
-          setSelectedTimetable(timetablesList[0]);
-        }
-      } else {
-        setSelectedTimetable(null);
-        setLoading(false);
-      }
     } catch (err) {
       const errorMsg =
         err.response?.data?.message || "Failed to load timetables";
@@ -206,24 +216,36 @@ export default function ExceptionManagement() {
 
   /* ================= FETCH EXCEPTIONS ================= */
   const fetchExceptions = useCallback(async () => {
-    if (!selectedTimetable) return;
-
     try {
       setLoading(true);
       setError(null);
 
-      const res = await api.get(
-        `/timetable/${selectedTimetable._id}/exceptions`,
-        {
-          params: {
-            startDate: dateRange.startDate,
-            endDate: dateRange.endDate,
+      let exceptionsList = [];
+      if (!selectedTimetable || selectedTimetable === "ALL") {
+        const res = await api.get("/timetable/exceptions/my", {
+          params: { limit: 100 },
+        });
+        const responseData = res.data?.data || res.data || {};
+        const allMine = responseData.exceptions || [];
+        exceptionsList = allMine.filter((exc) => {
+          if (!exc.exceptionDate) return true;
+          const d = new Date(exc.exceptionDate);
+          const dateStr = toLocalDateStr(d);
+          return dateStr >= dateRange.startDate && dateStr <= dateRange.endDate;
+        });
+      } else {
+        const res = await api.get(
+          `/timetable/${selectedTimetable._id}/exceptions`,
+          {
+            params: {
+              startDate: dateRange.startDate,
+              endDate: dateRange.endDate,
+            },
           },
-        },
-      );
-
-      const responseData = res.data?.data || res.data || {};
-      const exceptionsList = responseData.exceptions || [];
+        );
+        const responseData = res.data?.data || res.data || {};
+        exceptionsList = responseData.exceptions || [];
+      }
 
       setExceptions(exceptionsList);
 
@@ -244,9 +266,7 @@ export default function ExceptionManagement() {
   }, []);
 
   useEffect(() => {
-    if (selectedTimetable) {
-      fetchExceptions();
-    }
+    fetchExceptions();
   }, [selectedTimetable, dateRange, fetchExceptions]);
 
   /* ================= WITHDRAW EXCEPTION ================= */
@@ -310,7 +330,9 @@ export default function ExceptionManagement() {
 
   /* ================= SECURITY ================= */
   if (!user) return <Navigate to="/login" />;
-  if (user.role !== "TEACHER") return <Navigate to="/teacher/dashboard" />;
+  if (!["TEACHER", "HOD"].includes(user.role)) {
+    return <Navigate to="/dashboard" />;
+  }
 
   /* ================= LOADING ================= */
 if (loading && exceptions.length === 0) {
@@ -405,12 +427,17 @@ if (loading && exceptions.length === 0) {
               <select
                 id="exception-timetable"
                 className="form-select exception-timetable-select"
-                value={selectedTimetable?._id || ""}
+                value={selectedTimetable === "ALL" ? "ALL" : selectedTimetable?._id || "ALL"}
                 onChange={(e) => {
-                  const tt = timetables.find((t) => t._id === e.target.value);
-                  setSelectedTimetable(tt);
+                  if (e.target.value === "ALL") {
+                    setSelectedTimetable("ALL");
+                  } else {
+                    const tt = timetables.find((t) => t._id === e.target.value);
+                    setSelectedTimetable(tt || "ALL");
+                  }
                 }}
               >
+                <option value="ALL">All My Requests (All Timetables)</option>
                 {timetables.map((tt) => (
                   <option key={tt._id} value={tt._id}>
                     {tt.name} (Sem {tt.semester})
@@ -737,7 +764,7 @@ if (loading && exceptions.length === 0) {
 
       {/* ================= EXCEPTIONS LIST ================= */}
       <div className="exception-list-container">
-        {timetables.length === 0 && !selectedTimetable ? (
+        {exceptions.length === 0 ? (
           <MotionDiv
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}

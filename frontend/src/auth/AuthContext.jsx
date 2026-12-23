@@ -1,5 +1,5 @@
 import { createContext, useEffect, useState, useRef, useCallback } from "react";
-import api, { resetAuthInvalidationGuard } from "../api/axios";
+import api, { onTokenRefreshed, resetAuthInvalidationGuard } from "../api/axios";
 import { logger } from "../utils/logger";
 import { listenForAuthInvalidation, broadcastAuthInvalidation } from "../utils/authSync";
 import { clearStudentDashboardCache } from "../utils/studentDashboardCache";
@@ -80,10 +80,9 @@ export const AuthProvider = ({ children }) => {
 
   // Guard to prevent concurrent or duplicate session invalidation
   const isInvalidatingRef = useRef(false);
+  const performSessionInvalidationCallCountRef = useRef(0);
 
-  let performSessionInvalidationCallCount = 0;
-
-  // Timer for proactive token expiry detection
+  // Timer for proactive token refresh / expiry detection
   const tokenExpiryTimerRef = useRef(null);
 
    const clearTokenExpiryTimer = useCallback(() => {
@@ -96,12 +95,12 @@ export const AuthProvider = ({ children }) => {
 const performSessionInvalidation = useCallback(async (reason = "TOKEN_EXPIRED", currentPathname = null) => {
         if (isInvalidatingRef.current) {
           console.log(
-            `[performSessionInvalidation] BLOCKED by guard | CallCount=${performSessionInvalidationCallCount}`
+            `[performSessionInvalidation] BLOCKED by guard | CallCount=${performSessionInvalidationCallCountRef.current}`
           );
           return;
         }
         isInvalidatingRef.current = true;
-        performSessionInvalidationCallCount++;
+        performSessionInvalidationCallCountRef.current += 1;
 
         // Mark that a session-expiry hard navigation is about to happen.
         // ProtectedRoute uses this state to suppress its own <Navigate>
@@ -110,7 +109,7 @@ const performSessionInvalidation = useCallback(async (reason = "TOKEN_EXPIRED", 
 
         const now = new Date().toISOString();
         console.log(
-          `[performSessionInvalidation] Time=${now} | URL=/auth/logout | CallCount=${performSessionInvalidationCallCount} | Guard=${isInvalidatingRef.current} | Reason=${reason}`
+          `[performSessionInvalidation] Time=${now} | URL=/auth/logout | CallCount=${performSessionInvalidationCallCountRef.current} | Guard=${isInvalidatingRef.current} | Reason=${reason}`
         );
 
         clearTokenExpiryTimer();
@@ -121,7 +120,7 @@ const performSessionInvalidation = useCallback(async (reason = "TOKEN_EXPIRED", 
         } catch (error) {
           const errorCode = error?.response?.data?.code || error?.response?.status || "UNKNOWN";
           console.log(
-            `[performSessionInvalidation] Time=${now} | URL=/auth/logout | ErrorCode=${errorCode} | CallCount=${performSessionInvalidationCallCount} | Reason=${reason}`
+            `[performSessionInvalidation] Time=${now} | URL=/auth/logout | ErrorCode=${errorCode} | CallCount=${performSessionInvalidationCallCountRef.current} | Reason=${reason}`
           );
           logger.error("Logout error:", error);
        } finally {
@@ -138,18 +137,30 @@ const performSessionInvalidation = useCallback(async (reason = "TOKEN_EXPIRED", 
         }
       }, [clearTokenExpiryTimer]);
 
-   const scheduleTokenExpiryCheck = useCallback(() => {
+   const scheduleTokenExpiryCheck = useCallback((expiresAtMs = null) => {
      clearTokenExpiryTimer();
-     const expiryTime = ACCESS_TOKEN_EXPIRY_MS - TOKEN_EXPIRY_BUFFER_MS;
-     tokenExpiryTimerRef.current = setTimeout(() => {
-       if (userRef.current) {
-         performSessionInvalidation("TOKEN_EXPIRED");
+     const remainingMs =
+       typeof expiresAtMs === "number" && Number.isFinite(expiresAtMs)
+         ? Math.max(0, expiresAtMs - Date.now())
+         : ACCESS_TOKEN_EXPIRY_MS;
+     const delayMs = Math.max(0, remainingMs - TOKEN_EXPIRY_BUFFER_MS);
+     tokenExpiryTimerRef.current = setTimeout(async () => {
+       if (!userRef.current) return;
+       try {
+         await api.post("/auth/refresh", null, {
+           _skipAuthBroadcast: true,
+           _skipAuthRefresh: true,
+         });
+         scheduleTokenExpiryCheck();
+       } catch (err) {
+         const errCode = err?.response?.data?.code || "TOKEN_EXPIRED";
+         performSessionInvalidation(errCode);
        }
-     }, expiryTime);
+     }, delayMs);
     }, [clearTokenExpiryTimer, performSessionInvalidation]);
 
    useEffect(() => {
-      const unsubscribe = listenForAuthInvalidation((data) => {
+      const unsubscribeInvalidation = listenForAuthInvalidation((data) => {
         const now = new Date().toISOString();
         console.log(
           `[listenForAuthInvalidation] Time=${now} | ReceivedBroadcast | Type=${data.type} | Reason=${data.reason} | userRef.current=${!!userRef.current}`
@@ -160,11 +171,18 @@ const performSessionInvalidation = useCallback(async (reason = "TOKEN_EXPIRED", 
         }
       });
 
+      const unsubscribeRefresh = onTokenRefreshed(() => {
+        if (userRef.current) {
+          scheduleTokenExpiryCheck();
+        }
+      });
+
       return () => {
-        unsubscribe();
+        unsubscribeInvalidation();
+        unsubscribeRefresh();
         clearTokenExpiryTimer();
       };
-    }, [performSessionInvalidation, clearTokenExpiryTimer]);
+    }, [performSessionInvalidation, clearTokenExpiryTimer, scheduleTokenExpiryCheck]);
 
   /* ========== LOGIN ========== */
   const login = async (credentials) => {
@@ -185,8 +203,10 @@ const performSessionInvalidation = useCallback(async (reason = "TOKEN_EXPIRED", 
         };
 
 // Fetch complete user data immediately after login
+        let tokenExpiresAt = null;
         try {
           const profileRes = await api.get("/auth/me");
+          tokenExpiresAt = profileRes.data?.tokenExpiresAt || null;
           // Store complete user data from backend
           setUser({
             id: profileRes.data.id,
@@ -215,7 +235,7 @@ const performSessionInvalidation = useCallback(async (reason = "TOKEN_EXPIRED", 
         setSessionInvalidReason(null);
         setAuthError(null);
         setSessionExpiryRedirectInProgress(false);
-        scheduleTokenExpiryCheck();
+        scheduleTokenExpiryCheck(tokenExpiresAt);
         return {
           success: true,
           user: userInfo
@@ -297,7 +317,7 @@ const logoutDueToSessionInvalidation = async () => {
           });
           setAuthError(null);
           setSessionExpiryRedirectInProgress(false);
-          scheduleTokenExpiryCheck();
+          scheduleTokenExpiryCheck(res.data?.tokenExpiresAt || null);
         }
       } catch (error) {
         if (!isCancelled || !isCancelled()) {

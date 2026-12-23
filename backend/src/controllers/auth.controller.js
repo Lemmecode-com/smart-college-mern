@@ -344,6 +344,17 @@ exports.login = async (req, res, next) => {
             user: { id: linkedUser._id },
           });
         }
+        securityAuditService
+          .logLoginSuccess(linkedUser, req)
+          .catch((err) => console.error("Audit log failed:", err));
+        return sendTokens(
+          res,
+          linkedUser._id,
+          linkedUser.role,
+          linkedUser.college_id || teacher.college_id,
+          linkedUser.tokenVersion || 0,
+          req,
+        );
       }
 
       securityAuditService
@@ -386,65 +397,111 @@ exports.logout = async (req, res, next) => {
     const accessToken = req.cookies.token;
     const refreshToken = req.cookies.refreshToken;
 
-    let sessionId = null;
+    let decodedAccess = null;
     if (accessToken) {
       try {
-        const decoded = jwt.decode(accessToken);
-        sessionId = decoded?.sessionId;
+        decodedAccess = jwt.verify(accessToken, process.env.JWT_SECRET, {
+          ignoreExpiration: true,
+        });
       } catch (error) {
-        // ignore decode errors
+        decodedAccess = null;
       }
     }
 
-    let userEmail = req.user.email || "unknown@user";
-    if (!userEmail || userEmail === "unknown@user") {
-      const User = require("../models/user.model");
-      const user = await User.findById(req.user.id).select("email").lean();
-      if (user) {
-        userEmail = user.email;
-      }
-    }
-
-    if (accessToken) {
+    let decodedRefresh = null;
+    if (refreshToken) {
       try {
-        const decoded = jwt.decode(accessToken);
-        if (decoded && decoded.exp) {
-          await TokenBlacklist.create({
-            token: accessToken,
-            tokenType: "access",
-            user_id: req.user.id,
-            expiresAt: new Date(decoded.exp * 1000),
-            reason: "LOGOUT",
-          });
-        }
+        decodedRefresh = jwt.verify(
+          refreshToken,
+          process.env.JWT_REFRESH_SECRET,
+          { ignoreExpiration: true },
+        );
+      } catch (error) {
+        decodedRefresh = null;
+      }
+    }
+
+    const userId = req.user?.id || decodedAccess?.id || decodedRefresh?.id || null;
+    const userRole = req.user?.role || decodedAccess?.role || null;
+    const collegeId = req.user?.college_id || decodedAccess?.college_id || null;
+    const sessionId = req.sessionId || decodedAccess?.sessionId || null;
+
+    if (accessToken && decodedAccess?.exp && userId) {
+      try {
+        await TokenBlacklist.create({
+          token: accessToken,
+          tokenType: "access",
+          user_id: userId,
+          expiresAt: new Date(decodedAccess.exp * 1000),
+          reason: "LOGOUT",
+        });
       } catch (error) {
         logger.logError("Error blacklisting access token", { error: error.message });
       }
     }
 
-    const sessionDuration = "Session ended";
-
     if (sessionId) {
+      const sessionFilter = userId ? { sessionId, user_id: userId } : { sessionId };
       await AuthSession.findOneAndUpdate(
-        { sessionId, user_id: req.user.id },
+        sessionFilter,
         { $set: { isActive: false } },
       );
     }
 
-    logger.logInfo("Session deactivated", {
-      sessionId,
-      userId: req.user.id,
-      role: req.user.role,
-      college_id: req.user.college_id,
-    });
+    if (refreshToken) {
+      const hashedRefreshToken = crypto
+        .createHash("sha256")
+        .update(refreshToken)
+        .digest("hex");
 
-    const logoutUserData = {
-      id: req.user.id,
-      email: userEmail,
-      role: req.user.role,
-      college_id: req.user.college_id,
-    };
-    await securityAuditService.logLogout(logoutUserData, req, sessionDuration);
+      await RefreshToken.findOneAndUpdate(
+        { token: hashedRefreshToken },
+        { isRevoked: true },
+      );
+
+      if (!sessionId) {
+        await AuthSession.findOneAndUpdate(
+          { refreshTokenHash: hashedRefreshToken, isActive: true },
+          { $set: { isActive: false } },
+        );
+      }
+    }
+
+    if (userId) {
+      let userEmail = req.user?.email || "unknown@user";
+      let resolvedRole = userRole;
+      let resolvedCollegeId = collegeId;
+
+      if (!req.user?.email || !resolvedRole) {
+        const User = require("../models/user.model");
+        const user = await User.findById(userId)
+          .select("email role college_id")
+          .lean();
+        if (user) {
+          userEmail = user.email || userEmail;
+          resolvedRole = resolvedRole || user.role;
+          resolvedCollegeId = resolvedCollegeId || user.college_id;
+        }
+      }
+
+      logger.logInfo("Session deactivated", {
+        sessionId,
+        userId,
+        role: resolvedRole,
+        college_id: resolvedCollegeId,
+      });
+
+      await securityAuditService.logLogout(
+        {
+          id: userId,
+          email: userEmail,
+          role: resolvedRole,
+          college_id: resolvedCollegeId,
+        },
+        req,
+        "Session ended",
+      );
+    }
 
     res.clearCookie("token", {
       httpOnly: true,
@@ -457,13 +514,6 @@ exports.logout = async (req, res, next) => {
       secure: process.env.NODE_ENV === "production",
       sameSite: "strict",
     });
-
-    if (refreshToken) {
-      await RefreshToken.findOneAndUpdate(
-        { token: refreshToken },
-        { isRevoked: true },
-      );
-    }
 
     res.json({
       success: true,
@@ -509,13 +559,25 @@ exports.refreshToken = async (req, res, next) => {
       throw new AppError("Refresh token expired", 401, "REFRESH_TOKEN_EXPIRED");
     }
 
-    let sessionId = null;
+    let decodedRefresh;
     try {
-      const decoded = jwt.verify(refreshToken, process.env.JWT_SECRET + "_REFRESH");
-      sessionId = decoded?.sessionId;
+      decodedRefresh = jwt.verify(
+        refreshToken,
+        process.env.JWT_SECRET + "_REFRESH",
+      );
     } catch (error) {
-      // ignore decode errors
+      if (error.name === "TokenExpiredError") {
+        await RefreshToken.deleteOne({ _id: tokenRecord._id });
+        throw new AppError("Refresh token expired", 401, "REFRESH_TOKEN_EXPIRED");
+      }
+      throw new AppError(
+        "Invalid or revoked refresh token",
+        401,
+        "INVALID_REFRESH_TOKEN",
+      );
     }
+
+    const sessionId = decodedRefresh?.sessionId;
 
     if (sessionId) {
       const session = await AuthSession.findOne({
@@ -543,9 +605,36 @@ exports.refreshToken = async (req, res, next) => {
       });
     }
 
-    const tokenUser = await User.findById(tokenRecord.user_id)
+    let tokenUser = await User.findById(tokenRecord.user_id)
       .select("role college_id isActive tokenVersion email")
       .lean();
+
+    if (!tokenUser && decodedRefresh?.role === "TEACHER") {
+      const teacherRecord = await Teacher.findById(tokenRecord.user_id)
+        .select("status college_id email")
+        .lean();
+      if (teacherRecord) {
+        tokenUser = {
+          role: "TEACHER",
+          college_id: teacherRecord.college_id,
+          isActive: teacherRecord.status === "ACTIVE",
+          tokenVersion: 0,
+          email: teacherRecord.email,
+        };
+      }
+    }
+
+    if (
+      decodedRefresh?.tokenVersion !== undefined &&
+      tokenUser &&
+      decodedRefresh.tokenVersion < (tokenUser.tokenVersion || 0)
+    ) {
+      throw new AppError(
+        "Token invalidated by password change. Please login again.",
+        401,
+        "TOKEN_INVALIDATED",
+      );
+    }
 
     if (tokenUser && tokenUser.isActive === false) {
       throw new AppError(
@@ -570,8 +659,8 @@ exports.refreshToken = async (req, res, next) => {
     const newAccessToken = jwt.sign(
       {
         id: tokenRecord.user_id,
-        role: req.user?.role || tokenUser?.role,
-        college_id: req.user?.college_id || tokenUser?.college_id,
+        role: tokenUser?.role || decodedRefresh?.role,
+        college_id: tokenUser?.college_id || decodedRefresh?.college_id,
         tokenVersion: tokenUser?.tokenVersion || 0,
         sessionId,
       },
@@ -901,8 +990,8 @@ const sendTokens = async (res, id, role, college_id, tokenVersion, req) => {
     }
   }
 
-  const accessExpiry = process.env.JWT_ACCESS_EXPIRY;
-  const refreshExpiry = process.env.JWT_REFRESH_EXPIRY;
+  const accessExpiry = getAccessTokenExpiry();
+  const refreshExpiry = process.env.JWT_REFRESH_EXPIRY || "7d";
 
   const accessToken = jwt.sign(
     { id, role, college_id, tokenVersion: tokenVersion || 0, sessionId },
@@ -921,7 +1010,7 @@ const sendTokens = async (res, id, role, college_id, tokenVersion, req) => {
     .update(refreshToken)
     .digest("hex");
 
-  const refreshTokenExpiryMs = 7 * 24 * 60 * 60 * 1000;
+  const refreshTokenExpiryMs = parseExpiryToMilliseconds(refreshExpiry);
   const sessionExpiryDate = new Date(Date.now() + refreshTokenExpiryMs);
 
   await RefreshToken.create({

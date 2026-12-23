@@ -40,6 +40,7 @@ vi.mock("../../api/axios", () => ({
     post: (...args) => mockAuthApiPost(...args),
   },
   resetAuthInvalidationGuard: mockResetGuard,
+  onTokenRefreshed: vi.fn(() => () => {}),
 }));
 
 vi.mock("react-router-dom", () => ({

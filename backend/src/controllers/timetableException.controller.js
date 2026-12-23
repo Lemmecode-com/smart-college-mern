@@ -4,16 +4,125 @@ const TimetableException = require("../models/timetableException.model");
 const Teacher = require("../models/teacher.model");
 const Student = require("../models/student.model");
 const Subject = require("../models/subject.model");
+const User = require("../models/user.model");
 const AuditLog = require("../models/auditLog.model");
 const Notification = require("../models/notification.model");
 const AppError = require("../utils/AppError");
 const ApiResponse = require("../utils/ApiResponse");
 const teacherService = require("../services/teacher.service");
 const exceptionValidationService = require("../services/exceptionValidation.service");
-const { validateExceptionForApproval, validateExceptionReferences } = require("../services/exceptionReferenceValidation.service");
+const {
+  validateExceptionForApproval,
+  validateExceptionReferences,
+  assertActiveTeacher,
+} = require("../services/exceptionReferenceValidation.service");
 const { cache: scheduleCache } = require("../services/scheduleCache.service");
-const { parseLocalDateSafe } = require("../utils/date.utils");
+const {
+  parseLocalDateSafe,
+  getDayName,
+  formatDate,
+} = require("../utils/date.utils");
 const { assertTimetableMutable } = require("../utils/timetableLifecycle.util");
+
+const SLOT_SCOPED_TEACHER_EXCEPTION_TYPES = new Set([
+  "CANCELLED",
+  "ROOM_CHANGE",
+  "TEACHER_CHANGE",
+  "RESCHEDULED",
+]);
+
+async function buildApprovalSearchFilter({
+  collegeId,
+  timetableIds,
+  search,
+  searchTeacher,
+  searchSubject,
+}) {
+  const teacherTerm = (searchTeacher || search || "").trim();
+  const subjectTerm = (searchSubject || search || "").trim();
+  const conditions = [];
+
+  if (teacherTerm) {
+    const teacherRegex = new RegExp(teacherTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    const matchingUsers = await User.find({
+      college_id: collegeId,
+      $or: [{ name: teacherRegex }, { email: teacherRegex }],
+    }).select("_id");
+    const userIds = matchingUsers.map((u) => u._id);
+
+    const teacherDocs = await Teacher.find({
+      college_id: collegeId,
+      name: teacherRegex,
+    }).select("_id user_id");
+    teacherDocs.forEach((t) => {
+      if (t.user_id) userIds.push(t.user_id);
+    });
+    const teacherIds = teacherDocs.map((t) => t._id);
+
+    const teacherConds = [{ createdBy: { $in: userIds } }];
+    if (teacherIds.length > 0) {
+      teacherConds.push({ substituteTeacher: { $in: teacherIds } });
+    }
+    if (searchTeacher) {
+      conditions.push({ $or: teacherConds });
+    } else {
+      conditions.push(...teacherConds);
+    }
+  }
+
+  if (subjectTerm) {
+    const subjectRegex = new RegExp(subjectTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    const matchingSubjects = await Subject.find({
+      college_id: collegeId,
+      $or: [{ name: subjectRegex }, { code: subjectRegex }],
+    }).select("_id");
+    const subjectIds = matchingSubjects.map((s) => s._id);
+
+    const matchingSlots = subjectIds.length
+      ? await TimetableSlot.find({
+          college_id: collegeId,
+          timetable_id: { $in: timetableIds },
+          subject_id: { $in: subjectIds },
+        }).select("_id")
+      : [];
+    const slotIds = matchingSlots.map((s) => s._id);
+
+    const subjectConds = [
+      { slot_id: { $in: slotIds } },
+      { "extraSlot.subject_id": { $in: subjectIds } },
+    ];
+    if (searchSubject) {
+      conditions.push({ $or: subjectConds });
+    } else {
+      conditions.push(...subjectConds);
+    }
+  }
+
+  if (conditions.length === 0) return null;
+  if (searchTeacher && searchSubject) {
+    return { $and: conditions };
+  }
+  return { $or: conditions };
+}
+
+async function assertTeacherOwnsSlot(slotId, timetableId, teacherId, collegeId, isHod = false) {
+  const slot = await TimetableSlot.findOne({
+    _id: slotId,
+    timetable_id: timetableId,
+    college_id: collegeId,
+  });
+  if (!slot) {
+    throw new AppError("Slot not found in timetable", 404, "SLOT_NOT_FOUND");
+  }
+  if (!isHod && (!slot.teacher_id || String(slot.teacher_id) !== String(teacherId))) {
+    throw new AppError(
+      "You can only request exceptions for your own scheduled classes",
+      403,
+      "SLOT_NOT_OWNED",
+    );
+  }
+  return slot;
+}
 
 const EDITABLE_EXCEPTION_FIELDS = new Set([
   "reason",
@@ -101,10 +210,10 @@ exports.createException = async (req, res, next) => {
 
     assertTimetableMutable(timetable, "exception");
 
-    // 2️⃣ Verify user is TEACHER of this department
-    if (req.user.role !== "TEACHER") {
+    // 2️⃣ Verify user is TEACHER or HOD of this department
+    if (!["TEACHER", "HOD"].includes(req.user.role)) {
       throw new AppError(
-        "Only teachers can create exceptions",
+        "Only teachers or HOD can create exceptions",
         403,
         "UNAUTHORIZED_ROLE",
       );
@@ -115,6 +224,8 @@ exports.createException = async (req, res, next) => {
       req.college_id,
       true,
     );
+    const { isHOD = false } =
+      (await teacherService.getHODStatus(teacher, req.college_id)) || {};
 
     // 🔒 SECURITY: Teacher must belong to the timetable's department
     if (teacher.department_id.toString() !== timetable.department_id.toString()) {
@@ -138,6 +249,7 @@ exports.createException = async (req, res, next) => {
       substituteTeacher,
       notifyAffected,
       notes,
+      requestGroupId,
     } = req.body;
 
     // 4️⃣ Validate required fields
@@ -146,6 +258,23 @@ exports.createException = async (req, res, next) => {
         "Missing required fields: exceptionDate, type, reason",
         400,
         "MISSING_FIELDS",
+      );
+    }
+
+    if (SLOT_SCOPED_TEACHER_EXCEPTION_TYPES.has(type)) {
+      if (!slot_id) {
+        throw new AppError(
+          "Please select a specific class slot for this exception",
+          400,
+          "SLOT_REQUIRED",
+        );
+      }
+      await assertTeacherOwnsSlot(
+        slot_id,
+        timetableId,
+        teacher._id,
+        req.college_id,
+        isHOD || req.user.role === "HOD",
       );
     }
 
@@ -268,6 +397,7 @@ exports.createException = async (req, res, next) => {
         createdBy: req.user.id,
         notifyAffected: notifyAffected !== false,
         notes: notes || null,
+        requestGroupId: requestGroupId || null,
       });
     } catch (error) {
       if (isTimetableExceptionDuplicateError(error)) {
@@ -376,7 +506,7 @@ exports.createException = async (req, res, next) => {
 exports.createBulkExceptions = async (req, res, next) => {
   try {
     const { id: timetableId } = req.params;
-    const { exceptions } = req.body;
+    const { exceptions, requestGroupId: batchGroupId } = req.body;
 
     // 1️⃣ Validate timetable
     const timetable = await Timetable.findOne({
@@ -390,10 +520,10 @@ exports.createBulkExceptions = async (req, res, next) => {
 
     assertTimetableMutable(timetable, "exception");
 
-    // 2️⃣ Verify TEACHER of this department
-    if (req.user.role !== "TEACHER") {
+    // 2️⃣ Verify TEACHER or HOD of this department
+    if (!["TEACHER", "HOD"].includes(req.user.role)) {
       throw new AppError(
-        "Only teachers can create exceptions",
+        "Only teachers or HOD can create exceptions",
         403,
         "UNAUTHORIZED_ROLE",
       );
@@ -404,6 +534,8 @@ exports.createBulkExceptions = async (req, res, next) => {
       req.college_id,
       true,
     );
+    const { isHOD = false } =
+      (await teacherService.getHODStatus(teacher, req.college_id)) || {};
 
     // 🔒 SECURITY: Teacher must belong to the timetable's department
     if (teacher.department_id.toString() !== timetable.department_id.toString()) {
@@ -460,6 +592,24 @@ exports.createBulkExceptions = async (req, res, next) => {
           continue;
         }
 
+        if (SLOT_SCOPED_TEACHER_EXCEPTION_TYPES.has(type)) {
+          if (!slot_id) {
+            results.failed.push({
+              exception: exc,
+              error: "Please select a specific class slot for this exception",
+              code: "SLOT_REQUIRED",
+            });
+            continue;
+          }
+          await assertTeacherOwnsSlot(
+            slot_id,
+            timetableId,
+            teacher._id,
+            req.college_id,
+            isHOD || req.user.role === "HOD",
+          );
+        }
+
         const existing = await TimetableException.findOne({
           college_id: req.college_id,
           timetable_id: timetableId,
@@ -507,6 +657,7 @@ exports.createBulkExceptions = async (req, res, next) => {
             createdBy: req.user.id,
             notifyAffected: true,
             notes: exc.notes || null,
+            requestGroupId: exc.requestGroupId || batchGroupId || null,
           });
         } catch (error) {
           if (isTimetableExceptionDuplicateError(error)) {
@@ -595,6 +746,10 @@ exports.createBulkExceptions = async (req, res, next) => {
       }
     }
 
+    if (results.success.length > 0) {
+      scheduleCache.invalidateTimetable(timetableId);
+    }
+
     ApiResponse.created(
       res,
       {
@@ -638,8 +793,8 @@ exports.getExceptions = async (req, res, next) => {
       throw new AppError("Timetable not found", 404, "TIMETABLE_NOT_FOUND");
     }
 
-    // 2️⃣ Check access (teacher or student)
-    const allowedRoles = ["TEACHER", "STUDENT"];
+    // 2️⃣ Check access (teacher, HOD, or student)
+    const allowedRoles = ["TEACHER", "HOD", "STUDENT"];
     if (!allowedRoles.includes(req.user.role)) {
       throw new AppError("Unauthorized access", 403, "UNAUTHORIZED");
     }
@@ -693,6 +848,14 @@ exports.getExceptions = async (req, res, next) => {
       .populate("extraSlot.teacher_id", "name")
       .populate("substituteTeacher", "name")
       .populate("rescheduledSlotId", "day startTime endTime")
+      .populate({
+        path: "reassignedExceptionId",
+        select: "type status substituteTeacher reason",
+        populate: {
+          path: "substituteTeacher",
+          select: "name",
+        },
+      })
       .populate("createdBy", "name email")
       .populate("approvedBy", "name")
       .populate("rejectedBy", "name email")
@@ -844,7 +1007,8 @@ exports.updateException = async (req, res, next) => {
       true,
     );
 
-    const { isHOD } = await teacherService.getHODStatus(teacher, req.college_id);
+    const { isHOD = false } =
+      (await teacherService.getHODStatus(teacher, req.college_id)) || {};
 
     if (
       !isHOD ||
@@ -1224,7 +1388,8 @@ exports.deleteException = async (req, res, next) => {
       true,
     );
 
-    const { isHOD } = await teacherService.getHODStatus(teacher, req.college_id);
+    const { isHOD = false } =
+      (await teacherService.getHODStatus(teacher, req.college_id)) || {};
 
     if (
       !isHOD ||
@@ -1334,7 +1499,8 @@ exports.approveException = async (req, res, next) => {
       true,
     );
 
-    const { isHOD } = await teacherService.getHODStatus(teacher, req.college_id);
+    const { isHOD = false } =
+      (await teacherService.getHODStatus(teacher, req.college_id)) || {};
 
     if (!isHOD || teacher.department_id.toString() !== timetable.department_id.toString()) {
       throw new AppError(
@@ -1578,7 +1744,8 @@ exports.rejectException = async (req, res, next) => {
       true,
     );
 
-    const { isHOD } = await teacherService.getHODStatus(teacher, req.college_id);
+    const { isHOD = false } =
+      (await teacherService.getHODStatus(teacher, req.college_id)) || {};
 
     if (!isHOD || teacher.department_id.toString() !== timetable.department_id.toString()) {
       throw new AppError(
@@ -1685,7 +1852,8 @@ exports.getPendingApprovals = async (req, res, next) => {
       true,
     );
 
-    const { isHOD } = await teacherService.getHODStatus(teacher, req.college_id);
+    const { isHOD = false } =
+      (await teacherService.getHODStatus(teacher, req.college_id)) || {};
     if (!isHOD) {
       throw new AppError(
         "Access denied: Only HOD can view pending approvals",
@@ -1708,6 +1876,8 @@ exports.getPendingApprovals = async (req, res, next) => {
       status,
       type,
       search,
+      searchTeacher,
+      searchSubject,
     } = req.query;
 
     // Build query
@@ -1728,13 +1898,18 @@ exports.getPendingApprovals = async (req, res, next) => {
       query.type = type;
     }
 
-    // Search by teacher name or subject name
-    if (search) {
-      const searchRegex = new RegExp(search, "i");
-      query.$or = [
-        { "createdBy.name": searchRegex },
-        { "createdBy.email": searchRegex },
-      ];
+    // Search by teacher name/email or subject name/code
+    if (search || searchTeacher || searchSubject) {
+      const searchFilter = await buildApprovalSearchFilter({
+        collegeId: req.college_id,
+        timetableIds,
+        search,
+        searchTeacher,
+        searchSubject,
+      });
+      if (searchFilter) {
+        Object.assign(query, searchFilter);
+      }
     }
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -1814,6 +1989,14 @@ exports.getMyExceptions = async (req, res, next) => {
       .populate("withdrawnBy", "name email")
       .populate("substituteTeacher", "name")
       .populate("rescheduledSlotId", "day startTime endTime")
+      .populate({
+        path: "reassignedExceptionId",
+        select: "type status substituteTeacher reason",
+        populate: {
+          path: "substituteTeacher",
+          select: "name",
+        },
+      })
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit));
@@ -1850,7 +2033,8 @@ exports.getApprovalHistory = async (req, res, next) => {
       true,
     );
 
-    const { isHOD } = await teacherService.getHODStatus(teacher, req.college_id);
+    const { isHOD = false } =
+      (await teacherService.getHODStatus(teacher, req.college_id)) || {};
     if (!isHOD) {
       throw new AppError(
         "Access denied: Only HOD can view approval history",
@@ -1873,13 +2057,15 @@ exports.getApprovalHistory = async (req, res, next) => {
       status,
       type,
       search,
+      searchTeacher,
+      searchSubject,
     } = req.query;
 
     // Build base query
     const baseQuery = {
       college_id: req.college_id,
       timetable_id: { $in: timetableIds },
-      status: { $in: ["APPROVED", "REJECTED", "WITHDRAWN"] },
+      status: { $in: ["APPROVED", "COMPLETED", "REJECTED", "WITHDRAWN"] },
       isActive: true,
     };
 
@@ -1893,13 +2079,18 @@ exports.getApprovalHistory = async (req, res, next) => {
       baseQuery.type = type;
     }
 
-    // Search by teacher name or subject name
-    if (search) {
-      const searchRegex = new RegExp(search, "i");
-      baseQuery.$or = [
-        { "createdBy.name": searchRegex },
-        { "createdBy.email": searchRegex },
-      ];
+    // Search by teacher name/email or subject name/code
+    if (search || searchTeacher || searchSubject) {
+      const searchFilter = await buildApprovalSearchFilter({
+        collegeId: req.college_id,
+        timetableIds,
+        search,
+        searchTeacher,
+        searchSubject,
+      });
+      if (searchFilter) {
+        Object.assign(baseQuery, searchFilter);
+      }
     }
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -1919,13 +2110,24 @@ exports.getApprovalHistory = async (req, res, next) => {
       .populate("withdrawnBy", "name email")
       .populate("substituteTeacher", "name")
       .populate("rescheduledSlotId", "day startTime endTime")
+      .populate({
+        path: "reassignedExceptionId",
+        select: "type status substituteTeacher reason",
+        populate: {
+          path: "substituteTeacher",
+          select: "name",
+        },
+      })
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit));
 
     const total = await TimetableException.countDocuments(baseQuery);
 
-    const approved = historyExceptions.filter((exception) => exception.status === "APPROVED");
+    const approved = historyExceptions.filter(
+      (exception) =>
+        exception.status === "APPROVED" || exception.status === "COMPLETED",
+    );
     const rejected = historyExceptions.filter((exception) => exception.status === "REJECTED");
     const withdrawn = historyExceptions.filter((exception) => exception.status === "WITHDRAWN");
 
@@ -1945,6 +2147,412 @@ exports.getApprovalHistory = async (req, res, next) => {
         },
       },
       "Approval history fetched successfully",
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+/* =========================================================
+   GET TEACHER'S SCHEDULED SLOTS FOR EXCEPTION SELECTION
+   GET /api/timetable/my-slots?startDate=...&endDate=...&timetableId=...
+========================================================= */
+exports.getMyScheduledSlotsForException = async (req, res, next) => {
+  try {
+    const { startDate, endDate, timetableId } = req.query;
+    const rawStart = startDate || req.query.date;
+    const rawEnd = endDate || rawStart;
+
+    if (!rawStart) {
+      throw new AppError(
+        "startDate query parameter is required",
+        400,
+        "MISSING_DATE",
+      );
+    }
+
+    const start = parseLocalDateSafe(rawStart);
+    const end = parseLocalDateSafe(rawEnd);
+    start.setHours(0, 0, 0, 0);
+    end.setHours(0, 0, 0, 0);
+
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+      throw new AppError("Invalid date format", 400, "INVALID_DATE");
+    }
+
+    if (end < start) {
+      throw new AppError(
+        "endDate cannot be before startDate",
+        400,
+        "INVALID_DATE_RANGE",
+      );
+    }
+
+    const dayDiff = Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1;
+    if (dayDiff > 31) {
+      throw new AppError(
+        "Date range cannot exceed 31 days",
+        400,
+        "DATE_RANGE_TOO_LARGE",
+      );
+    }
+
+    const teacher = await teacherService.getTeacherWithValidation(
+      req.user.id,
+      req.college_id,
+      true,
+    );
+
+    const ttQuery = {
+      college_id: req.college_id,
+      department_id: teacher.department_id,
+      status: "PUBLISHED",
+    };
+    if (timetableId) {
+      ttQuery._id = timetableId;
+    }
+
+    const timetables = await Timetable.find(ttQuery).select(
+      "_id name semester academicYear division workingDays startDate endDate",
+    );
+
+    if (timetables.length === 0) {
+      return ApiResponse.success(
+        res,
+        { slots: [], count: 0 },
+        "No published timetables found",
+      );
+    }
+
+    const timetableMap = new Map(
+      timetables.map((tt) => [tt._id.toString(), tt]),
+    );
+    const timetableIds = timetables.map((tt) => tt._id);
+
+    const teacherSlots = await TimetableSlot.find({
+      college_id: req.college_id,
+      timetable_id: { $in: timetableIds },
+      teacher_id: teacher._id,
+    })
+      .populate("subject_id", "name code")
+      .sort({ startTime: 1 });
+
+    const rangeEndInclusive = new Date(end);
+    rangeEndInclusive.setHours(23, 59, 59, 999);
+
+    const existingExceptions = await TimetableException.find({
+      college_id: req.college_id,
+      timetable_id: { $in: timetableIds },
+      exceptionDate: { $gte: start, $lte: rangeEndInclusive },
+      status: { $in: ["PENDING", "APPROVED"] },
+      isActive: true,
+    }).select("_id timetable_id slot_id exceptionDate type status");
+
+    const resultSlots = [];
+    const cursor = new Date(start);
+    while (cursor <= end) {
+      const dateStr = formatDate(cursor);
+      const dayName = getDayName(cursor);
+
+      for (const slot of teacherSlots) {
+        if (slot.day !== dayName) continue;
+        const tt = timetableMap.get(slot.timetable_id.toString());
+        if (!tt) continue;
+
+        if (
+          Array.isArray(tt.workingDays) &&
+          tt.workingDays.length > 0 &&
+          !tt.workingDays.includes(dayName)
+        ) {
+          continue;
+        }
+
+        if (tt.startDate && tt.endDate) {
+          const ttStart = parseLocalDateSafe(tt.startDate);
+          const ttEnd = parseLocalDateSafe(tt.endDate);
+          ttStart.setHours(0, 0, 0, 0);
+          ttEnd.setHours(23, 59, 59, 999);
+          if (cursor < ttStart || cursor > ttEnd) {
+            continue;
+          }
+        }
+
+        const matchingException = existingExceptions.find((exc) => {
+          if (formatDate(exc.exceptionDate) !== dateStr) return false;
+          if (exc.timetable_id.toString() !== tt._id.toString()) return false;
+          return (
+            !exc.slot_id || exc.slot_id.toString() === slot._id.toString()
+          );
+        });
+
+        resultSlots.push({
+          date: dateStr,
+          day: dayName,
+          timetable_id: tt._id,
+          timetableName: tt.name,
+          semester: tt.semester,
+          division: tt.division || null,
+          academicYear: tt.academicYear,
+          slot_id: slot._id,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          room: slot.room || null,
+          slotType: slot.slotType,
+          subject: slot.subject_id || null,
+          existingException: matchingException
+            ? {
+                _id: matchingException._id,
+                type: matchingException.type,
+                status: matchingException.status,
+              }
+            : null,
+        });
+      }
+
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
+    resultSlots.sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      return String(a.startTime).localeCompare(String(b.startTime));
+    });
+
+    ApiResponse.success(
+      res,
+      { slots: resultSlots, count: resultSlots.length },
+      "Teacher scheduled slots fetched successfully",
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+/* =========================================================
+   ASSIGN SUBSTITUTE TEACHER TO CANCELLED EXCEPTION (HOD)
+   PUT /api/timetable/exceptions/:exceptionId/assign-substitute
+========================================================= */
+exports.assignSubstituteToCancelledException = async (req, res, next) => {
+  try {
+    const { exceptionId } = req.params;
+    const { substituteTeacher, reason } = req.body;
+
+    if (!substituteTeacher) {
+      throw new AppError(
+        "substituteTeacher is required",
+        400,
+        "SUBSTITUTE_TEACHER_REQUIRED",
+      );
+    }
+
+    const exception = await TimetableException.findOne({
+      _id: exceptionId,
+      college_id: req.college_id,
+      isActive: true,
+    });
+
+    if (!exception) {
+      throw new AppError("Exception not found", 404, "EXCEPTION_NOT_FOUND");
+    }
+
+    if (exception.type !== "CANCELLED") {
+      throw new AppError(
+        "Substitute teacher can only be assigned to CANCELLED exceptions",
+        400,
+        "INVALID_EXCEPTION_TYPE",
+      );
+    }
+
+    if (!exception.slot_id) {
+      throw new AppError(
+        "Cannot assign substitute to an exception without a specific slot",
+        400,
+        "SLOT_REQUIRED",
+      );
+    }
+
+    if (!["PENDING", "APPROVED"].includes(exception.status)) {
+      throw new AppError(
+        "Exception has already been processed or reassigned",
+        409,
+        "EXCEPTION_ALREADY_PROCESSED",
+      );
+    }
+
+    const timetable = await Timetable.findOne({
+      _id: exception.timetable_id,
+      college_id: req.college_id,
+    });
+
+    if (!timetable) {
+      throw new AppError("Timetable not found", 404, "TIMETABLE_NOT_FOUND");
+    }
+
+    assertTimetableMutable(timetable, "exception");
+
+    const hodTeacher = await teacherService.getTeacherWithValidation(
+      req.user.id,
+      req.college_id,
+      true,
+    );
+    const { isHOD } = await teacherService.getHODStatus(
+      hodTeacher,
+      req.college_id,
+    );
+
+    if (
+      !isHOD ||
+      hodTeacher.department_id.toString() !== timetable.department_id.toString()
+    ) {
+      throw new AppError(
+        "Access denied: Only department HOD can assign substitutes",
+        403,
+        "HOD_ONLY",
+      );
+    }
+
+    const slot = await TimetableSlot.findOne({
+      _id: exception.slot_id,
+      timetable_id: timetable._id,
+      college_id: req.college_id,
+    });
+
+    if (!slot) {
+      throw new AppError("Slot not found in timetable", 404, "SLOT_NOT_FOUND");
+    }
+
+    const subTeacherDoc = await assertActiveTeacher(
+      substituteTeacher,
+      req.college_id,
+      timetable.department_id,
+      "Substitute teacher",
+    );
+
+    if (slot.teacher_id && String(slot.teacher_id) === String(subTeacherDoc._id)) {
+      throw new AppError(
+        "Substitute teacher must be different from the original class teacher",
+        400,
+        "SAME_TEACHER",
+      );
+    }
+
+    const hasConflict = await exceptionValidationService.checkTeacherConflict(
+      subTeacherDoc._id,
+      exception.exceptionDate,
+      slot.startTime,
+      slot.endTime,
+      req.college_id,
+      timetable.academicYear,
+      timetable.semester,
+    );
+
+    if (hasConflict) {
+      throw new AppError(
+        `${subTeacherDoc.name} is already assigned to another class during ${slot.startTime} - ${slot.endTime}`,
+        409,
+        "TEACHER_CONFLICT",
+      );
+    }
+
+    const existingTeacherChange = await TimetableException.findOne({
+      college_id: req.college_id,
+      timetable_id: timetable._id,
+      slot_id: slot._id,
+      exceptionDate: exception.exceptionDate,
+      type: "TEACHER_CHANGE",
+      status: { $in: ["PENDING", "APPROVED"] },
+      isActive: true,
+    });
+
+    if (existingTeacherChange) {
+      throw duplicateExceptionError();
+    }
+
+    const substituteException = await TimetableException.create({
+      college_id: req.college_id,
+      timetable_id: timetable._id,
+      slot_id: slot._id,
+      exceptionDate: exception.exceptionDate,
+      type: "TEACHER_CHANGE",
+      status: "APPROVED",
+      reason:
+        reason?.trim() ||
+        `Substitute assigned by HOD (${exception.reason})`,
+      substituteTeacher: subTeacherDoc._id,
+      createdBy: req.user.id,
+      approvedBy: req.user.id,
+      approvedAt: new Date(),
+      notifyAffected: true,
+      requestGroupId: exception.requestGroupId || null,
+    });
+
+    const updatedCancelledException = await TimetableException.findOneAndUpdate(
+      {
+        _id: exception._id,
+        college_id: req.college_id,
+        status: { $in: ["PENDING", "APPROVED"] },
+      },
+      {
+        $set: {
+          status: "COMPLETED",
+          approvedBy: exception.approvedBy || req.user.id,
+          approvedAt: exception.approvedAt || new Date(),
+          reassignedExceptionId: substituteException._id,
+        },
+      },
+      { new: true },
+    )
+      .populate("timetable_id", "name semester academicYear")
+      .populate({
+        path: "slot_id",
+        select: "day startTime endTime",
+        populate: { path: "subject_id", select: "name code" },
+      })
+      .populate({
+        path: "reassignedExceptionId",
+        select: "type status substituteTeacher reason",
+        populate: { path: "substituteTeacher", select: "name" },
+      });
+
+    const populatedSubstitute = await TimetableException.findById(
+      substituteException._id,
+    )
+      .populate("substituteTeacher", "name")
+      .populate("slot_id", "day startTime endTime");
+
+    scheduleCache.invalidateTimetable(timetable._id);
+
+    // Notify original teacher and substitute teacher
+    (async () => {
+      try {
+        const recipients = new Set();
+        if (exception.createdBy) recipients.add(String(exception.createdBy));
+        if (subTeacherDoc.user_id) recipients.add(String(subTeacherDoc.user_id));
+
+        if (recipients.size > 0) {
+          await Notification.create({
+            college_id: req.college_id,
+            createdBy: req.user.id,
+            createdByRole: "HOD",
+            target: "INDIVIDUAL",
+            target_users: [...recipients],
+            title: "Substitute Teacher Assigned",
+            message: `${subTeacherDoc.name} has been assigned for ${slot.startTime} - ${slot.endTime} on ${formatDate(exception.exceptionDate)}.`,
+            type: "ACADEMIC",
+            actionUrl: "/timetable/exceptions",
+          });
+        }
+      } catch (notifErr) {
+        console.error("Failed to send substitute notification:", notifErr.message);
+      }
+    })();
+
+    ApiResponse.success(
+      res,
+      {
+        exception: updatedCancelledException,
+        substituteException: populatedSubstitute,
+      },
+      `Substitute teacher ${subTeacherDoc.name} assigned successfully`,
     );
   } catch (error) {
     next(error);

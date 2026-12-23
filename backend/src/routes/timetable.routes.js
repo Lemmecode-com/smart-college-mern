@@ -38,6 +38,7 @@ const {
   createBulkExceptions,
   getExceptions,
   getMyExceptions,
+  getMyScheduledSlotsForException,
   getPendingApprovals,
   getApprovalHistory,
   updateException,
@@ -45,6 +46,7 @@ const {
   deleteException,
   approveException,
   rejectException,
+  assignSubstituteToCancelledException,
 } = require("../controllers/timetableException.controller");
 
 /* ================= CREATE ================= */
@@ -85,6 +87,15 @@ router.get(
   role(ROLE.TEACHER, ROLE.PRINCIPAL, ROLE.EXAM_COORDINATOR, ROLE.HOD),
   collegeMiddleware,
   getTimetableStats
+);
+
+/* ================= TEACHER SCHEDULED SLOTS FOR EXCEPTIONS ================= */
+router.get(
+  "/my-slots",
+  auth,
+  role(ROLE.TEACHER, ROLE.HOD),
+  collegeMiddleware,
+  getMyScheduledSlotsForException
 );
 
 /* ================= STUDENT ================= */
@@ -225,7 +236,7 @@ router.get(
 router.get(
   "/exceptions/my",
   auth,
-  role(ROLE.TEACHER),
+  role(ROLE.TEACHER, ROLE.HOD),
   collegeMiddleware,
   getMyExceptions
 );
@@ -243,7 +254,7 @@ router.get(
 router.post(
   "/:id/exceptions",
   auth,
-  role("TEACHER"),
+  role(ROLE.TEACHER, ROLE.HOD),
   collegeMiddleware,
   createException
 );
@@ -252,7 +263,7 @@ router.post(
 router.post(
   "/:id/exceptions/bulk",
   auth,
-  role("TEACHER"),
+  role(ROLE.TEACHER, ROLE.HOD),
   collegeMiddleware,
   createBulkExceptions
 );
@@ -261,7 +272,7 @@ router.post(
 router.get(
   "/:id/exceptions",
   auth,
-  role(ROLE.TEACHER, ROLE.STUDENT, ROLE.PRINCIPAL, ROLE.EXAM_COORDINATOR),
+  role(ROLE.TEACHER, ROLE.HOD, ROLE.STUDENT, ROLE.PRINCIPAL, ROLE.EXAM_COORDINATOR),
   collegeMiddleware,
   getExceptions
 );
@@ -288,7 +299,7 @@ router.delete(
 router.put(
   "/exceptions/:exceptionId/withdraw",
   auth,
-  role(ROLE.TEACHER),
+  role(ROLE.TEACHER, ROLE.HOD),
   collegeMiddleware,
   withdrawException
 );
@@ -309,6 +320,16 @@ router.put(
   role(ROLE.HOD),
   collegeMiddleware,
   rejectException
+);
+
+// Assign substitute teacher to cancelled exception (HOD only)
+router.put(
+  "/exceptions/:exceptionId/assign-substitute",
+  auth,
+  role(ROLE.HOD),
+  collegeMiddleware,
+  hod,
+  assignSubstituteToCancelledException
 );
 
 module.exports = router;

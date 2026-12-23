@@ -8,6 +8,7 @@ import ApiError from "../../../../components/ApiError";
 import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import ConfirmModal from "../../../../components/ConfirmModal";
+import SearchableSelect from "../../../../components/SearchableSelect";
 import { logger } from "../../../../utils/logger";
 import {
   FaCalendarAlt,
@@ -32,7 +33,7 @@ import {
   FaGraduationCap,
   FaShieldAlt,
   FaArchive,
-  
+  FaUserPlus,
 } from "react-icons/fa";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -226,6 +227,13 @@ export default function WeeklyTimetable() {
   const [timetableIdForSchedule, setTimetableIdForSchedule] = useState(null);
   const [isNavigating, setIsNavigating] = useState(false);
   const [hasNavigatedWeek, setHasNavigatedWeek] = useState(false);
+  const [substituteModal, setSubstituteModal] = useState({
+    isOpen: false,
+    slot: null,
+    substituteTeacher: "",
+    reason: "",
+  });
+  const [assigningSubstitute, setAssigningSubstitute] = useState(false);
 
   // Date range state for navigation
   const [dateRange, setDateRange] = useState(() => {
@@ -1813,8 +1821,19 @@ export default function WeeklyTimetable() {
                                 <TimetableSlot
                                   slot={slot}
                                   canManageTimetable={canManageTimetable}
+                                  canAssignSubstitute={
+                                    canManageTimetable && user?.role === "HOD"
+                                  }
                                   onEdit={() => openEdit(slot, day)}
                                   onDelete={() => showDeleteConfirm(slot._id)}
+                                  onAssignSubstitute={() =>
+                                    setSubstituteModal({
+                                      isOpen: true,
+                                      slot,
+                                      substituteTeacher: "",
+                                      reason: "",
+                                    })
+                                  }
                                   handleTooltip={handleTooltip}
                                   handleTooltipLeave={handleTooltipLeave}
                                 />
@@ -2149,6 +2168,167 @@ export default function WeeklyTimetable() {
 
       </AnimatePresence>
 
+      {/* ================= ASSIGN SUBSTITUTE MODAL (HOD) ================= */}
+      {substituteModal.isOpen && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(0,0,0,0.55)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1050,
+            padding: "1rem",
+          }}
+          onClick={() =>
+            setSubstituteModal({
+              isOpen: false,
+              slot: null,
+              substituteTeacher: "",
+              reason: "",
+            })
+          }
+        >
+          <div
+            style={{
+              backgroundColor: "white",
+              borderRadius: "16px",
+              width: "100%",
+              maxWidth: "480px",
+              padding: "1.5rem",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.25)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h4 style={{ margin: "0 0 0.5rem", fontWeight: 700, color: "#1e293b" }}>
+              Assign Substitute Teacher
+            </h4>
+            <p style={{ margin: "0 0 1rem", fontSize: "0.85rem", color: "#64748b" }}>
+              {substituteModal.slot?.subject_id?.name || "Class"} ·{" "}
+              {substituteModal.slot?.exceptionDate} ({substituteModal.slot?.startTime} -{" "}
+              {substituteModal.slot?.endTime})
+            </p>
+            <div style={{ marginBottom: "1rem" }}>
+              <label
+                style={{
+                  display: "block",
+                  fontWeight: 600,
+                  marginBottom: "0.4rem",
+                  fontSize: "0.9rem",
+                }}
+              >
+                Substitute Teacher *
+              </label>
+              <SearchableSelect
+                value={substituteModal.substituteTeacher}
+                onChange={(e) =>
+                  setSubstituteModal((prev) => ({
+                    ...prev,
+                    substituteTeacher: e.target.value,
+                  }))
+                }
+                options={teachers
+                  .filter(
+                    (t) =>
+                      String(t._id) !==
+                      String(substituteModal.slot?.teacher_id?._id || substituteModal.slot?.teacher_id || ""),
+                  )
+                  .map((t) => ({
+                    value: t._id,
+                    label: t.employeeId ? `${t.name} (${t.employeeId})` : t.name,
+                    keywords: `${t.name || ""} ${t.employeeId || ""}`.trim(),
+                  }))}
+                placeholder="Select substitute teacher..."
+                searchPlaceholder="Search teacher..."
+                aria-label="Select substitute teacher"
+              />
+            </div>
+            <div style={{ marginBottom: "1.25rem" }}>
+              <label
+                style={{
+                  display: "block",
+                  fontWeight: 600,
+                  marginBottom: "0.4rem",
+                  fontSize: "0.9rem",
+                }}
+              >
+                Note (Optional)
+              </label>
+              <input
+                type="text"
+                className="form-control"
+                placeholder="Optional note..."
+                value={substituteModal.reason}
+                onChange={(e) =>
+                  setSubstituteModal((prev) => ({ ...prev, reason: e.target.value }))
+                }
+              />
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+              <button
+                type="button"
+                className="btn btn-light"
+                disabled={assigningSubstitute}
+                onClick={() =>
+                  setSubstituteModal({
+                    isOpen: false,
+                    slot: null,
+                    substituteTeacher: "",
+                    reason: "",
+                  })
+                }
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={assigningSubstitute || !substituteModal.substituteTeacher}
+                onClick={async () => {
+                  const exceptionId = substituteModal.slot?.exception?.exceptionId;
+                  if (!exceptionId) return;
+                  setAssigningSubstitute(true);
+                  try {
+                    await api.put(
+                      `/timetable/exceptions/${exceptionId}/assign-substitute`,
+                      {
+                        substituteTeacher: substituteModal.substituteTeacher,
+                        reason: substituteModal.reason?.trim() || undefined,
+                      },
+                    );
+                    toast.success("Substitute teacher assigned successfully");
+                    setSubstituteModal({
+                      isOpen: false,
+                      slot: null,
+                      substituteTeacher: "",
+                      reason: "",
+                    });
+                    if (hasNavigatedWeek) {
+                      await fetchScheduleForDateRange(
+                        dateRange.startDate,
+                        dateRange.endDate,
+                      );
+                    } else {
+                      await refreshWeekly();
+                    }
+                  } catch (err) {
+                    toast.error(
+                      err.response?.data?.message ||
+                        "Failed to assign substitute teacher",
+                    );
+                  } finally {
+                    setAssigningSubstitute(false);
+                  }
+                }}
+              >
+                {assigningSubstitute ? "Assigning..." : "Confirm Substitute"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ================= CONFIRM MODAL ================= */}
       <ConfirmModal
         isOpen={confirmModal.isOpen}
@@ -2201,7 +2381,7 @@ function FormField({ label, icon, children }) {
 }
 
 /* ================= TIMETABLE SLOT ================= */
-function TimetableSlot({ slot, canManageTimetable, onEdit, onDelete, handleTooltip, handleTooltipLeave }) {
+function TimetableSlot({ slot, canManageTimetable, canAssignSubstitute, onEdit, onDelete, onAssignSubstitute, handleTooltip, handleTooltipLeave }) {
   const slotType = BRAND_COLORS.slotTypes[slot.slotType] || BRAND_COLORS.slotTypes.LECTURE;
 
   const exception = slot.exception;
@@ -2209,6 +2389,7 @@ function TimetableSlot({ slot, canManageTimetable, onEdit, onDelete, handleToolt
   const isExtra = slot.status === "EXTRA" || exception?.type === "EXTRA";
   const isRescheduled = slot.status === "RESCHEDULED" || exception?.type === "RESCHEDULED";
   const isHoliday = slot.status === "HOLIDAY" || exception?.type === "HOLIDAY";
+  const isTeacherChange = exception?.type === "TEACHER_CHANGE";
 
   let adjustedBg = slotType.bg;
   let adjustedText = slotType.text;
@@ -2219,6 +2400,7 @@ function TimetableSlot({ slot, canManageTimetable, onEdit, onDelete, handleToolt
   else if (isExtra) { adjustedBg = "#dcfce7"; adjustedText = "#16a34a"; adjustedBorder = "#bbf7d0"; borderColor = "#16a34a"; } 
   else if (isRescheduled) { adjustedBg = "#dbeafe"; adjustedText = "#2563eb"; adjustedBorder = "#bfdbfe"; borderColor = "#2563eb"; } 
   else if (isHoliday) { adjustedBg = "#fef2f2"; adjustedText = "#dc2626"; adjustedBorder = "#fecaca"; borderColor = "#dc2626"; }
+  else if (isTeacherChange) { adjustedBg = "#eff6ff"; adjustedText = "#1d4ed8"; adjustedBorder = "#bfdbfe"; borderColor = "#2563eb"; }
 
   return (
     <motion.div
@@ -2230,12 +2412,13 @@ function TimetableSlot({ slot, canManageTimetable, onEdit, onDelete, handleToolt
         opacity: isCancelled || isHoliday ? 0.7 : 1, textDecoration: isCancelled ? "line-through" : "none",
       }}
     >
-      {(isCancelled || isExtra || isRescheduled || isHoliday) && (
-        <div className="mb-1">
+      {(isCancelled || isExtra || isRescheduled || isHoliday || isTeacherChange) && (
+        <div className="mb-1" style={{ textDecoration: "none" }}>
           {isCancelled && <span className="badge bg-danger me-1 mb-1" style={{ fontSize: "0.65rem" }}><FaExclamationTriangle size={8} className="me-1" /> CANCELLED</span>}
           {isExtra && <span className="badge bg-success me-1 mb-1" style={{ fontSize: "0.65rem" }}><FaCheckCircle size={8} className="me-1" /> EXTRA</span>}
           {isRescheduled && <span className="badge bg-primary me-1 mb-1" style={{ fontSize: "0.65rem" }}><FaCalendarAlt size={8} className="me-1" /> RESCHEDULED</span>}
           {isHoliday && <span className="badge bg-danger me-1 mb-1" style={{ fontSize: "0.65rem" }}><FaCalendarAlt size={8} className="me-1" /> HOLIDAY</span>}
+          {isTeacherChange && <span className="badge bg-info text-dark me-1 mb-1" style={{ fontSize: "0.65rem" }}><FaUserPlus size={8} className="me-1" /> SUBSTITUTE</span>}
         </div>
       )}
 
@@ -2268,13 +2451,41 @@ function TimetableSlot({ slot, canManageTimetable, onEdit, onDelete, handleToolt
       )}
 
       {canManageTimetable && (
-        <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem", paddingTop: "0.5rem", borderTop: "1px dashed #e2e8f0" }}>
-          <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={(e) => { e.stopPropagation(); onEdit(); }} style={{ flex: 1, flexShrink: 0, padding: "0.5rem", borderRadius: "8px", border: "1px solid #cbd5e1", backgroundColor: "white", color: BRAND_COLORS.primary.main, fontSize: "0.85rem", fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.375rem", transition: "all 0.2s ease", whiteSpace: "nowrap" }}>
-            <FaEdit size={14} /> Edit
-          </motion.button>
-          <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={(e) => { e.stopPropagation(); onDelete(); }} style={{ flex: 1, flexShrink: 0, padding: "0.5rem", borderRadius: "8px", border: "1px solid #fecaca", backgroundColor: "#fee2e2", color: BRAND_COLORS.danger.main, fontSize: "0.85rem", fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.375rem", transition: "all 0.2s ease", whiteSpace: "nowrap" }}>
-            <FaTrash size={14} /> Delete
-          </motion.button>
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", marginTop: "0.5rem", paddingTop: "0.5rem", borderTop: "1px dashed #e2e8f0", textDecoration: "none" }}>
+          {canAssignSubstitute && isCancelled && exception?.exceptionId && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAssignSubstitute?.();
+              }}
+              style={{
+                width: "100%",
+                padding: "0.45rem 0.6rem",
+                borderRadius: "8px",
+                border: "1px solid #93c5fd",
+                backgroundColor: "#eff6ff",
+                color: "#1d4ed8",
+                fontSize: "0.8rem",
+                fontWeight: 600,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "0.35rem",
+              }}
+            >
+              <FaUserPlus size={12} /> Assign Substitute
+            </button>
+          )}
+          <div style={{ display: "flex", gap: "0.5rem" }}>
+            <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={(e) => { e.stopPropagation(); onEdit(); }} style={{ flex: 1, flexShrink: 0, padding: "0.5rem", borderRadius: "8px", border: "1px solid #cbd5e1", backgroundColor: "white", color: BRAND_COLORS.primary.main, fontSize: "0.85rem", fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.375rem", transition: "all 0.2s ease", whiteSpace: "nowrap" }}>
+              <FaEdit size={14} /> Edit
+            </motion.button>
+            <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={(e) => { e.stopPropagation(); onDelete(); }} style={{ flex: 1, flexShrink: 0, padding: "0.5rem", borderRadius: "8px", border: "1px solid #fecaca", backgroundColor: "#fee2e2", color: BRAND_COLORS.danger.main, fontSize: "0.85rem", fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.375rem", transition: "all 0.2s ease", whiteSpace: "nowrap" }}>
+              <FaTrash size={14} /> Delete
+            </motion.button>
+          </div>
         </div>
       )}
     </motion.div>

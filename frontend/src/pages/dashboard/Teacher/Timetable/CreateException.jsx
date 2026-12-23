@@ -71,12 +71,19 @@ export default function CreateException() {
   const [loadError, setLoadError] = useState(null);
   const [submitError, setSubmitError] = useState("");
 
+  // Slot / Day-range selection state for Teacher exceptions
+  const [cancellationScope, setCancellationScope] = useState("SPECIFIC_CLASSES"); // SPECIFIC_CLASSES | ENTIRE_DAYS
+  const [endDate, setEndDate] = useState("");
+  const [scheduledSlots, setScheduledSlots] = useState([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [selectedSlotKeys, setSelectedSlotKeys] = useState([]);
+
   // Get timetableId from URL params
   const timetableIdParam = searchParams.get("timetableId");
 
   const [formData, setFormData] = useState({
     exceptionDate: "",
-    type: "HOLIDAY",
+    type: "CANCELLED",
     reason: "",
     rescheduledTo: "",
     newRoom: "",
@@ -89,6 +96,15 @@ export default function CreateException() {
       room: "",
     },
   });
+
+  const SLOT_SCOPED_TYPES = new Set([
+    "CANCELLED",
+    "ROOM_CHANGE",
+    "TEACHER_CHANGE",
+    "RESCHEDULED",
+  ]);
+  const isSlotScopedType = SLOT_SCOPED_TYPES.has(formData.type);
+  const isCancelledType = formData.type === "CANCELLED";
 
 // Fetch timetables
   const fetchTimetables = async () => {
@@ -135,6 +151,78 @@ export default function CreateException() {
     fetchTimetables();
   }, [timetableIdParam]);
 
+  // Fetch teacher's scheduled slots when date(s) or type change for slot-scoped types
+  useEffect(() => {
+    const startDate = formData.exceptionDate;
+    if (!isSlotScopedType || !startDate) {
+      setScheduledSlots([]);
+      setSelectedSlotKeys([]);
+      return;
+    }
+
+    const effectiveEndDate =
+      isCancelledType && endDate && endDate >= startDate ? endDate : startDate;
+
+    let active = true;
+    const loadMySlots = async () => {
+      setLoadingSlots(true);
+      try {
+        const params = {
+          startDate,
+          endDate: effectiveEndDate,
+        };
+        if (!isCancelledType && selectedTimetable?._id) {
+          params.timetableId = selectedTimetable._id;
+        } else if (isCancelledType && selectedTimetable?._id && timetableIdParam) {
+          params.timetableId = selectedTimetable._id;
+        }
+        const res = await api.get("/timetable/my-slots", { params });
+        if (!active) return;
+        const list = res.data?.slots || res.data?.data?.slots || [];
+        setScheduledSlots(list);
+
+        if (isCancelledType && cancellationScope === "ENTIRE_DAYS") {
+          setSelectedSlotKeys(
+            list
+              .filter((s) => !s.existingException)
+              .map((s) => `${s.date}__${s.slot_id}`),
+          );
+        } else {
+          setSelectedSlotKeys((prev) =>
+            prev.filter((key) =>
+              list.some(
+                (s) => `${s.date}__${s.slot_id}` === key && !s.existingException,
+              ),
+            ),
+          );
+        }
+      } catch (err) {
+        if (!active) return;
+        logger.error("CreateException: Failed to load teacher slots", {
+          statusCode: err.response?.status,
+          errorCode: err.response?.data?.code,
+        });
+        setScheduledSlots([]);
+      } finally {
+        if (active) setLoadingSlots(false);
+      }
+    };
+
+    loadMySlots();
+    return () => {
+      active = false;
+    };
+  }, [
+    formData.exceptionDate,
+    formData.type,
+    endDate,
+    cancellationScope,
+    selectedTimetable?._id,
+    isSlotScopedType,
+    isCancelledType,
+    timetableIdParam,
+  ]);
+
 const fetchSubjectsForSearch = async (query) => {
      if (!selectedTimetable) return [];
      try {
@@ -159,12 +247,33 @@ const fetchSubjectsForSearch = async (query) => {
 
 const fetchTeachersForSearch = async (query) => {
      try {
-       const res = await api.get(`/hod/teachers`, {
-         params: { search: query },
-       });
-       return (res.data?.teachers || []).map((t) => ({
+       const deptId =
+         selectedTimetable?.department_id?._id ||
+         selectedTimetable?.department_id ||
+         timetables[0]?.department_id?._id ||
+         timetables[0]?.department_id ||
+         user?.department_id;
+       const url = deptId ? `/teachers/department/${deptId}` : "/teachers";
+       const res = await api.get(url);
+       const rawList = Array.isArray(res.data)
+         ? res.data
+         : res.data?.teachers || res.data?.data?.teachers || [];
+       const q = (query || "").trim().toLowerCase();
+       const filtered = q
+         ? rawList.filter((t) =>
+             `${t.name || ""} ${t.employeeId || ""} ${t.designation || ""}`
+               .toLowerCase()
+               .includes(q),
+           )
+         : rawList;
+       return filtered.map((t) => ({
          value: t._id,
-         label: `${t.name} (${t.employeeId})`,
+         label: t.employeeId
+           ? `${t.name} (${t.employeeId})`
+           : t.designation
+             ? `${t.name} (${t.designation})`
+             : t.name,
+         keywords: `${t.name || ""} ${t.employeeId || ""}`.trim(),
        }));
      } catch {
        return [];
@@ -175,18 +284,32 @@ const fetchTeachersForSearch = async (query) => {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!selectedTimetable) {
-      toast.error("Please select a timetable");
-      return;
-    }
-
     if (!formData.exceptionDate) {
       toast.error("Please select a date");
       return;
     }
 
+    if (isCancelledType && cancellationScope === "ENTIRE_DAYS" && endDate && endDate < formData.exceptionDate) {
+      toast.error("End date cannot be before start date");
+      return;
+    }
+
     if (!formData.reason.trim()) {
       toast.error("Please enter a reason");
+      return;
+    }
+
+    if (isSlotScopedType) {
+      if (selectedSlotKeys.length === 0) {
+        toast.error(
+          isCancelledType
+            ? "Please select at least one scheduled class to cancel"
+            : "Please select the scheduled class for this exception",
+        );
+        return;
+      }
+    } else if (!selectedTimetable) {
+      toast.error("Please select a timetable");
       return;
     }
 
@@ -226,33 +349,93 @@ const fetchTeachersForSearch = async (query) => {
     setSubmitError("");
 
     try {
-      const payload = {
-        exceptionDate: formData.exceptionDate,
-        type: formData.type,
-        reason: formData.reason,
-      };
+      if (isSlotScopedType) {
+        const selectedSlots = scheduledSlots.filter((s) =>
+          selectedSlotKeys.includes(`${s.date}__${s.slot_id}`),
+        );
 
-      // Add type-specific fields
-      if (formData.type === "RESCHEDULED") {
-        payload.rescheduledTo = formData.rescheduledTo;
+        if (selectedSlots.length === 1) {
+          const target = selectedSlots[0];
+          const payload = {
+            slot_id: target.slot_id,
+            exceptionDate: target.date,
+            type: formData.type,
+            reason: formData.reason,
+          };
+          if (formData.type === "RESCHEDULED") payload.rescheduledTo = formData.rescheduledTo;
+          if (formData.type === "ROOM_CHANGE") payload.newRoom = formData.newRoom;
+          if (formData.type === "TEACHER_CHANGE") payload.substituteTeacher = formData.substituteTeacher;
+
+          await api.post(`/timetable/${target.timetable_id}/exceptions`, payload);
+        } else {
+          // Group selected slots by timetable_id and submit bulk exceptions with shared requestGroupId
+          const requestGroupId = `grp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          const byTimetable = new Map();
+          selectedSlots.forEach((s) => {
+            const ttId = String(s.timetable_id);
+            if (!byTimetable.has(ttId)) byTimetable.set(ttId, []);
+            const item = {
+              slot_id: s.slot_id,
+              exceptionDate: s.date,
+              type: formData.type,
+              reason: formData.reason,
+              requestGroupId,
+            };
+            if (formData.type === "RESCHEDULED") item.rescheduledTo = formData.rescheduledTo;
+            if (formData.type === "ROOM_CHANGE") item.newRoom = formData.newRoom;
+            if (formData.type === "TEACHER_CHANGE") item.substituteTeacher = formData.substituteTeacher;
+            byTimetable.get(ttId).push(item);
+          });
+
+          let totalSuccess = 0;
+          let totalFailed = 0;
+          const failureReasons = [];
+
+          for (const [ttId, exceptions] of byTimetable.entries()) {
+            const res = await api.post(`/timetable/${ttId}/exceptions/bulk`, {
+              requestGroupId,
+              exceptions,
+            });
+            const data = res.data?.data || res.data || {};
+            totalSuccess += data.successCount ?? exceptions.length;
+            totalFailed += data.failedCount ?? 0;
+            if (Array.isArray(data.failures)) {
+              data.failures.forEach((f) => {
+                if (f?.error) failureReasons.push(f.error);
+              });
+            }
+          }
+
+          if (totalSuccess === 0) {
+            setSubmitError(
+              failureReasons[0] || "Failed to submit the selected class exceptions.",
+            );
+            setSubmitting(false);
+            return;
+          }
+
+          if (totalFailed > 0) {
+            toast.warning(
+              `${totalSuccess} class exception(s) submitted; ${totalFailed} skipped (${failureReasons[0] || "duplicate/conflict"}).`,
+            );
+          }
+        }
+      } else {
+        const payload = {
+          exceptionDate: formData.exceptionDate,
+          type: formData.type,
+          reason: formData.reason,
+        };
+
+        if (formData.type === "EXTRA") {
+          payload.extraSlot = formData.extraSlot;
+        }
+
+        await api.post(
+          `/timetable/${selectedTimetable._id}/exceptions`,
+          payload,
+        );
       }
-
-      if (formData.type === "EXTRA") {
-        payload.extraSlot = formData.extraSlot;
-      }
-
-      if (formData.type === "ROOM_CHANGE") {
-        payload.newRoom = formData.newRoom;
-      }
-
-      if (formData.type === "TEACHER_CHANGE") {
-        payload.substituteTeacher = formData.substituteTeacher;
-      }
-
-      await api.post(
-        `/timetable/${selectedTimetable._id}/exceptions`,
-        payload,
-      );
 
       toast.success("Exception request submitted for approval", {
         position: "top-right",
@@ -291,7 +474,7 @@ const fetchTeachersForSearch = async (query) => {
       }
 
       setSubmitError(
-        "Failed to submit the exception request. Please try again.",
+        backendMessage || "Failed to submit the exception request. Please try again.",
       );
     } finally {
       setSubmitting(false);
@@ -324,7 +507,9 @@ const fetchTeachersForSearch = async (query) => {
   };
 
   if (!user) return <Navigate to="/login" />;
-  if (user.role !== "TEACHER") return <Navigate to="/teacher/dashboard" />;
+  if (!["TEACHER", "HOD"].includes(user.role)) {
+    return <Navigate to="/dashboard" />;
+  }
 
 if (loading) {
   return (
@@ -524,49 +709,51 @@ if (loading) {
                 )}
 
                 <form onSubmit={handleSubmit}>
-                  {/* Timetable Selection */}
-                  <div className="mb-4">
-                    <label className="form-label fw-bold text-dark mb-2">
-                      Timetable <span className="text-danger">*</span>
-                    </label>
-                    <div className="position-relative">
-                      <select
-                        className="form-select border-0"
-                        value={selectedTimetable?._id || ""}
-                        onChange={(e) => {
-                          const tt = timetables.find(
-                            (t) => t._id === e.target.value,
-                          );
-                          setSelectedTimetable(tt);
-                        }}
-                        required
-                        style={{
-                          background: "#f8fafc",
-                          borderRadius: "12px",
-                          padding: "0.85rem 3rem 0.85rem 1rem",
-                          boxShadow: "0 1px 3px rgba(0, 0, 0, 0.05)",
-                          border: "1px solid #e2e8f0",
-                          appearance: "none",
-                          WebkitAppearance: "none",
-                          MozAppearance: "none",
-                          cursor: "pointer",
-                        }}
-                      >
-                        <option value="">Select a timetable...</option>
-                        {timetables.map((tt) => (
-                          <option key={tt._id} value={tt._id}>
-                            {tt.name} (Sem {tt.semester})
-                          </option>
-                        ))}
-                      </select>
-                      <div
-                        className="position-absolute top-50 end-0 translate-middle-y me-3 pointer-events-none"
-                        style={{ color: "#64748b" }}
-                      >
-                        <FaChevronDown size={12} />
+                  {/* Timetable Selection (hidden/optional for CANCELLED which loads all teacher's classes across timetables) */}
+                  {!isCancelledType && (
+                    <div className="mb-4">
+                      <label className="form-label fw-bold text-dark mb-2">
+                        Timetable <span className="text-danger">*</span>
+                      </label>
+                      <div className="position-relative">
+                        <select
+                          className="form-select border-0"
+                          value={selectedTimetable?._id || ""}
+                          onChange={(e) => {
+                            const tt = timetables.find(
+                              (t) => t._id === e.target.value,
+                            );
+                            setSelectedTimetable(tt);
+                          }}
+                          required
+                          style={{
+                            background: "#f8fafc",
+                            borderRadius: "12px",
+                            padding: "0.85rem 3rem 0.85rem 1rem",
+                            boxShadow: "0 1px 3px rgba(0, 0, 0, 0.05)",
+                            border: "1px solid #e2e8f0",
+                            appearance: "none",
+                            WebkitAppearance: "none",
+                            MozAppearance: "none",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <option value="">Select a timetable...</option>
+                          {timetables.map((tt) => (
+                            <option key={tt._id} value={tt._id}>
+                              {tt.name} (Sem {tt.semester})
+                            </option>
+                          ))}
+                        </select>
+                        <div
+                          className="position-absolute top-50 end-0 translate-middle-y me-3 pointer-events-none"
+                          style={{ color: "#64748b" }}
+                        >
+                          <FaChevronDown size={12} />
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  )}
 
                   {/* Exception Type */}
                   <div className="mb-4">
@@ -607,12 +794,60 @@ if (loading) {
                     </div>
                   </div>
 
-                  {/* Exception Date */}
-                  <div className="mb-4">
-                    <label className="form-label fw-bold text-dark mb-2">
-                      Exception Date <span className="text-danger">*</span>
-                    </label>
-                    <div className="position-relative">
+                  {/* Cancellation Scope Toggle (Specific Class(es) vs Entire Day(s)) */}
+                  {isCancelledType && (
+                    <div className="mb-4">
+                      <label className="form-label fw-bold text-dark mb-2">
+                        Cancellation Scope <span className="text-danger">*</span>
+                      </label>
+                      <div className="d-flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancellationScope("SPECIFIC_CLASSES");
+                            setEndDate("");
+                          }}
+                          className={`btn px-3 py-2 fw-semibold ${
+                            cancellationScope === "SPECIFIC_CLASSES"
+                              ? "btn-primary"
+                              : "btn-outline-secondary"
+                          }`}
+                          style={{ borderRadius: "10px" }}
+                        >
+                          Specific Class(es)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCancellationScope("ENTIRE_DAYS")}
+                          className={`btn px-3 py-2 fw-semibold ${
+                            cancellationScope === "ENTIRE_DAYS"
+                              ? "btn-primary"
+                              : "btn-outline-secondary"
+                          }`}
+                          style={{ borderRadius: "10px" }}
+                        >
+                          Entire Day(s)
+                        </button>
+                      </div>
+                      <small className="text-muted d-block mt-1">
+                        {cancellationScope === "SPECIFIC_CLASSES"
+                          ? "Pick exact scheduled classes you want to cancel (only your selected slots will be marked cancelled)."
+                          : "Cancel all of your own scheduled classes across one or more days. Other teachers' classes remain unaffected."}
+                      </small>
+                    </div>
+                  )}
+
+                  {/* Exception Date / Date Range */}
+                  <div className="row g-3 mb-4">
+                    <div className={isCancelledType ? "col-md-6" : "col-12"}>
+                      <label className="form-label fw-bold text-dark mb-2">
+                        {isCancelledType && cancellationScope === "ENTIRE_DAYS"
+                          ? "From Date"
+                          : isCancelledType
+                            ? "Start Date"
+                            : "Exception Date"}{" "}
+                        <span className="text-danger">*</span>
+                      </label>
                       <input
                         type="date"
                         className="form-control border-0"
@@ -630,7 +865,145 @@ if (loading) {
                         }}
                       />
                     </div>
+                    {isCancelledType && (
+                      <div className="col-md-6">
+                        <label className="form-label fw-bold text-dark mb-2">
+                          {cancellationScope === "ENTIRE_DAYS"
+                            ? "To Date (Optional, for multi-day)"
+                            : "End Date (Optional)"}
+                        </label>
+                        <input
+                          type="date"
+                          className="form-control border-0"
+                          name="endDate"
+                          min={formData.exceptionDate || undefined}
+                          value={endDate}
+                          onChange={(e) => setEndDate(e.target.value)}
+                          style={{
+                            background: "#f8fafc",
+                            borderRadius: "12px",
+                            padding: "0.85rem 1rem",
+                            boxShadow: "0 1px 3px rgba(0, 0, 0, 0.05)",
+                            border: "1px solid #e2e8f0",
+                            cursor: "pointer",
+                          }}
+                        />
+                      </div>
+                    )}
                   </div>
+
+                  {/* Scheduled Class Selection for Slot-Scoped Exceptions */}
+                  {isSlotScopedType && formData.exceptionDate && (
+                    <div
+                      className="mb-4 p-3 rounded"
+                      style={{
+                        background: "#f8fafc",
+                        border: "1px solid #e2e8f0",
+                        borderRadius: "14px",
+                      }}
+                    >
+                      <div className="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                        <label className="form-label fw-bold text-dark mb-0">
+                          {isCancelledType
+                            ? `Your Scheduled Classes (${selectedSlotKeys.length} selected)`
+                            : "Select Target Class *"}
+                        </label>
+                        {isCancelledType &&
+                          cancellationScope === "SPECIFIC_CLASSES" &&
+                          scheduledSlots.some((s) => !s.existingException) && (
+                            <div className="d-flex gap-2">
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-primary"
+                                onClick={() =>
+                                  setSelectedSlotKeys(
+                                    scheduledSlots
+                                      .filter((s) => !s.existingException)
+                                      .map((s) => `${s.date}__${s.slot_id}`),
+                                  )
+                                }
+                              >
+                                Select All
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-secondary"
+                                onClick={() => setSelectedSlotKeys([])}
+                              >
+                                Clear
+                              </button>
+                            </div>
+                          )}
+                      </div>
+
+                      {loadingSlots ? (
+                        <div className="text-muted small py-2">
+                          Loading your scheduled classes...
+                        </div>
+                      ) : scheduledSlots.length === 0 ? (
+                        <div className="text-muted small py-2">
+                          No scheduled classes found for you on the selected date(s).
+                        </div>
+                      ) : (
+                        <div className="d-flex flex-column gap-2" style={{ maxHeight: "260px", overflowY: "auto" }}>
+                          {scheduledSlots.map((slot) => {
+                            const key = `${slot.date}__${slot.slot_id}`;
+                            const isChecked = selectedSlotKeys.includes(key);
+                            const isLocked = Boolean(slot.existingException);
+                            return (
+                              <label
+                                key={key}
+                                className="d-flex align-items-center justify-content-between gap-2 p-2 rounded"
+                                style={{
+                                  background: isChecked ? "#eff6ff" : "#ffffff",
+                                  border: `1px solid ${isChecked ? "#93c5fd" : "#e2e8f0"}`,
+                                  cursor: isLocked ? "not-allowed" : "pointer",
+                                  opacity: isLocked ? 0.65 : 1,
+                                }}
+                              >
+                                <div className="d-flex align-items-center gap-2">
+                                  <input
+                                    type={isCancelledType ? "checkbox" : "radio"}
+                                    name="selectedSlot"
+                                    checked={isChecked}
+                                    disabled={isLocked}
+                                    onChange={() => {
+                                      if (isLocked) return;
+                                      if (isCancelledType) {
+                                        setSelectedSlotKeys((prev) =>
+                                          prev.includes(key)
+                                            ? prev.filter((k) => k !== key)
+                                            : [...prev, key],
+                                        );
+                                      } else {
+                                        setSelectedSlotKeys([key]);
+                                      }
+                                    }}
+                                  />
+                                  <div>
+                                    <div className="fw-semibold text-dark small">
+                                      {slot.subject?.code ? `${slot.subject.code} - ` : ""}
+                                      {slot.subject?.name || "Subject"} ({slot.startTime} - {slot.endTime})
+                                    </div>
+                                    <div className="text-muted" style={{ fontSize: "0.75rem" }}>
+                                      {slot.date} ({slot.day}) · {slot.timetableName} (Sem {slot.semester}
+                                      {slot.division ? ` - Div ${slot.division}` : ""})
+                                      {slot.room ? ` · Room ${slot.room}` : ""}
+                                    </div>
+                                  </div>
+                                </div>
+                                {slot.existingException && (
+                                  <span className="badge bg-warning text-dark">
+                                    {slot.existingException.type} ({slot.existingException.status})
+                                  </span>
+                                )}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Reason */}
                   <div className="mb-4">

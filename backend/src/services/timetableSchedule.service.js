@@ -157,11 +157,19 @@ function sortExceptionsByPriority(exceptions) {
 function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
   const dateStr = formatDate(date);
   const allRelevantExceptions = [...dateExceptions, ...slotExceptions];
+  const slotIdStr = slot?._id ? slot._id.toString() : null;
+  const hasSubstituteForSlot = allRelevantExceptions.some(
+    (exc) =>
+      exc.type === "TEACHER_CHANGE" &&
+      exc.slot_id &&
+      slotIdStr &&
+      exc.slot_id._id.toString() === slotIdStr,
+  );
   const sortedExceptions = sortExceptionsByPriority(allRelevantExceptions);
 
   // Start with base slot
   const resultSlot = {
-    ...slot.toObject(),
+    ...(typeof slot.toObject === "function" ? slot.toObject() : slot),
     exceptionDate: dateStr,
     status: SLOT_STATUS.SCHEDULED,
     exception: null,
@@ -174,6 +182,7 @@ function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
         // Holiday overrides everything - slot is cancelled
         resultSlot.status = SLOT_STATUS.HOLIDAY;
         resultSlot.exception = {
+          exceptionId: exc._id,
           type: "HOLIDAY",
           reason: exc.reason,
           approvedBy: exc.approvedBy,
@@ -181,13 +190,18 @@ function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
         return resultSlot; // Holiday cancels all other processing
 
       case "CANCELLED":
+        // Skip cancelled state if a substitute teacher has been assigned for this slot+date
+        if (exc.reassignedExceptionId || hasSubstituteForSlot) {
+          break;
+        }
         // Check if this exception applies to this specific slot
         if (
           !exc.slot_id ||
-          exc.slot_id._id.toString() === slot._id.toString()
+          (slotIdStr && exc.slot_id._id.toString() === slotIdStr)
         ) {
           resultSlot.status = SLOT_STATUS.CANCELLED;
           resultSlot.exception = {
+            exceptionId: exc._id,
             type: "CANCELLED",
             reason: exc.reason,
             rescheduledTo: exc.rescheduledTo
@@ -200,9 +214,10 @@ function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
 
       case "RESCHEDULED":
         // Check if this is the original slot being rescheduled
-        if (exc.slot_id && exc.slot_id._id.toString() === slot._id.toString()) {
+        if (exc.slot_id && slotIdStr && exc.slot_id._id.toString() === slotIdStr) {
           resultSlot.status = SLOT_STATUS.RESCHEDULED;
           resultSlot.exception = {
+            exceptionId: exc._id,
             type: "RESCHEDULED",
             reason: exc.reason,
             rescheduledTo: exc.rescheduledTo
@@ -215,23 +230,27 @@ function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
 
       case "ROOM_CHANGE":
         // Update room for this date
-        if (exc.slot_id && exc.slot_id._id.toString() === slot._id.toString()) {
+        if (exc.slot_id && slotIdStr && exc.slot_id._id.toString() === slotIdStr) {
+          const originalRoom = resultSlot.room;
           resultSlot.room = exc.newRoom || resultSlot.room;
           resultSlot.exception = {
             ...(resultSlot.exception || {}),
+            exceptionId: exc._id,
             type: "ROOM_CHANGE",
             reason: exc.reason,
-            originalRoom: resultSlot.room,
+            originalRoom,
             newRoom: exc.newRoom,
           };
         }
         break;
 
       case "TEACHER_CHANGE":
-        // Update teacher for this date
-        if (exc.slot_id && exc.slot_id._id.toString() === slot._id.toString()) {
+        // Update teacher for this date (restores SCHEDULED status if overriding CANCELLED)
+        if (exc.slot_id && slotIdStr && exc.slot_id._id.toString() === slotIdStr) {
+          resultSlot.status = SLOT_STATUS.SCHEDULED;
           resultSlot.exception = {
             ...(resultSlot.exception || {}),
+            exceptionId: exc._id,
             type: "TEACHER_CHANGE",
             reason: exc.reason,
             originalTeacher: resultSlot.teacher_id,

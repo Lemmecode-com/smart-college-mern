@@ -15,6 +15,7 @@ vi.mock("../../api/axios", () => ({
     post: (...args) => mockApiPost(...args),
   },
   resetAuthInvalidationGuard: vi.fn(),
+  onTokenRefreshed: vi.fn(() => () => {}),
 }));
 
 import { AuthContext, AuthProvider } from "../../auth/AuthContext";

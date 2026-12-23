@@ -7,8 +7,8 @@ const { validateLogin, validatePasswordReset, validateVerifyOTP, validateChangeP
 // Login - strict rate limit to prevent brute force
 router.post("/login", loginLimiter, validateLogin, login);
 
-// 🔐 Protected routes (no rate limit - already authenticated)
-router.post("/logout", auth, logout);
+// 🔐 Logout (works even if access token is missing or expired so refresh tokens & cookies are revoked)
+router.post("/logout", logout);
 
 // 🔐 Refresh access token (requires valid refresh token cookie)
 router.post("/refresh", sessionLimiter, refreshToken);
@@ -25,6 +25,7 @@ router.get("/me", auth, async (req, res) => {
       college_id,
       email: null,
       name: null,
+      tokenExpiresAt: req.tokenExp ? req.tokenExp * 1000 : null,
     };
 
     const User = require("../models/user.model");
@@ -43,8 +44,9 @@ router.get("/me", auth, async (req, res) => {
     let profile = null;
     if (["COLLEGE_ADMIN", "SUPER_ADMIN", "PRINCIPAL", "ACCOUNTANT"].includes(role)) {
       profile = await pickEmailName(User, { _id: id });
-    } else if (role === "TEACHER") {
+    } else if (role === "TEACHER" || role === "HOD") {
       profile = await pickEmailName(Teacher, { user_id: id });
+      if (!profile) profile = await pickEmailName(Teacher, { _id: id });
       if (!profile) profile = await pickEmailName(User, { _id: id });
     } else if (role === "STUDENT") {
       profile = await pickEmailName(Student, { user_id: id });

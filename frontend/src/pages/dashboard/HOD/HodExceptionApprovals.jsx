@@ -8,6 +8,7 @@ import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
 import Pagination from "../../../components/Pagination";
 import CustomSelect from "../../../components/CustomSelect";
+import SearchableSelect from "../../../components/SearchableSelect";
 import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import "./HodExceptionApprovals.css";
@@ -22,6 +23,7 @@ import {
   FaClock,
   FaUndo,
   FaSearch,
+  FaUserPlus,
 } from "react-icons/fa";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -96,6 +98,12 @@ export default function HodExceptionApprovals() {
     isOpen: false,
     exceptionId: null,
   });
+  const [assignModal, setAssignModal] = useState({
+    isOpen: false,
+    exception: null,
+    substituteTeacher: "",
+    reason: "",
+  });
 
   // Search and filter state
   const [searchTeacher, setSearchTeacher] = useState("");
@@ -116,6 +124,8 @@ export default function HodExceptionApprovals() {
     limit: 20,
     status: statusFilter || undefined,
     type: typeFilter || undefined,
+    searchTeacher: searchTeacher || undefined,
+    searchSubject: searchSubject || undefined,
     search: searchTeacher || searchSubject || undefined,
   });
 
@@ -241,6 +251,73 @@ export default function HodExceptionApprovals() {
     setRejectModal({ isOpen: true, exceptionId, reason: "" });
   };
 
+  const fetchTeachersForSearch = async (query) => {
+    try {
+      const res = await api.get("/hod/teachers", {
+        params: { search: query },
+      });
+      return (res.data?.teachers || []).map((t) => ({
+        value: t._id,
+        label: t.employeeId ? `${t.name} (${t.employeeId})` : t.name,
+        keywords: `${t.name || ""} ${t.employeeId || ""}`.trim(),
+      }));
+    } catch {
+      return [];
+    }
+  };
+
+  const openAssignSubstituteModal = (exception) => {
+    setAssignModal({
+      isOpen: true,
+      exception,
+      substituteTeacher: "",
+      reason: "",
+    });
+  };
+
+  const handleAssignSubstitute = async () => {
+    if (!assignModal.exception?._id || !assignModal.substituteTeacher) {
+      toast.error("Please select a substitute teacher", {
+        position: "top-right",
+        autoClose: 3000,
+      });
+      return;
+    }
+
+    try {
+      setActionLoading(true);
+      await api.put(
+        `/timetable/exceptions/${assignModal.exception._id}/assign-substitute`,
+        {
+          substituteTeacher: assignModal.substituteTeacher,
+          reason: assignModal.reason?.trim() || undefined,
+        },
+      );
+      toast.success("Substitute teacher assigned successfully", {
+        position: "top-right",
+        autoClose: 3000,
+      });
+      setAssignModal({
+        isOpen: false,
+        exception: null,
+        substituteTeacher: "",
+        reason: "",
+      });
+      if (activeTab === "pending") {
+        fetchPending();
+      } else {
+        fetchHistory();
+      }
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || "Failed to assign substitute teacher",
+        { position: "top-right", autoClose: 5000 },
+      );
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   const handleReject = async () => {
     if (!rejectModal.reason.trim()) {
       toast.error("Please provide a rejection reason", {
@@ -307,6 +384,20 @@ export default function HodExceptionApprovals() {
 
     if (exc.type === "TEACHER_CHANGE" && exc.substituteTeacher?.name) {
       rows.push({ label: "Substitute Teacher", value: exc.substituteTeacher.name });
+    }
+
+    if (exc.reassignedExceptionId?.substituteTeacher?.name) {
+      rows.push({
+        label: "Reassigned Substitute",
+        value: exc.reassignedExceptionId.substituteTeacher.name,
+      });
+    }
+
+    if (exc.slot_id?.startTime && exc.slot_id?.endTime) {
+      rows.push({
+        label: "Time Slot",
+        value: `${exc.slot_id.day ? `${exc.slot_id.day} · ` : ""}${exc.slot_id.startTime} - ${exc.slot_id.endTime}`,
+      });
     }
 
     if (exc.type === "EXTRA") {
@@ -497,6 +588,22 @@ if (
           <span>Requested: <strong>{formatDateTime(exc.createdAt)}</strong></span>
         </div>
         <div className="hod-exc-actions">
+          {exc.type === "CANCELLED" && exc.slot_id && (
+            <button
+              type="button"
+              onClick={() => openAssignSubstituteModal(exc)}
+              disabled={actionLoading}
+              className="hod-exc-btn"
+              style={{
+                background: "#eff6ff",
+                color: "#1d4ed8",
+                border: "1px solid #bfdbfe",
+              }}
+            >
+              <FaUserPlus aria-hidden="true" />
+              <span>Assign Substitute</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => openApproveModal(exc._id)}
@@ -659,6 +766,27 @@ if (
             <FaCalendarAlt aria-hidden="true" />
             <span>{statusLabel} At: <strong>{formatDateTime(actionAt)}</strong></span>
           </div>
+          {exc.type === "CANCELLED" &&
+            exc.status === "APPROVED" &&
+            exc.slot_id &&
+            !exc.reassignedExceptionId && (
+              <div className="hod-exc-actions">
+                <button
+                  type="button"
+                  onClick={() => openAssignSubstituteModal(exc)}
+                  disabled={actionLoading}
+                  className="hod-exc-btn"
+                  style={{
+                    background: "#eff6ff",
+                    color: "#1d4ed8",
+                    border: "1px solid #bfdbfe",
+                  }}
+                >
+                  <FaUserPlus aria-hidden="true" />
+                  <span>Assign Substitute</span>
+                </button>
+              </div>
+            )}
         </div>
       </MotionDiv>
     );
@@ -1179,6 +1307,146 @@ if (
                   >
                     <FaCheck className="me-1" />
                     {actionLoading ? "Approving..." : "Confirm Approve"}
+                  </button>
+                </div>
+              </div>
+            </MotionDiv>
+          </MotionDiv>
+        )}
+      </AnimatePresence>
+
+      {/* Assign Substitute Modal */}
+      <AnimatePresence>
+        {assignModal.isOpen && (
+          <MotionDiv
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="modal show d-block"
+            tabIndex="-1"
+            style={{ background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)" }}
+          >
+            <MotionDiv
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              className="modal-dialog modal-dialog-centered"
+              style={{ maxWidth: "520px" }}
+            >
+              <div
+                className="modal-content border-0 shadow-lg"
+                style={{ borderRadius: "16px", overflow: "hidden" }}
+              >
+                <div
+                  className="modal-header border-0 text-white p-3"
+                  style={{
+                    background: "linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)",
+                  }}
+                >
+                  <h5 className="modal-title fw-bold mb-0">
+                    Assign Substitute Teacher
+                  </h5>
+                  <button
+                    type="button"
+                    className="btn-close btn-close-white opacity-75"
+                    onClick={() =>
+                      setAssignModal({
+                        isOpen: false,
+                        exception: null,
+                        substituteTeacher: "",
+                        reason: "",
+                      })
+                    }
+                    style={{ filter: "brightness(0) invert(1)" }}
+                  />
+                </div>
+                <div className="modal-body p-4" style={{ background: "#f8fafc" }}>
+                  <div className="small text-muted mb-3">
+                    <div>
+                      <strong>Date:</strong>{" "}
+                      {formatDate(assignModal.exception?.exceptionDate)}
+                    </div>
+                    <div>
+                      <strong>Class:</strong>{" "}
+                      {assignModal.exception?.slot_id?.subject_id?.name || "N/A"}{" "}
+                      {assignModal.exception?.slot_id?.startTime
+                        ? `(${assignModal.exception.slot_id.startTime} - ${assignModal.exception.slot_id.endTime})`
+                        : ""}
+                    </div>
+                  </div>
+                  <div className="mb-3">
+                    <label className="form-label fw-bold text-dark mb-2">
+                      Substitute Teacher <span className="text-danger">*</span>
+                    </label>
+                    <SearchableSelect
+                      value={assignModal.substituteTeacher}
+                      onChange={(e) =>
+                        setAssignModal((prev) => ({
+                          ...prev,
+                          substituteTeacher: e.target.value,
+                        }))
+                      }
+                      fetchOptions={fetchTeachersForSearch}
+                      placeholder="Search teacher by name..."
+                      aria-label="Select substitute teacher"
+                    />
+                  </div>
+                  <div>
+                    <label className="form-label fw-bold text-dark mb-2">
+                      Note (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder="Optional note for substitute assignment..."
+                      value={assignModal.reason}
+                      onChange={(e) =>
+                        setAssignModal((prev) => ({
+                          ...prev,
+                          reason: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+                <div
+                  className="modal-footer border-0 d-flex gap-2 p-3"
+                  style={{ background: "white" }}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAssignModal({
+                        isOpen: false,
+                        exception: null,
+                        substituteTeacher: "",
+                        reason: "",
+                      })
+                    }
+                    disabled={actionLoading}
+                    className="btn px-4 py-2 fw-medium"
+                    style={{
+                      background: "#f1f5f9",
+                      border: "1px solid #e2e8f0",
+                      color: "#64748b",
+                      borderRadius: "8px",
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAssignSubstitute}
+                    disabled={actionLoading || !assignModal.substituteTeacher}
+                    className="btn px-4 py-2 fw-bold text-white"
+                    style={{
+                      background: "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
+                      borderRadius: "8px",
+                      opacity:
+                        actionLoading || !assignModal.substituteTeacher ? 0.7 : 1,
+                    }}
+                  >
+                    <FaUserPlus className="me-1" />
+                    {actionLoading ? "Assigning..." : "Confirm Substitute"}
                   </button>
                 </div>
               </div>

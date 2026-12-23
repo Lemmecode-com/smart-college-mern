@@ -166,6 +166,19 @@ const TimetableExceptionSchema = new mongoose.Schema(
 
     // ================= METADATA =================
 
+    requestGroupId: {
+      type: String,
+      trim: true,
+      index: true,
+      default: null,
+    },
+
+    reassignedExceptionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "TimetableException",
+      default: null,
+    },
+
     notes: String,
 
     attachments: [String], // File paths (e.g., doctor's certificate for leave)
