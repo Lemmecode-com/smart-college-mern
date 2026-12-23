@@ -6,6 +6,7 @@ import ApiError from "../../../components/ApiError";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
 import Loading from "../../../components/Loading";
+import SearchableSelect from "../../../components/SearchableSelect";
 import { logger } from "../../../utils/logger";
 import { showSuccess } from "../../../utils/toast";
 
@@ -107,7 +108,6 @@ export default function AddCourse() {
   /* ================= STATE ================= */
   const [departments, setDepartments] = useState([]);
   const [loadingDeps, setLoadingDeps] = useState(true);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
 
   const [formData, setFormData] = useState({
     department_id: "",
@@ -183,6 +183,11 @@ export default function AddCourse() {
   const isProgramLevelRestricted = Boolean(
     formData.department_id && offeredProgramLevels.length
   );
+  const departmentOptions = departments.map((dep) => ({
+    value: dep._id,
+    label: dep.code ? `${dep.name} (${dep.code})` : dep.name,
+    keywords: `${dep.name || ""} ${dep.code || ""}`.trim(),
+  }));
 
   /* ================= AUTO-GENERATE COURSE CODE ================= */
   useEffect(() => {
@@ -271,11 +276,6 @@ export default function AddCourse() {
         code: ""
       }));
     }
-  };
-
-  const handleDepartmentClick = () => {
-    setDropdownOpen(true);
-    setTimeout(() => setDropdownOpen(false), 500);
   };
 
   /* ================= SUBMIT ================= */
@@ -522,23 +522,18 @@ if (loadingDeps) {
                       <FaLayerGroup className="me-2 label-icon" />
                       Select Department <span className="text-danger">*</span>
                     </label>
-                    <div className={`dropdown-container ${dropdownOpen ? 'dropdown-open' : ''}`}>
-                      <select
-                        className="form-select form-control-lg"
+                    <div className="dropdown-container">
+                      <SearchableSelect
                         name="department_id"
                         value={formData.department_id}
                         onChange={handleChange}
-                        onClick={handleDepartmentClick}
-                        required
-                        ref={departmentRef}
-                      >
-                        <option value="">-- Select Department --</option>
-                        {departments.map((dep) => (
-                          <option key={dep._id} value={dep._id}>
-                            {dep.name} {dep.code && `(${dep.code})`}
-                          </option>
-                        ))}
-                      </select>
+                        options={departmentOptions}
+                        placeholder={loadingDeps ? "Loading departments..." : "-- Select Department --"}
+                        searchPlaceholder="Search department by name or code..."
+                        aria-label="Select Department"
+                        disabled={loadingDeps}
+                        triggerRef={departmentRef}
+                      />
                     </div>
                   </div>
                 </div>

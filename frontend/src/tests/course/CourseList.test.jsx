@@ -10,6 +10,8 @@ import { toast } from "react-toastify";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.React = React;
 
+const flushPromises = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 const mockNavigate = vi.fn();
 vi.mock("react-router-dom", () => ({
   useNavigate: () => mockNavigate,
@@ -127,13 +129,25 @@ describe("CourseList — Action Buttons & Deactivate/Reactivate Lifecycle", () =
       );
     });
 
-    // Select department to trigger courses loading
-    const deptSelect = container.querySelector('select[aria-label="Select department"]');
-    if (deptSelect) {
+    // Select department via SearchableSelect to trigger courses loading
+    const deptTrigger = container.querySelector('button[aria-label="Select department"]');
+    if (deptTrigger) {
       await act(async () => {
-        deptSelect.value = "dept-1";
-        deptSelect.dispatchEvent(new Event("change", { bubbles: true }));
+        deptTrigger.click();
+        await flushPromises();
       });
+      const dropdown = document.body.querySelector('[data-searchable-dropdown="true"]');
+      if (dropdown) {
+        const optionBtn = Array.from(dropdown.querySelectorAll("button")).find((btn) =>
+          btn.textContent.includes("Computer Science Dept (CSD)")
+        );
+        if (optionBtn) {
+          await act(async () => {
+            optionBtn.click();
+            await flushPromises();
+          });
+        }
+      }
     }
   };
 

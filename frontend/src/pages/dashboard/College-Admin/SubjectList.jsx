@@ -16,6 +16,7 @@ import { formatSubjectType } from "../../../utils/resultFormatters.util";
 
 import ConfirmModal from "../../../components/ConfirmModal";
 import ActionIconButton from "../../../components/common/ActionIconButton";
+import SearchableSelect from "../../../components/SearchableSelect";
 import { logger } from "../../../utils/logger";
 import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -594,7 +595,26 @@ export default function SubjectList() {
 
   if (error && !loading) {
 
-    return (
+    const departmentOptions = departments.map((dept) => ({
+    value: String(dept._id),
+    label: dept.code ? `${dept.name} (${dept.code})` : dept.name,
+    keywords: `${dept.name || ""} ${dept.code || ""}`.trim(),
+  }));
+
+  const courseOptions = courses.filter(isActiveOption).map((course) => ({
+    value: String(course._id),
+    label: course.code ? `${course.name} (${course.code})` : course.name,
+    keywords: `${course.name || ""} ${course.code || ""}`.trim(),
+  }));
+
+  const coursePlaceholder = loadingCourses
+    ? selectedCourse &&
+      !courses.some((course) => String(course._id) === selectedCourse)
+      ? "Loading selected course..."
+      : "Loading courses..."
+    : "-- Select Course --";
+
+  return (
 
       <ApiError
 
@@ -629,6 +649,25 @@ export default function SubjectList() {
   /* ================= LOADING STATE ================= */
 
 if (loading) {
+  const departmentOptions = departments.map((dept) => ({
+    value: String(dept._id),
+    label: dept.code ? `${dept.name} (${dept.code})` : dept.name,
+    keywords: `${dept.name || ""} ${dept.code || ""}`.trim(),
+  }));
+
+  const courseOptions = courses.filter(isActiveOption).map((course) => ({
+    value: String(course._id),
+    label: course.code ? `${course.name} (${course.code})` : course.name,
+    keywords: `${course.name || ""} ${course.code || ""}`.trim(),
+  }));
+
+  const coursePlaceholder = loadingCourses
+    ? selectedCourse &&
+      !courses.some((course) => String(course._id) === selectedCourse)
+      ? "Loading selected course..."
+      : "Loading courses..."
+    : "-- Select Course --";
+
   return (
     <div className="parent-portal-wrapper">
       <div
@@ -779,7 +818,26 @@ if (loading) {
       render: (subject) => {
         const isActive = subject.status === "ACTIVE" && subject.isActive !== false;
 
-        return (
+        const departmentOptions = departments.map((dept) => ({
+    value: String(dept._id),
+    label: dept.code ? `${dept.name} (${dept.code})` : dept.name,
+    keywords: `${dept.name || ""} ${dept.code || ""}`.trim(),
+  }));
+
+  const courseOptions = courses.filter(isActiveOption).map((course) => ({
+    value: String(course._id),
+    label: course.code ? `${course.name} (${course.code})` : course.name,
+    keywords: `${course.name || ""} ${course.code || ""}`.trim(),
+  }));
+
+  const coursePlaceholder = loadingCourses
+    ? selectedCourse &&
+      !courses.some((course) => String(course._id) === selectedCourse)
+      ? "Loading selected course..."
+      : "Loading courses..."
+    : "-- Select Course --";
+
+  return (
           <span
             className={`department-status ${
               isActive ? "active" : "inactive"
@@ -801,7 +859,26 @@ if (loading) {
         const isSubjectActive = subject.status === "ACTIVE" && subject.isActive !== false;
         const canManage = canEdit("subjects");
 
-        return (
+        const departmentOptions = departments.map((dept) => ({
+    value: String(dept._id),
+    label: dept.code ? `${dept.name} (${dept.code})` : dept.name,
+    keywords: `${dept.name || ""} ${dept.code || ""}`.trim(),
+  }));
+
+  const courseOptions = courses.filter(isActiveOption).map((course) => ({
+    value: String(course._id),
+    label: course.code ? `${course.name} (${course.code})` : course.name,
+    keywords: `${course.name || ""} ${course.code || ""}`.trim(),
+  }));
+
+  const coursePlaceholder = loadingCourses
+    ? selectedCourse &&
+      !courses.some((course) => String(course._id) === selectedCourse)
+      ? "Loading selected course..."
+      : "Loading courses..."
+    : "-- Select Course --";
+
+  return (
           <div className="standard-table-actions erp-staff-actions erp-dept-actions">
             {(hasAccess("subjects") || hasAccess("subjects-view")) && (
               <ActionIconButton
@@ -867,6 +944,25 @@ if (loading) {
   const semesterOptions = getSemesterOptions(selectedCourseData);
 
 
+
+  const departmentOptions = departments.map((dept) => ({
+    value: String(dept._id),
+    label: dept.code ? `${dept.name} (${dept.code})` : dept.name,
+    keywords: `${dept.name || ""} ${dept.code || ""}`.trim(),
+  }));
+
+  const courseOptions = courses.filter(isActiveOption).map((course) => ({
+    value: String(course._id),
+    label: course.code ? `${course.name} (${course.code})` : course.name,
+    keywords: `${course.name || ""} ${course.code || ""}`.trim(),
+  }));
+
+  const coursePlaceholder = loadingCourses
+    ? selectedCourse &&
+      !courses.some((course) => String(course._id) === selectedCourse)
+      ? "Loading selected course..."
+      : "Loading courses..."
+    : "-- Select Course --";
 
   return (
 
@@ -970,13 +1066,9 @@ if (loading) {
                 <span>Department</span>
               </label>
               <div className="filter-select-wrapper">
-
-                <select
-
-                  className="filter-select"
-
+                <SearchableSelect
+                  name="department_id"
                   value={selectedDepartment}
-
                   onChange={(e) => {
                     const departmentId = e.target.value;
 
@@ -997,32 +1089,16 @@ if (loading) {
 
                       fetchCourses(departmentId);
                     } else {
+                      setCourses([]);
                       sessionStorage.removeItem("subjectListFilters");
                     }
                   }}
-
-                >
-
-                  <option value="">-- Select Department --</option>
-
-                  {departments.map((dept) => (
-
-                    <option key={dept._id} value={dept._id}>
-
-                      {dept.name} {dept.code && `(${dept.code})`}
-
-                    </option>
-
-                  ))}
-
-                </select>
-
-                <div className="filter-select-arrow">
-
-                  <FaChevronDown />
-
-                </div>
-
+                  options={departmentOptions}
+                  placeholder={loading ? "Loading departments..." : "-- Select Department --"}
+                  searchPlaceholder="Search department by name or code..."
+                  aria-label="Select department"
+                  disabled={loading}
+                />
               </div>
 
             </div>
@@ -1040,15 +1116,10 @@ if (loading) {
               </label>
 
               <div className="filter-select-wrapper">
-
-                <select
-
-                  className="filter-select"
-
+                <SearchableSelect
+                  name="course_id"
                   value={selectedCourse}
-
                   disabled={!selectedDepartment || loadingCourses}
-
                   onChange={(e) => {
                     const courseId = e.target.value;
                     const course = courses.find(
@@ -1086,41 +1157,11 @@ if (loading) {
                       setSubjects([]);
                     }
                   }}
-
-                >
-
-                  <option value="">
-                    {loadingCourses ? "Loading courses..." : "-- Select Course --"}
-                  </option>
-
-                  {loadingCourses &&
-                    selectedCourse &&
-                    !courses.some(
-                      (course) => String(course._id) === selectedCourse,
-                    ) && (
-                      <option value={selectedCourse} disabled>
-                        Loading selected course...
-                      </option>
-                    )}
-
-                  {courses.filter(isActiveOption).map((course) => (
-
-                    <option key={course._id} value={String(course._id)}>
-
-                      {course.name} ({course.code})
-
-                    </option>
-
-                  ))}
-
-                </select>
-
-                <div className="filter-select-arrow">
-
-                  <FaChevronDown />
-
-                </div>
-
+                  options={courseOptions}
+                  placeholder={coursePlaceholder}
+                  searchPlaceholder="Search course by name or code..."
+                  aria-label="Select course"
+                />
               </div>
 
             </div>

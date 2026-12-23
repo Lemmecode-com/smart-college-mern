@@ -14,6 +14,7 @@ import "react-toastify/dist/ReactToastify.css";
 
 import ConfirmModal from "../../../components/ConfirmModal";
 import ActionIconButton from "../../../components/common/ActionIconButton";
+import SearchableSelect from "../../../components/SearchableSelect";
 
 import {
   FaBookOpen,
@@ -776,6 +777,20 @@ const columns = [
       (department.status === "ACTIVE" && department.isActive !== false) ||
       String(department._id) === selectedDepartment,
   );
+  const departmentOptions = selectableDepartments.map((dep) => ({
+    value: String(dep._id),
+    label: dep.code ? `${dep.name} (${dep.code})` : dep.name,
+    keywords: `${dep.name || ""} ${dep.code || ""}`.trim(),
+  }));
+  const departmentPlaceholder = loading
+    ? selectedDepartment && !selectedDepartmentOption
+      ? "Loading selected department..."
+      : "Loading departments..."
+    : selectedDepartment && !selectedDepartmentOption
+      ? "Selected department unavailable"
+      : departmentsError && departments.length === 0
+        ? "Unable to load departments"
+        : "-- Select Department --";
   const selectedDeptName =
     selectedDepartmentOption?.name ||
     (selectedDepartment
@@ -901,41 +916,23 @@ const columns = [
         <div className="card-body">
           <div className="department-selector">
             <div className="select-wrapper">
-              <select
-                className="modern-select"
+              <SearchableSelect
+                name="department_id"
                 value={selectedDepartment}
                 onChange={(e) => {
-                  if (e.target.value === selectedDepartment) return;
-                  setSelectedDepartment(e.target.value);
+                  const nextDept = e.target.value;
+                  if (nextDept === selectedDepartment) return;
+                  setSelectedDepartment(nextDept);
                   setPage(1);
                   setCourses([]);
                   setCoursesError(null);
                 }}
+                options={departmentOptions}
+                placeholder={departmentPlaceholder}
+                searchPlaceholder="Search department by name or code..."
                 aria-label="Select department"
                 disabled={loading || (departmentsError && departments.length === 0)}
-              >
-                <option value="">
-                  {loading ? "Loading departments..." : "-- Select Department --"}
-                </option>
-                {selectedDepartment && !selectedDepartmentOption && (
-                  <option value={selectedDepartment} disabled>
-                    {loading
-                      ? "Loading selected department..."
-                      : "Selected department unavailable"}
-                  </option>
-                )}
-                {selectableDepartments.map((dep) => (
-                  <option key={dep._id} value={String(dep._id)}>
-                    {dep.name} {dep.code && `(${dep.code})`}
-                  </option>
-                ))}
-                {departmentsError && departments.length === 0 && (
-                  <option disabled>Unable to load departments</option>
-                )}
-              </select>
-              <div className="select-arrow">
-                <FaChevronDown />
-              </div>
+              />
             </div>
             {selectedDepartment && (
               <div className="quick-stats">

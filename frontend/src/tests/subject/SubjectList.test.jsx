@@ -10,6 +10,8 @@ import { toast } from "react-toastify";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.React = React;
 
+const flushPromises = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 const mockNavigate = vi.fn();
 vi.mock("react-router-dom", () => ({
   useNavigate: () => mockNavigate,
@@ -141,24 +143,46 @@ describe("SubjectList — Action Buttons & Deactivate/Reactivate Lifecycle", () 
       );
     });
 
-    // Select department to trigger courses loading
-    const selects = container.querySelectorAll("select.filter-select");
-    const deptSelect = selects[0];
-    if (deptSelect) {
+    // Select department via SearchableSelect to trigger courses loading
+    const deptTrigger = container.querySelector('button[aria-label="Select department"]');
+    if (deptTrigger) {
       await act(async () => {
-        deptSelect.value = "dept-1";
-        deptSelect.dispatchEvent(new Event("change", { bubbles: true }));
+        deptTrigger.click();
+        await flushPromises();
       });
+      const deptDropdown = document.body.querySelector('[data-searchable-dropdown="true"]');
+      const deptOption = deptDropdown
+        ? Array.from(deptDropdown.querySelectorAll("button")).find((btn) =>
+            btn.textContent.includes("Computer Science Dept (CSD)")
+          )
+        : null;
+      if (deptOption) {
+        await act(async () => {
+          deptOption.click();
+          await flushPromises();
+        });
+      }
     }
 
-    // Select course to trigger subjects loading
-    const updatedSelects = container.querySelectorAll("select.filter-select");
-    const courseSelect = updatedSelects[1];
-    if (courseSelect) {
+    // Select course via SearchableSelect to trigger subjects loading
+    const courseTrigger = container.querySelector('button[aria-label="Select course"]');
+    if (courseTrigger) {
       await act(async () => {
-        courseSelect.value = "course-1";
-        courseSelect.dispatchEvent(new Event("change", { bubbles: true }));
+        courseTrigger.click();
+        await flushPromises();
       });
+      const courseDropdown = document.body.querySelector('[data-searchable-dropdown="true"]');
+      const courseOption = courseDropdown
+        ? Array.from(courseDropdown.querySelectorAll("button")).find((btn) =>
+            btn.textContent.includes("B.Tech Computer Science (BTCS)")
+          )
+        : null;
+      if (courseOption) {
+        await act(async () => {
+          courseOption.click();
+          await flushPromises();
+        });
+      }
     }
   };
 

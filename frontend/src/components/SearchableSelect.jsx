@@ -45,6 +45,7 @@ export default function SearchableSelect({
   disabled = false,
   isInvalid = false,
   renderOption,
+  triggerRef: externalTriggerRef,
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -57,8 +58,19 @@ export default function SearchableSelect({
     top: 0,
     left: 0,
     width: 0,
+    maxHeight: 320,
+    openUpward: false,
   });
   const [isVisible, setIsVisible] = useState(true);
+
+  const setMergedTriggerRef = (node) => {
+    triggerRef.current = node;
+    if (typeof externalTriggerRef === "function") {
+      externalTriggerRef(node);
+    } else if (externalTriggerRef && typeof externalTriggerRef === "object") {
+      externalTriggerRef.current = node;
+    }
+  };
 
   const isAsync = typeof fetchOptions === "function";
   const activeOptions = isAsync ? asyncOptions : (propOptions || []);
@@ -86,18 +98,28 @@ export default function SearchableSelect({
     }
   }, [isOpen, searchQuery, fetchOptions, isAsync]);
 
+  const computeMenuPosition = (rect) => {
+    const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - 12);
+    const spaceAbove = Math.max(0, rect.top - 12);
+    const openUpward = spaceBelow < 180 && spaceAbove > spaceBelow;
+    const maxHeight = Math.min(320, Math.max(160, openUpward ? spaceAbove : spaceBelow));
+    return {
+      top: openUpward ? Math.max(12, rect.top - maxHeight - 4) : rect.bottom + 4,
+      bottom: openUpward ? window.innerHeight - rect.top + 4 : undefined,
+      left: rect.left,
+      width: rect.width,
+      maxHeight,
+      openUpward,
+    };
+  };
+
   // Align the portal dropdown under the trigger whenever it opens, and
   // re-measure it so its rect reflects the trigger, not the stale portal root.
   useEffect(() => {
     if (!isOpen) return;
     const trigger = triggerRef.current;
     if (!trigger) return;
-    const rect = trigger.getBoundingClientRect();
-    setDropdownPosition({
-      top: rect.bottom + 4,
-      left: rect.left,
-      width: rect.width,
-    });
+    setDropdownPosition(computeMenuPosition(trigger.getBoundingClientRect()));
   }, [isOpen]);
 
   // Keep the dropdown anchored to the trigger while scrolling or resizing.
@@ -118,11 +140,7 @@ export default function SearchableSelect({
         return;
       }
       setIsVisible(true);
-      setDropdownPosition({
-        top: rect.bottom + 4,
-        left: rect.left,
-        width: rect.width,
-      });
+      setDropdownPosition(computeMenuPosition(rect));
     };
 
     // rAF-throttled to avoid layout thrashing on high-frequency scroll.
@@ -200,7 +218,7 @@ export default function SearchableSelect({
 
   const handleClear = (e) => {
     e.stopPropagation();
-    onChange({ target: { value: "" } });
+    onChange({ target: { value: "", name } });
     setSearchQuery("");
   };
 
@@ -230,7 +248,9 @@ export default function SearchableSelect({
           exit="exit"
           style={{
             position: "fixed",
-            top: `${dropdownPosition.top}px`,
+            ...(dropdownPosition.openUpward
+              ? { bottom: `${dropdownPosition.bottom}px` }
+              : { top: `${dropdownPosition.top}px` }),
             left: `${dropdownPosition.left}px`,
             width: `${dropdownPosition.width}px`,
             maxWidth: "100vw",
@@ -240,7 +260,7 @@ export default function SearchableSelect({
             boxShadow: "0 10px 40px rgba(0, 0, 0, 0.15)",
             zIndex: 99999,
             overflow: "hidden",
-            maxHeight: "320px",
+            maxHeight: `${dropdownPosition.maxHeight || 320}px`,
           }}
         >
           <div style={{ padding: "8px", borderBottom: "1px solid #f1f5f9" }}>
@@ -441,7 +461,7 @@ export default function SearchableSelect({
       }}
     >
       <button
-        ref={triggerRef}
+        ref={setMergedTriggerRef}
         type="button"
         disabled={disabled}
         onClick={() => {
@@ -486,26 +506,11 @@ export default function SearchableSelect({
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
             flex: 1,
+            paddingRight: value ? "22px" : 0,
           }}
         >
           {displayText}
         </span>
-        {value && (
-          <button
-            type="button"
-            onClick={handleClear}
-            style={{
-              padding: "4px",
-              background: "none",
-              border: "none",
-              color: "#64748b",
-              cursor: "pointer",
-              marginRight: "4px",
-            }}
-          >
-            <FaTimes size={12} />
-          </button>
-        )}
         <FaChevronDown
           style={{
             fontSize: "0.75rem",
@@ -516,6 +521,30 @@ export default function SearchableSelect({
           }}
         />
       </button>
+      {value && !disabled && (
+        <button
+          type="button"
+          onClick={handleClear}
+          aria-label={ariaLabel ? `Clear ${ariaLabel}` : "Clear selection"}
+          style={{
+            position: "absolute",
+            right: "34px",
+            top: "50%",
+            transform: "translateY(-50%)",
+            padding: "4px",
+            background: "none",
+            border: "none",
+            color: "#64748b",
+            cursor: "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1,
+          }}
+        >
+          <FaTimes size={12} />
+        </button>
+      )}
 
 {typeof window !== "undefined" && isOpen
           ? createPortal(dropdownMenu, document.body)

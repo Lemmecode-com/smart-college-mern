@@ -115,10 +115,29 @@ describe("AddCourse — Department Intake Quota Display & Client Validation (#59
     });
   };
 
+  const selectDepartment = async (labelSubstring) => {
+    const trigger = container.querySelector('button[aria-label="Select Department"]');
+    expect(trigger).not.toBeNull();
+    await act(async () => {
+      trigger.click();
+      await flushPromises();
+    });
+    const dropdown = document.body.querySelector('[data-searchable-dropdown="true"]');
+    expect(dropdown).not.toBeNull();
+    const optionBtn = Array.from(dropdown.querySelectorAll("button")).find((btn) =>
+      btn.textContent.includes(labelSubstring)
+    );
+    expect(optionBtn).toBeDefined();
+    await act(async () => {
+      optionBtn.click();
+      await flushPromises();
+    });
+  };
+
   it("displays remaining department intake quota and blocks exceeding it before POST /courses", async () => {
     await renderPage();
 
-    await setInput('select[name="department_id"]', "dept-cs");
+    await selectDepartment("Computer Science (CS)");
 
     expect(container.textContent).toContain("Dept Quota: 90 / 120 allocated");
     expect(container.textContent).toContain("30 remaining");
@@ -149,7 +168,7 @@ describe("AddCourse — Department Intake Quota Display & Client Validation (#59
   it("submits POST /courses when capacity fits within remaining department intake", async () => {
     await renderPage();
 
-    await setInput('select[name="department_id"]', "dept-cs");
+    await selectDepartment("Computer Science (CS)");
     await setInput('input[name="name"]', "M.Tech AI");
     await setInput('input[name="durationSemesters"]', "4");
     await setInput('input[name="credits"]', "80");
@@ -192,7 +211,7 @@ describe("AddCourse — Department Intake Quota Display & Client Validation (#59
 
     await renderPage();
 
-    await setInput('select[name="department_id"]', "dept-sci");
+    await selectDepartment("Science (SCI)");
     await setInput('input[name="name"]', "Bachelor of Science (Biology)");
     expect(container.querySelector('input[name="code"]').value).toBe("SCI-BSBIO");
 
@@ -267,8 +286,37 @@ describe("AddCourse — Department Intake Quota Display & Client Validation (#59
     expect(levelSelect.disabled).toBe(true);
     expect(container.textContent).toContain("Select a department first to see offered program levels.");
 
+    // Verify SearchableSelect bounds menu height and filters departments via search
+    const deptTrigger = container.querySelector('button[aria-label="Select Department"]');
+    await act(async () => {
+      deptTrigger.click();
+      await flushPromises();
+    });
+    const dropdown = document.body.querySelector('[data-searchable-dropdown="true"]');
+    expect(dropdown).not.toBeNull();
+    expect(parseInt(dropdown.style.maxHeight, 10)).toBeLessThanOrEqual(320);
+
+    const searchInput = dropdown.querySelector('input[aria-label="Select Department search"]');
+    await act(async () => {
+      const proto = Object.getPrototypeOf(searchInput);
+      const valueSetter = Object.getOwnPropertyDescriptor(proto, "value").set;
+      valueSetter.call(searchInput, "DS");
+      searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+      searchInput.dispatchEvent(new Event("change", { bubbles: true }));
+      await flushPromises();
+    });
+    expect(dropdown.textContent).toContain("Data Science (DS)");
+    expect(dropdown.textContent).not.toContain("Management (MGT)");
+
+    const dsOption = Array.from(dropdown.querySelectorAll("button")).find((btn) =>
+      btn.textContent.includes("Data Science (DS)")
+    );
+    await act(async () => {
+      dsOption.click();
+      await flushPromises();
+    });
+
     // Single offered level ("PG") should auto-select and disable UG/DIPLOMA/PHD
-    await setInput('select[name="department_id"]', "dept-pg-only");
     expect(levelSelect.disabled).toBe(false);
     expect(levelSelect.value).toBe("PG");
     expect(container.textContent).toContain("Offered by Data Science: PG");
@@ -278,7 +326,7 @@ describe("AddCourse — Department Intake Quota Display & Client Validation (#59
     expect(ugOpt.textContent).toContain("Not offered");
 
     // Multi offered levels ("PG", "PHD") keeps PG when already valid, and disables UG/DIPLOMA
-    await setInput('select[name="department_id"]', "dept-multi");
+    await selectDepartment("Management (MGT)");
     expect(container.textContent).toContain("Offered by Management: PG, PHD");
     const diplomaOpt = Array.from(levelSelect.options).find((opt) => opt.value === "DIPLOMA");
     expect(diplomaOpt.disabled).toBe(true);
