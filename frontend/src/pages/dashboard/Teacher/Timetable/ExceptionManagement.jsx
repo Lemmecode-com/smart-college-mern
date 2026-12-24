@@ -29,16 +29,65 @@ import { logger } from "../../../../utils/logger";
 const toLocalDateStr = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+const IST_OFFSET_MS = 330 * 60 * 1000;
+
+const toISTDateStr = (dateValue) => {
+  if (!dateValue) return "";
+  if (typeof dateValue === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dateValue.trim())) {
+    return dateValue.trim();
+  }
+  const d = new Date(dateValue);
+  if (Number.isNaN(d.getTime())) return "";
+  const ist = new Date(d.getTime() + IST_OFFSET_MS);
+  return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, "0")}-${String(ist.getUTCDate()).padStart(2, "0")}`;
+};
+
 // Exception type display names
 const EXCEPTION_TYPES = {
   HOLIDAY: "Holiday",
-  CANCELLED: "Cancelled Class",
-  EXTRA: "Extra/Makeup Class",
-  RESCHEDULED: "Rescheduled Class",
-  ROOM_CHANGE: "Room Change",
-  TEACHER_CHANGE: "Teacher Change",
-  SPECIAL_EVENT: "Special Event",
-  EXAM: "Exam Schedule",
+  CANCELLED: "Cancel",
+  EXTRA: "Extra class",
+  RESCHEDULED: "Reschedule",
+  ROOM_CHANGE: "Room change",
+  TEACHER_CHANGE: "Change teacher",
+  SPECIAL_EVENT: "Special event",
+  EXAM: "Exam",
+};
+
+const STATUS_TABS = [
+  { key: "ALL", label: "All" },
+  { key: "PENDING", label: "Waiting" },
+  { key: "APPROVED", label: "Approved" },
+  { key: "REJECTED", label: "Rejected" },
+  { key: "WITHDRAWN", label: "Withdrawn" },
+];
+
+const STATUS_BADGE_META = {
+  PENDING: { label: "Waiting for HOD", bg: "#fef3c7", text: "#92400e", border: "#fde68a", prefix: "•" },
+  APPROVED: { label: "Approved", bg: "#dcfce7", text: "#166534", border: "#bbf7d0", prefix: "✓" },
+  COMPLETED: { label: "Completed", bg: "#e0f2fe", text: "#075985", border: "#bae6fd", prefix: "✓" },
+  REJECTED: { label: "Rejected", bg: "#fee2e2", text: "#991b1b", border: "#fecaca", prefix: "✕" },
+  WITHDRAWN: { label: "Withdrawn", bg: "#f1f5f9", text: "#475569", border: "#cbd5e1", prefix: "↺" },
+};
+
+const formatShortDate = (dateStr) => {
+  if (!dateStr) return "N/A";
+  return new Date(dateStr).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+  });
+};
+
+const buildRequestSummary = (exc) => {
+  const typeLabel = EXCEPTION_TYPES[exc.type] || exc.type || "Request";
+  const subj =
+    exc.slot_id?.subject_id?.name ||
+    exc.extraSlot?.subject_id?.name ||
+    (!exc.slot_id && ["HOLIDAY", "EXAM", "SPECIAL_EVENT"].includes(exc.type)
+      ? "all classes"
+      : exc.timetable_id?.name || "");
+  const time = exc.slot_id?.startTime || exc.extraSlot?.startTime || "";
+  return [typeLabel, [subj, time].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
 };
 
 // Status colors
@@ -191,15 +240,18 @@ export default function ExceptionManagement() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [dateRange, setDateRange] = useState(() => {
-    const today = new Date();
-    const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-    const endOfMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    const istTodayStr = toISTDateStr(new Date());
+    const [year, month] = istTodayStr.split("-").map(Number);
+    const startOfMonth = new Date(year, month - 1, 1);
+    const endOfMonth = new Date(year, month, 0);
     return {
       startDate: toLocalDateStr(startOfMonth),
       endDate: toLocalDateStr(endOfMonth),
     };
   });
   const [pendingCount, setPendingCount] = useState(0);
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [viewException, setViewException] = useState(null);
   const [withdrawModal, setWithdrawModal] = useState({
     isOpen: false,
     exceptionId: null,
@@ -232,32 +284,21 @@ export default function ExceptionManagement() {
       setLoading(true);
       setError(null);
 
-      let exceptionsList = [];
-      if (!selectedTimetable || selectedTimetable === "ALL") {
-        const res = await api.get("/timetable/exceptions/my", {
-          params: { limit: 100 },
-        });
-        const responseData = res.data?.data || res.data || {};
-        const allMine = responseData.exceptions || [];
-        exceptionsList = allMine.filter((exc) => {
-          if (!exc.exceptionDate) return true;
-          const d = new Date(exc.exceptionDate);
-          const dateStr = toLocalDateStr(d);
-          return dateStr >= dateRange.startDate && dateStr <= dateRange.endDate;
-        });
-      } else {
-        const res = await api.get(
-          `/timetable/${selectedTimetable._id}/exceptions`,
-          {
-            params: {
-              startDate: dateRange.startDate,
-              endDate: dateRange.endDate,
-            },
-          },
-        );
-        const responseData = res.data?.data || res.data || {};
-        exceptionsList = responseData.exceptions || [];
-      }
+      const res = await api.get("/timetable/exceptions/my", {
+        params: { limit: 100 },
+      });
+      const responseData = res.data?.data || res.data || {};
+      const allMine = responseData.exceptions || [];
+
+      const exceptionsList = allMine.filter((exc) => {
+        if (selectedTimetable && selectedTimetable !== "ALL") {
+          const excTtId = String(exc.timetable_id?._id || exc.timetable_id || "");
+          if (excTtId !== String(selectedTimetable._id)) return false;
+        }
+        if (!exc.exceptionDate) return true;
+        const dateStr = toISTDateStr(exc.exceptionDate);
+        return dateStr >= dateRange.startDate && dateStr <= dateRange.endDate;
+      });
 
       setExceptions(exceptionsList);
 
@@ -346,8 +387,19 @@ export default function ExceptionManagement() {
     return <Navigate to="/dashboard" />;
   }
 
+  const dashboardPath =
+    user.role === "HOD"
+      ? "/hod/dashboard"
+      : user.role === "COLLEGE_ADMIN"
+        ? "/dashboard"
+        : user.role === "PRINCIPAL"
+          ? "/dashboard/principal"
+          : "/teacher/dashboard";
+
+  const pageTitle = user.role === "HOD" ? "My Entries" : "My Requests";
+
   /* ================= LOADING ================= */
-if (loading && exceptions.length === 0) {
+if (loading && exceptions.length === 0 && !error) {
   return (
     <div className="parent-portal-wrapper">
       <div
@@ -373,7 +425,7 @@ if (loading && exceptions.length === 0) {
         statusCode={error.statusCode}
         errorCode={error.errorCode}
         onRetry={fetchExceptions}
-        onGoBack={() => navigate("/teacher/dashboard")}
+        onGoBack={() => navigate(dashboardPath)}
       />
     );
   }
@@ -391,8 +443,8 @@ if (loading && exceptions.length === 0) {
                   <div style={{ width: "100%" }}>
                     <Breadcrumb
                       items={[
-                        { label: "Dashboard", path: "/teacher/dashboard" },
-                        { label: "My Exceptions" },
+                        { label: "Dashboard", path: dashboardPath },
+                        { label: pageTitle },
                       ]}
                     />
                   </div>
@@ -400,8 +452,8 @@ if (loading && exceptions.length === 0) {
 
       <PageHeader
         icon={FaExclamationTriangle}
-        title="Exception Management"
-        subtitle="Manage holidays, cancellations, and special events"
+        title={pageTitle}
+        subtitle="Newest first"
         className="exception-page-header"
         actions={
           <div className="exception-header-actions">
@@ -412,7 +464,7 @@ if (loading && exceptions.length === 0) {
                 className="exception-pending-count"
               >
                 <FaExclamationTriangle />
-                {pendingCount} Pending
+                {pendingCount} Waiting
               </MotionSpan>
             )}
             <MotionButton
@@ -421,8 +473,13 @@ if (loading && exceptions.length === 0) {
               whileTap={{ scale: 0.98 }}
               onClick={() => navigate("/timetable/create/exceptions")}
               className="exception-add-button"
+              style={{
+                background: "#ffffff",
+                color: "#0f3a4a",
+                borderColor: "#ffffff",
+              }}
             >
-              <FaPlus /> <span>Add Exception</span>
+              <FaPlus /> <span>New Request</span>
             </MotionButton>
           </div>
         }
@@ -430,62 +487,89 @@ if (loading && exceptions.length === 0) {
 
       <div className="exception-controls-panel">
           <div className="exception-controls">
-            {/* Timetable Selector */}
-            <div className="exception-timetable-selector">
-              <label className="exception-timetable-label" htmlFor="exception-timetable">
-                <FaCalendarAlt />
-                Timetable
-              </label>
-              <select
-                id="exception-timetable"
-                className="form-select exception-timetable-select"
-                value={selectedTimetable === "ALL" ? "ALL" : selectedTimetable?._id || "ALL"}
-                onChange={(e) => {
-                  if (e.target.value === "ALL") {
-                    setSelectedTimetable("ALL");
-                  } else {
-                    const tt = timetables.find((t) => t._id === e.target.value);
-                    setSelectedTimetable(tt || "ALL");
-                  }
-                }}
-              >
-                <option value="ALL">All My Requests (All Timetables)</option>
-                {timetables.map((tt) => (
-                  <option key={tt._id} value={tt._id}>
-                    {tt.name} (Sem {tt.semester})
-                  </option>
-                ))}
-              </select>
+            {/* Status Filter Pills */}
+            <div className="d-flex flex-wrap gap-2" role="group" aria-label="Filter by status">
+              {STATUS_TABS.map((tab) => {
+                const isActive = statusFilter === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.key)}
+                    className={`btn btn-sm fw-semibold px-3 py-2 ${
+                      isActive ? "btn-primary" : "btn-outline-secondary"
+                    }`}
+                    style={{
+                      borderRadius: "10px",
+                      ...(isActive
+                        ? { background: "#2563eb", borderColor: "#2563eb", color: "#fff" }
+                        : { background: "#fff", borderColor: "#cbd5e1", color: "#334155" }),
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Date Navigation */}
-            <div className="exception-date-navigation">
-              <MotionButton
-                type="button"
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={goToPreviousMonth}
-                className="exception-month-button"
-                aria-label="Previous month"
-              >
-                <FaChevronLeft />
-              </MotionButton>
-              <span className="exception-month-label">
-                {new Date(dateRange.startDate).toLocaleDateString("en-US", {
-                  month: "long",
-                  year: "numeric",
-                })}
-              </span>
-              <MotionButton
-                type="button"
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={goToNextMonth}
-                className="exception-month-button"
-                aria-label="Next month"
-              >
-                <FaChevronRight />
-              </MotionButton>
+            <div className="exception-filter-right">
+              {/* Date Navigation */}
+              <div className="exception-date-navigation">
+                <MotionButton
+                  type="button"
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                  onClick={goToPreviousMonth}
+                  className="exception-month-button"
+                  aria-label="Previous month"
+                >
+                  <FaChevronLeft />
+                </MotionButton>
+                <span className="exception-month-label">
+                  {new Date(dateRange.startDate.replace(/-/g, "/")).toLocaleDateString("en-US", {
+                    month: "long",
+                    year: "numeric",
+                  })}
+                </span>
+                <MotionButton
+                  type="button"
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                  onClick={goToNextMonth}
+                  className="exception-month-button"
+                  aria-label="Next month"
+                >
+                  <FaChevronRight />
+                </MotionButton>
+              </div>
+
+              {/* Timetable Selector */}
+              <div className="exception-timetable-selector">
+                <label className="exception-timetable-label" htmlFor="exception-timetable">
+                  <FaCalendarAlt />
+                  Timetable
+                </label>
+                <select
+                  id="exception-timetable"
+                  className="form-select exception-timetable-select"
+                  value={selectedTimetable === "ALL" ? "ALL" : selectedTimetable?._id || "ALL"}
+                  onChange={(e) => {
+                    if (e.target.value === "ALL") {
+                      setSelectedTimetable("ALL");
+                    } else {
+                      const tt = timetables.find((t) => t._id === e.target.value);
+                      setSelectedTimetable(tt || "ALL");
+                    }
+                  }}
+                >
+                  <option value="ALL">All My Requests (All Timetables)</option>
+                  {timetables.map((tt) => (
+                    <option key={tt._id} value={tt._id}>
+                      {tt.name} (Sem {tt.semester})
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
       </div>
@@ -563,6 +647,13 @@ if (loading && exceptions.length === 0) {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 16px 24px;
+}
+.exception-filter-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
 }
 .exception-timetable-selector {
   display: flex;
@@ -713,11 +804,19 @@ if (loading && exceptions.length === 0) {
 }
 @media (max-width: 991px) {
   .exception-controls {
+    flex-direction: column;
     align-items: stretch;
+  }
+  .exception-filter-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .exception-timetable-selector {
+    flex: 1 1 240px;
   }
   .exception-timetable-select {
     flex: 1;
-    width: auto;
+    width: 100%;
     min-width: 0;
   }
   .exception-date-navigation {
@@ -742,10 +841,15 @@ if (loading && exceptions.length === 0) {
   .exception-controls {
     gap: 14px;
   }
+  .exception-filter-right {
+    flex-direction: column;
+    align-items: stretch;
+  }
   .exception-timetable-selector {
     flex-direction: column;
     align-items: stretch;
     gap: 7px;
+    flex: none;
   }
   .exception-timetable-select {
     width: 100%;
@@ -776,197 +880,260 @@ if (loading && exceptions.length === 0) {
 
       {/* ================= EXCEPTIONS LIST ================= */}
       <div className="exception-list-container">
-        {exceptions.length === 0 ? (
-          <MotionDiv
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="card border-0 exception-empty-state"
+        {error && (
+          <div
+            className="alert alert-danger d-flex align-items-center justify-content-between gap-3 mb-3"
+            role="alert"
+            style={{ borderRadius: "12px" }}
           >
-            <div
-              className="exception-empty-icon"
-            >
-              <FaCalendarAlt />
+            <div className="d-flex align-items-center gap-2">
+              <FaExclamationTriangle aria-hidden="true" />
+              <span>{error.message || "Failed to load exceptions."}</span>
             </div>
-            <h5 className="exception-empty-title">
-              {selectedTimetable !== "ALL" && timetables.length === 0
-                ? "No Timetables Available"
-                : "No Exceptions Found"}
-            </h5>
-            <p className="exception-empty-description">
-              {selectedTimetable !== "ALL" && timetables.length === 0
-                ? "You don't have any timetables assigned. Please contact your administrator."
-                : "No holidays, cancellations, or special events for this period."}
-            </p>
-            <MotionButton
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={() => navigate("/timetable/create/exceptions")}
-              className="exception-empty-add-button"
+            <button
+              type="button"
+              onClick={fetchExceptions}
+              className="btn btn-sm btn-outline-danger fw-semibold"
             >
-              <FaPlus className="me-1" /> Add Exception
-            </MotionButton>
-          </MotionDiv>
-        ) : (
-          <div className="row g-3">
-            {exceptions.map((exc, index) => {
-              const statusColors =
-                STATUS_COLORS[exc.status] || STATUS_COLORS.PENDING;
-
-              return (
-                <MotionDiv
-                  className="col-12 col-md-6 exception-card-column"
-                  key={exc._id}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.03 }}
-                >
-                  <MotionDiv
-                    whileHover={{ y: -2 }}
-                    className="card exception-card"
-                    style={{
-                      borderRadius: "12px",
-                      overflow: "hidden",
-                      background: "white",
-                      border: "1px solid #e2e8f0",
-                      transition: "all 0.2s ease",
-                    }}
-                  >
-                    {/* Status Indicator Bar */}
-                    <div
-                      style={{
-                        height: "4px",
-                        background: `linear-gradient(90deg, ${statusColors.border} 0%, ${statusColors.bg} 100%)`,
-                      }}
-                    />
-
-                    <div className="card-body exception-card-body">
-                      <div className="d-flex align-items-start justify-content-between gap-3">
-                        <div className="flex-grow-1">
-                          {/* Header with Type and Status */}
-                          <div className="d-flex align-items-center gap-2 mb-2 flex-wrap">
-                            <div
-                              className="d-flex align-items-center gap-2 px-2 py-1 rounded"
-                              style={{
-                                background: `${statusColors.bg}`,
-                                border: `1px solid ${statusColors.border}`,
-                              }}
-                            >
-                              <FaExclamationTriangle
-                                size={12}
-                                style={{ color: statusColors.text }}
-                              />
-                              <h6
-                                className="fw-bold mb-0 small"
-                                style={{ color: statusColors.text }}
-                              >
-                                {EXCEPTION_TYPES[exc.type] || exc.type}
-                              </h6>
-                            </div>
-                            <span
-                              className="badge fw-medium"
-                              style={{
-                                backgroundColor: statusColors.bg,
-                                color: statusColors.text,
-                                border: `1px solid ${statusColors.border}`,
-                                fontSize: "0.7rem",
-                                padding: "0.35rem 0.65rem",
-                                borderRadius: "6px",
-                              }}
-                            >
-                              {exc.status === "PENDING" && (
-                                <>
-                                  <FaExclamationTriangle
-                                    className="me-1"
-                                    size={10}
-                                  />
-                                </>
-                              )}
-                              {exc.status === "APPROVED" && (
-                                <>
-                                  <FaCheck className="me-1" size={10} />
-                                </>
-                              )}
-                              {exc.status === "REJECTED" && (
-                                <>
-                                  <FaTimes className="me-1" size={10} />
-                                </>
-                              )}
-                              {exc.status}
-                            </span>
-                          </div>
-
-                          {/* Date */}
-                          <div className="d-flex align-items-center mb-2">
-                            <FaCalendarAlt
-                              className="me-2"
-                              size={14}
-                              style={{
-                                color: "var(--sidebar-accent, #3db5e6)",
-                              }}
-                            />
-                            <p className="small text-dark mb-0 fw-medium">
-                              {new Date(exc.exceptionDate).toLocaleDateString(
-                                "en-US",
-                                {
-                                  weekday: "long",
-                                  year: "numeric",
-                                  month: "long",
-                                  day: "numeric",
-                                },
-                              )}
-                            </p>
-                          </div>
-
-                          {/* Reason */}
-                          <div className="d-flex align-items-start mb-2">
-                            <FaInfoCircle
-                              className="me-2 mt-1"
-                              size={14}
-                              style={{ color: "#64748b" }}
-                            />
-                            <p className="small text-dark mb-0">{exc.reason}</p>
-                          </div>
-
-                          {renderExceptionDetails(exc, { showActionBy: true })}
-                        </div>
-
-{/* Actions */}
-                         <div className="d-flex flex-column gap-2">
-                           {(() => {
-                             const canWithdraw = exc.status === "PENDING";
-
-                             return canWithdraw ? (
-                              <MotionButton
-                                whileHover={{ scale: 1.05 }}
-                                whileTap={{ scale: 0.95 }}
-                                onClick={() => openWithdrawModal(exc._id)}
-                                className="btn btn-sm d-flex align-items-center justify-content-center"
-                                style={{
-                                  width: "32px",
-                                  height: "32px",
-                                  padding: 0,
-                                  borderRadius: "8px",
-                                  background: "#fff7ed",
-                                  border: "1px solid #fed7aa",
-                                  color: "#c2410c",
-                                  transition: "all 0.2s ease",
-                                }}
-                                title="Withdraw"
-                              >
-                                <FaUndo size={12} />
-                              </MotionButton>
-                            ) : null;
-                          })()}
-                        </div>
-                      </div>
-                    </div>
-                  </MotionDiv>
-                </MotionDiv>
-              );
-            })}
+              Retry
+            </button>
           </div>
         )}
+
+        {loading && (
+          <div className="py-3 d-flex justify-content-center">
+            <Loading size="sm" color="primary" text="Loading Exceptions..." />
+          </div>
+        )}
+
+        {(() => {
+          const visibleExceptions = exceptions.filter((exc) => {
+            if (statusFilter === "ALL") return true;
+            if (statusFilter === "APPROVED") {
+              return exc.status === "APPROVED" || exc.status === "COMPLETED";
+            }
+            return exc.status === statusFilter;
+          });
+
+          if (visibleExceptions.length === 0) {
+            return (
+              <MotionDiv
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                className="card border-0 exception-empty-state"
+              >
+                <div className="exception-empty-icon">
+                  <FaCalendarAlt />
+                </div>
+                <h5 className="exception-empty-title">
+                  {selectedTimetable !== "ALL" && timetables.length === 0
+                    ? "No Timetables Available"
+                    : "No Requests Found"}
+                </h5>
+                <p className="exception-empty-description">
+                  {selectedTimetable !== "ALL" && timetables.length === 0
+                    ? "You don't have any timetables assigned. Please contact your administrator."
+                    : "No requests match the selected month and filter."}
+                </p>
+                <MotionButton
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  onClick={() => navigate("/timetable/create/exceptions")}
+                  className="exception-empty-add-button"
+                >
+                  <FaPlus className="me-1" /> New Request
+                </MotionButton>
+              </MotionDiv>
+            );
+          }
+
+          return (
+            <div
+              className="card border-0"
+              style={{
+                borderRadius: "14px",
+                border: "1px solid #e1e9ed",
+                boxShadow: "0 4px 14px rgba(15, 58, 74, 0.055)",
+                overflow: "hidden",
+              }}
+            >
+              <div className="table-responsive">
+                <table className="table table-hover align-middle mb-0">
+                  <thead style={{ background: "#f8fafc" }}>
+                    <tr>
+                      <th className="py-3 px-4 text-muted small fw-bold">Request</th>
+                      <th className="py-3 px-3 text-muted small fw-bold">Class date</th>
+                      <th className="py-3 px-3 text-muted small fw-bold">Status</th>
+                      <th className="py-3 px-4 text-end text-muted small fw-bold">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleExceptions.map((exc) => {
+                      const badge = STATUS_BADGE_META[exc.status] || STATUS_BADGE_META.PENDING;
+                      return (
+                        <tr key={exc._id}>
+                          <td className="py-3 px-4">
+                            <div className="fw-semibold text-dark">
+                              {buildRequestSummary(exc)}
+                            </div>
+                            {exc.reason && (
+                              <div className="text-muted small text-truncate" style={{ maxWidth: "420px" }}>
+                                {exc.reason}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-nowrap fw-medium text-dark">
+                            {formatShortDate(exc.exceptionDate)}
+                          </td>
+                          <td className="py-3 px-3 text-nowrap">
+                            <span
+                              className="d-inline-flex align-items-center gap-1 px-2 py-1 fw-semibold"
+                              style={{
+                                backgroundColor: badge.bg,
+                                color: badge.text,
+                                border: `1px solid ${badge.border}`,
+                                borderRadius: "999px",
+                                fontSize: "0.78rem",
+                              }}
+                            >
+                              <span>{badge.prefix}</span>
+                              <span>{badge.label}</span>
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-end text-nowrap">
+                            <div className="d-inline-flex gap-2">
+                              {exc.status === "PENDING" && (
+                                <button
+                                  type="button"
+                                  onClick={() => openWithdrawModal(exc._id)}
+                                  className="btn btn-sm btn-outline-secondary fw-semibold px-3"
+                                  style={{ borderRadius: "8px" }}
+                                >
+                                  Withdraw
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setViewException(exc)}
+                                className="btn btn-sm btn-light border fw-semibold px-3"
+                                style={{ borderRadius: "8px" }}
+                              >
+                                View
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
       </div>
+
+      {/* ================= VIEW DETAILS MODAL ================= */}
+      <AnimatePresence>
+        {viewException && (
+          <MotionDiv
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="modal show d-block"
+            tabIndex="-1"
+            style={{
+              background: "rgba(0,0,0,0.6)",
+              backdropFilter: "blur(4px)",
+            }}
+            onClick={() => setViewException(null)}
+          >
+            <MotionDiv
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="modal-dialog modal-dialog-centered"
+              style={{ maxWidth: "560px" }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div
+                className="modal-content border-0 shadow-lg"
+                style={{ borderRadius: "16px", overflow: "hidden" }}
+              >
+                <div
+                  className="modal-header border-0 text-white p-3"
+                  style={{
+                    background:
+                      "linear-gradient(135deg, var(--sidebar-bg-gradient-start, #0f3a4a) 0%, var(--sidebar-bg-gradient-end, #0c2d3a) 100%)",
+                  }}
+                >
+                  <h5 className="modal-title fw-bold mb-0">
+                    {buildRequestSummary(viewException)}
+                  </h5>
+                  <button
+                    type="button"
+                    className="btn-close btn-close-white opacity-75"
+                    onClick={() => setViewException(null)}
+                    style={{ filter: "brightness(0) invert(1)" }}
+                  />
+                </div>
+                <div className="modal-body p-4" style={{ background: "#f8fafc" }}>
+                  <div className="mb-2 small">
+                    <strong>Status:</strong>{" "}
+                    {(STATUS_BADGE_META[viewException.status] || STATUS_BADGE_META.PENDING).label}
+                  </div>
+                  <div className="mb-2 small">
+                    <strong>Date:</strong> {formatDate(viewException.exceptionDate)}
+                  </div>
+                  {viewException.timetable_id?.name && (
+                    <div className="mb-2 small">
+                      <strong>Timetable:</strong> {viewException.timetable_id.name}
+                    </div>
+                  )}
+                  <div className="mb-2 small">
+                    <strong>Reason:</strong> {viewException.reason || "N/A"}
+                  </div>
+                  {viewException.rejectionReason && (
+                    <div className="alert alert-danger py-2 px-3 small mt-2">
+                      <strong>Rejection Reason:</strong> {viewException.rejectionReason}
+                    </div>
+                  )}
+                  {viewException.withdrawalReason && (
+                    <div className="alert alert-secondary py-2 px-3 small mt-2">
+                      <strong>Withdrawal Reason:</strong> {viewException.withdrawalReason}
+                    </div>
+                  )}
+                  {renderExceptionDetails(viewException, { showActionBy: true })}
+                </div>
+                <div className="modal-footer border-0 p-3" style={{ background: "white" }}>
+                  {viewException.status === "PENDING" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const id = viewException._id;
+                        setViewException(null);
+                        openWithdrawModal(id);
+                      }}
+                      className="btn btn-outline-warning fw-semibold px-3"
+                      style={{ borderRadius: "8px" }}
+                    >
+                      Withdraw
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setViewException(null)}
+                    className="btn btn-secondary px-4"
+                    style={{ borderRadius: "8px" }}
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            </MotionDiv>
+          </MotionDiv>
+        )}
+      </AnimatePresence>
 
       {/* ================= WITHDRAW MODAL ================= */}
       <AnimatePresence>

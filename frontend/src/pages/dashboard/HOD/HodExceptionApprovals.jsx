@@ -65,6 +65,35 @@ const EXCEPTION_TYPES = {
   EXAM: "Exam Schedule",
 };
 
+const SHORT_TYPE_LABELS = {
+  HOLIDAY: "Holiday",
+  CANCELLED: "Cancel",
+  EXTRA: "Extra class",
+  RESCHEDULED: "Reschedule",
+  ROOM_CHANGE: "Room change",
+  TEACHER_CHANGE: "Teacher change",
+  SPECIAL_EVENT: "Special event",
+  EXAM: "Exam",
+};
+
+const formatShortDate = (dateStr) => {
+  if (!dateStr) return "N/A";
+  return new Date(dateStr).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+  });
+};
+
+const formatLongDayDate = (dateStr) => {
+  if (!dateStr) return "N/A";
+  return new Date(dateStr).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+};
+
 const MotionDiv = motion.div;
 const MotionButton = motion.button;
 
@@ -89,11 +118,6 @@ export default function HodExceptionApprovals() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
-  const [rejectModal, setRejectModal] = useState({
-    isOpen: false,
-    exceptionId: null,
-    reason: "",
-  });
   const [approveModal, setApproveModal] = useState({
     isOpen: false,
     exceptionId: null,
@@ -106,27 +130,42 @@ export default function HodExceptionApprovals() {
   });
 
   // Search and filter state
-  const [searchTeacher, setSearchTeacher] = useState("");
-  const [searchSubject, setSearchSubject] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [searchType, setSearchType] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-    // Debounce refs
-  const searchTeacherRef = useRef(null);
-  const searchSubjectRef = useRef(null);
+  const [pendingTotal, setPendingTotal] = useState(0);
+  const [selectedExceptionId, setSelectedExceptionId] = useState(null);
+  const [inlineRejectReason, setInlineRejectReason] = useState("");
+  // Debounce refs
+  const searchQueryRef = useRef(null);
   const searchTypeRef = useRef(null);
+  const reviewPanelRef = useRef(null);
+  const inlineRejectRef = useRef(null);
+
+  const selectExceptionForReview = (exceptionId) => {
+    setSelectedExceptionId(exceptionId);
+    setInlineRejectReason("");
+    if (typeof window !== "undefined" && window.innerWidth <= 991) {
+      requestAnimationFrame(() => {
+        reviewPanelRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      });
+    }
+  };
 
   // Combined search and filter params
   const getSearchParams = () => ({
     page: currentPage,
     limit: 20,
-    status: statusFilter || undefined,
+    ...(activeTab === "history" && statusFilter ? { status: statusFilter } : {}),
     type: typeFilter || undefined,
-    searchTeacher: searchTeacher || undefined,
-    searchSubject: searchSubject || undefined,
-    search: searchTeacher || searchSubject || undefined,
+    search: debouncedSearchQuery || undefined,
   });
 
   const fetchPending = async () => {
@@ -136,9 +175,12 @@ export default function HodExceptionApprovals() {
       const params = getSearchParams();
       const res = await api.get("/timetable/exceptions/pending", { params });
       const data = res.data?.data || res.data || {};
-      setPendingRequests(data.exceptions || []);
+      const list = data.exceptions || [];
+      setPendingRequests(list);
       setTotalPages(data.pagination?.totalPages || 1);
-      
+      if (!debouncedSearchQuery && !typeFilter) {
+        setPendingTotal(data.pagination?.total ?? list.length);
+      }
     } catch (err) {
       const errorMsg =
         err.response?.data?.message || "Failed to load pending requests";
@@ -171,29 +213,17 @@ export default function HodExceptionApprovals() {
     }
   };
 
-  
-
-  // Debounced search for teacher
+  // Debounced search for teacher or subject
   useEffect(() => {
-    if (searchTeacherRef.current) {
-      clearTimeout(searchTeacherRef.current);
+    if (searchQueryRef.current) {
+      clearTimeout(searchQueryRef.current);
     }
-    searchTeacherRef.current = setTimeout(() => {
+    searchQueryRef.current = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
       setCurrentPage(1);
     }, 300);
-    return () => clearTimeout(searchTeacherRef.current);
-  }, [searchTeacher]);
-
-  // Debounced search for subject
-  useEffect(() => {
-    if (searchSubjectRef.current) {
-      clearTimeout(searchSubjectRef.current);
-    }
-    searchSubjectRef.current = setTimeout(() => {
-      setCurrentPage(1);
-    }, 300);
-    return () => clearTimeout(searchSubjectRef.current);
-  }, [searchSubject]);
+    return () => clearTimeout(searchQueryRef.current);
+  }, [searchQuery]);
 
   // Debounced search for type
   useEffect(() => {
@@ -202,6 +232,7 @@ export default function HodExceptionApprovals() {
     }
     searchTypeRef.current = setTimeout(() => {
       setTypeFilter(searchType);
+      setCurrentPage(1);
     }, 300);
     return () => clearTimeout(searchTypeRef.current);
   }, [searchType]);
@@ -212,7 +243,13 @@ export default function HodExceptionApprovals() {
     } else {
       fetchHistory();
     }
-  }, [activeTab, currentPage, statusFilter, typeFilter, searchTeacher, searchSubject]);
+  }, [
+    activeTab,
+    currentPage,
+    statusFilter,
+    typeFilter,
+    debouncedSearchQuery,
+  ]);
 
   const openApproveModal = (exceptionId) => {
     setApproveModal({ isOpen: true, exceptionId });
@@ -245,10 +282,6 @@ export default function HodExceptionApprovals() {
     } finally {
       setActionLoading(false);
     }
-  };
-
-  const openRejectModal = (exceptionId) => {
-    setRejectModal({ isOpen: true, exceptionId, reason: "" });
   };
 
   const fetchTeachersForSearch = async (query) => {
@@ -318,25 +351,27 @@ export default function HodExceptionApprovals() {
     }
   };
 
-  const handleReject = async () => {
-    if (!rejectModal.reason.trim()) {
+  const handleReject = async (targetId, reasonText) => {
+    const targetReason = String(reasonText || "").trim();
+    if (!targetId || !targetReason) {
       toast.error("Please provide a rejection reason", {
         position: "top-right",
         autoClose: 3000,
       });
+      inlineRejectRef.current?.focus();
       return;
     }
 
     try {
       setActionLoading(true);
-      await api.put(`/timetable/exceptions/${rejectModal.exceptionId}/reject`, {
-        rejectionReason: rejectModal.reason.trim(),
+      await api.put(`/timetable/exceptions/${targetId}/reject`, {
+        rejectionReason: targetReason,
       });
       toast.success("Exception rejected", {
         position: "top-right",
         autoClose: 3000,
       });
-      setRejectModal({ isOpen: false, exceptionId: null, reason: "" });
+      setInlineRejectReason("");
       fetchPending();
     } catch (err) {
       const statusCode = err.response?.status;
@@ -414,6 +449,22 @@ export default function HodExceptionApprovals() {
       const startTime = exc.extraSlot?.startTime;
       const endTime = exc.extraSlot?.endTime;
       const room = exc.extraSlot?.room?.trim();
+      const extraSubjectName = exc.extraSlot?.subject_id?.name;
+      const extraSubjectCode = exc.extraSlot?.subject_id?.code;
+      const extraTeacherName = exc.extraSlot?.teacher_id?.name;
+
+      if (extraSubjectName) {
+        rows.push({
+          label: "Extra Subject",
+          value: extraSubjectCode
+            ? `${extraSubjectName} (${extraSubjectCode})`
+            : extraSubjectName,
+        });
+      }
+
+      if (extraTeacherName) {
+        rows.push({ label: "Assigned Teacher", value: extraTeacherName });
+      }
 
       if (startTime || endTime) {
         rows.push({
@@ -476,8 +527,8 @@ export default function HodExceptionApprovals() {
 
   // Clear all filters
   const handleClearFilters = () => {
-    setSearchTeacher("");
-    setSearchSubject("");
+    setSearchQuery("");
+    setDebouncedSearchQuery("");
     setSearchType("");
     setStatusFilter("");
     setTypeFilter("");
@@ -561,7 +612,9 @@ if (
           <div className="hod-exc-info-icon"><FaBook aria-hidden="true" /></div>
           <div className="hod-exc-info-body">
             <div className="hod-exc-info-label">Subject</div>
-            <div className="hod-exc-info-value">{exc.slot_id?.subject_id?.name || "N/A"}</div>
+            <div className="hod-exc-info-value">
+              {exc.slot_id?.subject_id?.name || exc.extraSlot?.subject_id?.name || "N/A"}
+            </div>
           </div>
         </div>
         <div className="hod-exc-info">
@@ -720,7 +773,9 @@ if (
             <div className="hod-exc-info-icon"><FaBook aria-hidden="true" /></div>
             <div className="hod-exc-info-body">
               <div className="hod-exc-info-label">Subject</div>
-              <div className="hod-exc-info-value">{exc.slot_id?.subject_id?.name || "N/A"}</div>
+              <div className="hod-exc-info-value">
+                {exc.slot_id?.subject_id?.name || exc.extraSlot?.subject_id?.name || "N/A"}
+              </div>
             </div>
           </div>
           <div className="hod-exc-info">
@@ -824,7 +879,7 @@ if (
                 <Breadcrumb
                   items={[
                     { label: "Dashboard", path: "/hod/dashboard" },
-                    { label: "Exception Approvals" },
+                    { label: "Approvals" },
                   ]}
                 />
               </div>
@@ -834,8 +889,8 @@ if (
         <div className="page-header-compo">
         <PageHeader
           icon={FaExclamationTriangle}
-          title="Exception Approvals"
-          subtitle="Review and manage teacher exception requests"
+          title="Approvals"
+          subtitle="Teacher requests waiting for your decision"
         />
 
         <style>{`
@@ -843,361 +898,561 @@ if (
             margin: 0 24px 24px 24px;
             margin-bottom: -1.5rem;
           }
+          .hod-kpi-row {
+            display: grid;
+            grid-template-columns: minmax(0, 320px);
+            gap: 1rem;
+            padding: 1rem 1.25rem 0.25rem;
+          }
+          .hod-kpi-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            padding: 1rem 1.25rem;
+          }
+          .hod-kpi-label {
+            font-size: 0.84rem;
+            color: #64748b;
+            font-weight: 500;
+            margin-bottom: 0.35rem;
+          }
+          .hod-kpi-value {
+            font-size: 1.65rem;
+            font-weight: 800;
+            color: #0f172a;
+            line-height: 1.1;
+          }
+          .hod-toolbar-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: flex-end;
+            gap: 0.85rem;
+            padding: 0.85rem 1.25rem 1rem;
+          }
+          .hod-split-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.95fr);
+            gap: 1rem;
+            align-items: start;
+          }
+          .hod-table-card, .hod-review-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            overflow: hidden;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+          }
+          .hod-review-card {
+            padding: 1.15rem 1.25rem;
+            position: sticky;
+            top: 84px;
+          }
+          .hod-table-row-active {
+            background-color: #eff6ff !important;
+          }
+          @media (max-width: 991px) {
+            .hod-kpi-row { grid-template-columns: 1fr; }
+            .hod-split-grid { grid-template-columns: 1fr; }
+            .hod-review-card { position: static; }
+          }
         `}</style>
         </div>
 
       <div className="hod-exc-page">
         <div className="hod-exc-shell">
-          <div className="hod-exc-tabs-wrap">
-            <div className="hod-exc-tabs" role="tablist" aria-label="Exception approvals tabs">
+          {/* Top KPI Card */}
+          <div className="hod-kpi-row">
+            <div className="hod-kpi-card">
+              <div className="hod-kpi-label">Waiting for you</div>
+              <div className="hod-kpi-value">{pendingTotal}</div>
+            </div>
+          </div>
+
+          {/* Unified Tabs + Search + Type Filter Bar */}
+          <div className="hod-toolbar-row">
+            <div className="d-flex gap-2" role="tablist" aria-label="Exception approvals tabs">
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "pending"}
-                onClick={() => setActiveTab("pending")}
-                className={`hod-exc-tab ${activeTab === "pending" ? "is-active" : ""}`}
+                onClick={() => {
+                  setActiveTab("pending");
+                  setCurrentPage(1);
+                  setSelectedExceptionId(null);
+                  setInlineRejectReason("");
+                }}
+                className="btn fw-semibold px-3 py-2"
+                style={{
+                  borderRadius: "10px",
+                  ...(activeTab === "pending"
+                    ? { background: "#2563eb", borderColor: "#2563eb", color: "#fff" }
+                    : { background: "#fff", border: "1px solid #cbd5e1", color: "#334155" }),
+                }}
               >
-                <FaClock className="hod-exc-tab-icon" aria-hidden="true" />
-                <span>Pending Approvals</span>
+                Pending ({pendingTotal})
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "history"}
-                onClick={() => setActiveTab("history")}
-                className={`hod-exc-tab ${activeTab === "history" ? "is-active" : ""}`}
+                onClick={() => {
+                  setActiveTab("history");
+                  setCurrentPage(1);
+                  setSelectedExceptionId(null);
+                  setInlineRejectReason("");
+                }}
+                className="btn fw-semibold px-3 py-2"
+                style={{
+                  borderRadius: "10px",
+                  ...(activeTab === "history"
+                    ? { background: "#2563eb", borderColor: "#2563eb", color: "#fff" }
+                    : { background: "#fff", border: "1px solid #cbd5e1", color: "#334155" }),
+                }}
               >
-                <FaExclamationTriangle className="hod-exc-tab-icon" aria-hidden="true" />
-                <span>Approval History</span>
+                History
               </button>
             </div>
-          </div>
 
-          {/* Search and Filter Bar */}
-          <div className="hod-exc-filters">
-            <div className="hod-exc-filters-grid">
-              <div className="hod-exc-field">
-                <label className="hod-exc-label">
-                  <FaSearch aria-hidden="true" />
-                  Teacher Name
-                </label>
-                <input
-                  type="text"
-                  className="hod-exc-input"
-                  placeholder="Search teacher..."
-                  value={searchTeacher}
-                  onChange={(e) => setSearchTeacher(e.target.value)}
-                />
-              </div>
+            <div className="hod-exc-field" style={{ flex: "1 1 260px" }}>
+              <label className="hod-exc-label">
+                <FaSearch aria-hidden="true" />
+                Search teacher or subject
+              </label>
+              <input
+                type="text"
+                className="hod-exc-input"
+                placeholder="Search teacher or subject..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
 
-              <div className="hod-exc-field">
-                <label className="hod-exc-label">
-                  <FaSearch aria-hidden="true" />
-                  Subject Name
-                </label>
-                <input
-                  type="text"
-                  className="hod-exc-input"
-                  placeholder="Search subject..."
-                  value={searchSubject}
-                  onChange={(e) => setSearchSubject(e.target.value)}
-                />
-              </div>
+            <div className="hod-exc-field" style={{ minWidth: "185px" }}>
+              <label className="hod-exc-label">Type</label>
+              <CustomSelect
+                value={searchType}
+                onChange={(e) => setSearchType(e.target.value)}
+                options={TYPE_OPTIONS}
+                placeholder="All types"
+                aria-label="Search by exception type"
+              />
+            </div>
 
-              <div className="hod-exc-field">
-                <label className="hod-exc-label">
-                  <FaSearch aria-hidden="true" />
-                  Exception Type
-                </label>
-                <CustomSelect
-                  value={searchType}
-                  onChange={(e) => setSearchType(e.target.value)}
-                  options={TYPE_OPTIONS}
-                  placeholder="All Types"
-                  aria-label="Search by exception type"
-                />
-              </div>
-
-              <div className="hod-exc-field">
+            {activeTab === "history" && (
+              <div className="hod-exc-field" style={{ minWidth: "165px" }}>
                 <label className="hod-exc-label">Status</label>
                 <CustomSelect
                   value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   options={STATUS_OPTIONS}
                   placeholder="All Status"
                   aria-label="Filter by status"
                 />
               </div>
-            </div>
+            )}
 
-            <div className="hod-exc-filters-footer">
-              <div className="hod-exc-meta">
-                Showing records
-                {totalPages > 1 && (
-                  <>
-                    {" "}
-                    <span>
-                      (Page <strong>{currentPage}</strong> of <strong>{totalPages}</strong>)
-                    </span>
-                  </>
-                )}
-              </div>
-              {(searchTeacher || searchSubject || searchType || statusFilter || typeFilter) && (
-                <MotionButton
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                  onClick={handleClearFilters}
-                  className="hod-exc-clear-btn"
-                  type="button"
-                >
-                  Clear Filters
-                </MotionButton>
-              )}
-            </div>
+            {(searchQuery ||
+              searchType ||
+              (activeTab === "history" && statusFilter) ||
+              typeFilter) && (
+              <MotionButton
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={handleClearFilters}
+                className="hod-exc-clear-btn"
+                type="button"
+              >
+                Clear
+              </MotionButton>
+            )}
           </div>
 
           <div className="hod-exc-content">
-              <AnimatePresence mode="wait">
-                {activeTab === "pending" && (
-                  <MotionDiv
-                    key="pending"
-                    initial={{ opacity: 0, x: -20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: 20 }}
-                  >
-                    {loading ? (
-                      <div className="hod-exc-loading">
-                        <Loading size="md" text="Loading pending requests..." />
-                      </div>
-                    ) : pendingRequests.length === 0 ? (
-                      <MotionDiv
-                        initial={{ opacity: 0, scale: 0.98 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                      >
-                        <div className="hod-exc-content-section-head">
-                          <h6 className="hod-exc-content-section-title">Pending Approvals</h6>
-                          <span className="hod-exc-content-section-badge">0 pending</span>
-                        </div>
-                        <div className="hod-exc-empty">
-                          <div className="hod-exc-empty-card">
-                            <div className="hod-exc-empty-icon" aria-hidden="true">
-                              <FaCheck />
-                            </div>
-                            <h5 className="hod-exc-empty-title">You're All Caught Up!</h5>
-                            <p className="hod-exc-empty-text">
-                              No pending exception requests at the moment. New requests will appear here for review.
-                            </p>
-                          </div>
-                        </div>
-                      </MotionDiv>
-                    ) : (
-                      <>
-                        <div className="hod-exc-content-section-head">
-                          <h6 className="hod-exc-content-section-title">Pending Approvals</h6>
-                          <span className="hod-exc-content-section-badge">
-                            {pendingRequests.length} {pendingRequests.length === 1 ? "pending request" : "pending requests"}
-                          </span>
-                        </div>
-                        {pendingRequests.map((exc, index) => renderPendingCard(exc, index))}
-                      </>
-                    )}
-                  </MotionDiv>
-                )}
-
-                {activeTab === "history" && (
-                  <MotionDiv
-                    key="history"
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20 }}
-                  >
-                    {loading ? (
-                      <div className="hod-exc-loading">
-                        <Loading size="md" text="Loading history..." />
-                      </div>
-                    ) : history.approved.length === 0 && history.rejected.length === 0 && history.withdrawn.length === 0 ? (
-                      <MotionDiv
-                        initial={{ opacity: 0, scale: 0.98 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        className="hod-exc-empty"
-                      >
-                        <div className="hod-exc-empty-card">
-                          <div className="hod-exc-empty-history-icon" aria-hidden="true">
-                            <FaExclamationTriangle />
-                          </div>
-                          <h5 className="hod-exc-empty-title">No History Yet</h5>
-                          <p className="hod-exc-empty-text">
-                            Approved, rejected, and withdrawn exceptions will appear here once actions are taken.
-                          </p>
-                          <div className="hod-exc-empty-status hod-exc-empty-status--neutral">
-                            <span className="hod-exc-empty-status-dot" aria-hidden="true" />
-                            <span>0 history records</span>
-                          </div>
-                        </div>
-                      </MotionDiv>
-                    ) : (
-                      <>
-                        {history.approved.length > 0 && (
-                          <section className="hod-exc-history-section" aria-label="Approved requests">
-                            <div className="hod-exc-section-heading">
-                              <h6 className="hod-exc-section-title hod-exc-section-title--approved">
-                                <FaCheck aria-hidden="true" />
-                                <span>Approved Requests</span>
-                              </h6>
-                              <span className="hod-exc-count-badge hod-exc-count-badge--approved">
-                                {history.approved.length} {history.approved.length === 1 ? "record" : "records"}
-                              </span>
-                            </div>
-                            {history.approved.map((exc, index) =>
-                              renderHistoryCard(exc, index, "approved"),
-                            )}
-                          </section>
-                        )}
-                        {history.rejected.length > 0 && (
-                          <section className="hod-exc-history-section" aria-label="Rejected requests">
-                            <div className="hod-exc-section-heading">
-                              <h6 className="hod-exc-section-title hod-exc-section-title--rejected">
-                                <FaTimes aria-hidden="true" />
-                                <span>Rejected Requests</span>
-                              </h6>
-                              <span className="hod-exc-count-badge">
-                                {history.rejected.length} {history.rejected.length === 1 ? "record" : "records"}
-                              </span>
-                            </div>
-                            {history.rejected.map((exc, index) =>
-                              renderHistoryCard(exc, index, "rejected"),
-                            )}
-                          </section>
-                        )}
-                        {history.withdrawn.length > 0 && (
-                          <section className="hod-exc-history-section" aria-label="Withdrawn requests">
-                            <div className="hod-exc-section-heading">
-                              <h6 className="hod-exc-section-title hod-exc-section-title--withdrawn">
-                                <FaUndo aria-hidden="true" />
-                                <span>Withdrawn Requests</span>
-                              </h6>
-                              <span className="hod-exc-count-badge">
-                                {history.withdrawn.length} {history.withdrawn.length === 1 ? "record" : "records"}
-                              </span>
-                            </div>
-                            {history.withdrawn.map((exc, index) =>
-                              renderHistoryCard(exc, index, "withdrawn"),
-                            )}
-                          </section>
-                        )}
-                      </>
-                    )}
-                  </MotionDiv>
-                )}
-              </AnimatePresence>
-            </div>
-          </div>
-        </div>
-
-      <AnimatePresence>
-        {rejectModal.isOpen && (
-          <MotionDiv
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="modal show d-block"
-            tabIndex="-1"
-            style={{ background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)" }}
-          >
-            <MotionDiv
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              className="modal-dialog modal-dialog-centered"
-              style={{ maxWidth: "500px" }}
-            >
+            {error && (
               <div
-                className="modal-content border-0 shadow-lg"
-                style={{ borderRadius: "16px", overflow: "hidden" }}
+                className="alert alert-danger d-flex align-items-center justify-content-between gap-3 mb-3"
+                role="alert"
+                style={{ borderRadius: "12px" }}
               >
-                <div
-                  className="modal-header border-0 text-white p-3"
-                  style={{
-                    background:
-                      "linear-gradient(135deg, var(--sidebar-bg-gradient-start, #0f3a4a) 0%, var(--sidebar-bg-gradient-end, #0c2d3a) 100%)",
-                  }}
-                >
-                  <h5 className="modal-title fw-bold mb-0">Reject Exception Request</h5>
-                  <button
-                    type="button"
-                    className="btn-close btn-close-white opacity-75"
-                    onClick={() =>
-                      setRejectModal({ isOpen: false, exceptionId: null, reason: "" })
-                    }
-                    style={{ filter: "brightness(0) invert(1)" }}
-                  />
+                <div className="d-flex align-items-center gap-2">
+                  <FaExclamationTriangle aria-hidden="true" />
+                  <span>{error.message || "Failed to load exception requests."}</span>
                 </div>
-                <div className="modal-body p-4" style={{ background: "#f8fafc" }}>
-                  <div className="alert alert-warning border-0 mb-3" style={{ background: "#fffbeb", borderRadius: "10px", color: "#92400e" }}>
-                    <FaInfoCircle className="me-2" />
-                    Please provide a reason for rejecting this exception request.
-                  </div>
-                  <div className="mb-3">
-                    <label className="form-label fw-bold text-dark mb-2">
-                      Rejection Reason <span className="text-danger">*</span>
-                    </label>
-                    <textarea
-                      className="form-control border-0"
-                      rows="4"
-                      value={rejectModal.reason}
-                      onChange={(e) =>
-                        setRejectModal({ ...rejectModal, reason: e.target.value })
+                <button
+                  type="button"
+                  onClick={activeTab === "pending" ? fetchPending : fetchHistory}
+                  className="btn btn-sm btn-outline-danger fw-semibold"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {(() => {
+              const historyList = [
+                ...history.approved,
+                ...history.rejected,
+                ...history.withdrawn,
+              ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+              const currentList = activeTab === "pending" ? pendingRequests : historyList;
+              const selectedException =
+                currentList.find((e) => e._id === selectedExceptionId) ||
+                currentList[0] ||
+                null;
+
+              if (loading) {
+                return (
+                  <div className="hod-exc-loading">
+                    <Loading
+                      size="md"
+                      text={
+                        activeTab === "pending"
+                          ? "Loading pending requests..."
+                          : "Loading history..."
                       }
-                      placeholder="Enter the reason for rejection..."
-                      style={{
-                        background: "white",
-                        borderRadius: "10px",
-                        padding: "1rem",
-                        boxShadow: "0 1px 3px rgba(0, 0, 0, 0.05)",
-                        border: "1px solid #e2e8f0",
-                      }}
                     />
                   </div>
-                </div>
-                <div
-                  className="modal-footer border-0 d-flex gap-2 p-3"
-                  style={{ background: "white" }}
-                >
-                  <button
-                    onClick={() =>
-                      setRejectModal({ isOpen: false, exceptionId: null, reason: "" })
-                    }
-                    className="btn px-4 py-2 fw-medium"
-                    style={{
-                      background: "#f1f5f9",
-                      border: "1px solid #e2e8f0",
-                      color: "#64748b",
-                      borderRadius: "8px",
-                    }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={handleReject}
-                    disabled={actionLoading || !rejectModal.reason.trim()}
-                    className="btn px-4 py-2 fw-bold text-white"
-                    style={{
-                      background:
-                        "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)",
-                      borderRadius: "8px",
-                      boxShadow: "0 2px 8px rgba(239, 68, 68, 0.3)",
-                      opacity:
-                        actionLoading || !rejectModal.reason.trim() ? 0.7 : 1,
-                    }}
-                  >
-                    <FaTimes className="me-1" />
-                    {actionLoading ? "Rejecting..." : "Confirm Reject"}
-                  </button>
-                </div>
-              </div>
-            </MotionDiv>
-          </MotionDiv>
-        )}
-      </AnimatePresence>
+                );
+              }
+
+              if (currentList.length === 0) {
+                return (
+                  <div className="hod-exc-empty">
+                    <div className="hod-exc-empty-card">
+                      <div
+                        className={
+                          activeTab === "pending"
+                            ? "hod-exc-empty-icon"
+                            : "hod-exc-empty-history-icon"
+                        }
+                        aria-hidden="true"
+                      >
+                        {activeTab === "pending" ? <FaCheck /> : <FaExclamationTriangle />}
+                      </div>
+                      <h5 className="hod-exc-empty-title">
+                        {activeTab === "pending" ? "You're All Caught Up!" : "No History Yet"}
+                      </h5>
+                      <p className="hod-exc-empty-text">
+                        {activeTab === "pending"
+                          ? "No pending exception requests at the moment."
+                          : "Approved, rejected, and withdrawn exceptions will appear here."}
+                      </p>
+                    </div>
+                  </div>
+                );
+              }
+
+              const subjectOrScope = (exc) =>
+                exc.slot_id?.subject_id?.name ||
+                exc.extraSlot?.subject_id?.name ||
+                (!exc.slot_id && ["HOLIDAY", "EXAM", "SPECIAL_EVENT"].includes(exc.type)
+                  ? "All classes"
+                  : exc.timetable_id?.name || "");
+
+              return (
+                <>
+                  <div className="hod-split-grid">
+                    {/* Left: Requests Table */}
+                    <div>
+                      <div className="hod-table-card">
+                        <div className="table-responsive">
+                          <table className="table table-hover align-middle mb-0">
+                            <thead style={{ background: "#f8fafc" }}>
+                              <tr>
+                                <th className="py-3 px-3 text-muted small fw-bold">Teacher</th>
+                                <th className="py-3 px-3 text-muted small fw-bold">Request</th>
+                                <th className="py-3 px-3 text-muted small fw-bold">Class date</th>
+                                {activeTab === "history" && (
+                                  <th className="py-3 px-3 text-muted small fw-bold">Status</th>
+                                )}
+                                <th className="py-3 px-3 text-end text-muted small fw-bold"></th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {currentList.map((exc) => {
+                                const isSelected = selectedException?._id === exc._id;
+                                const shortType = SHORT_TYPE_LABELS[exc.type] || exc.type;
+                                const subj = subjectOrScope(exc);
+                                const statusColor =
+                                  STATUS_COLORS[exc.status] || STATUS_COLORS.PENDING;
+                                return (
+                                  <tr
+                                    key={exc._id}
+                                    onClick={() => selectExceptionForReview(exc._id)}
+                                    className={isSelected ? "hod-table-row-active" : ""}
+                                    style={{ cursor: "pointer" }}
+                                  >
+                                    <td className="py-3 px-3 text-dark fw-medium">
+                                      {exc.createdBy?.name || "Unknown Teacher"}
+                                    </td>
+                                    <td className="py-3 px-3 text-dark">
+                                      {[shortType, subj].filter(Boolean).join(" · ")}
+                                    </td>
+                                    <td className="py-3 px-3 text-nowrap text-dark">
+                                      {formatShortDate(exc.exceptionDate)}
+                                    </td>
+                                    {activeTab === "history" && (
+                                      <td className="py-3 px-3 text-nowrap">
+                                        <span
+                                          className="badge"
+                                          style={{
+                                            backgroundColor: statusColor.bg,
+                                            color: statusColor.text,
+                                            border: `1px solid ${statusColor.border}`,
+                                          }}
+                                        >
+                                          {exc.status}
+                                        </span>
+                                      </td>
+                                    )}
+                                    <td className="py-3 px-3 text-end text-nowrap">
+                                      <div className="d-inline-flex gap-2">
+                                        {activeTab === "history" &&
+                                          exc.type === "CANCELLED" &&
+                                          exc.status === "APPROVED" &&
+                                          exc.slot_id &&
+                                          !exc.reassignedExceptionId && (
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                openAssignSubstituteModal(exc);
+                                              }}
+                                              disabled={actionLoading}
+                                              className="btn btn-sm btn-outline-primary fw-semibold px-2"
+                                              style={{ borderRadius: "8px" }}
+                                            >
+                                              <FaUserPlus className="me-1" />
+                                              Assign Substitute
+                                            </button>
+                                          )}
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            selectExceptionForReview(exc._id);
+                                          }}
+                                          className="btn btn-sm btn-light border fw-semibold px-3"
+                                          style={{ borderRadius: "8px" }}
+                                        >
+                                          {activeTab === "pending" ? "Review" : "View"}
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                      <Pagination
+                        page={currentPage}
+                        totalPages={totalPages}
+                        setPage={setCurrentPage}
+                      />
+                    </div>
+
+                    {/* Right: Review / Decision Panel */}
+                    {selectedException && (
+                      <div className="hod-review-card" ref={reviewPanelRef}>
+                        <div className="mb-3">
+                          {selectedException.status === "PENDING" ? (
+                            <div
+                              className="px-3 py-1 rounded-pill small fw-semibold d-inline-flex align-items-center gap-2"
+                              style={{
+                                background: "#fef3c7",
+                                color: "#92400e",
+                                width: "100%",
+                              }}
+                            >
+                              <span>•</span>
+                              <span>Needs your decision</span>
+                            </div>
+                          ) : (
+                            <div
+                              className="px-3 py-1 rounded-pill small fw-semibold d-inline-flex align-items-center gap-2"
+                              style={{
+                                background: (STATUS_COLORS[selectedException.status] || STATUS_COLORS.PENDING).bg,
+                                color: (STATUS_COLORS[selectedException.status] || STATUS_COLORS.PENDING).text,
+                                width: "100%",
+                              }}
+                            >
+                              <span>{selectedException.status}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <h5 className="fw-bold text-dark mb-1">
+                          {[
+                            EXCEPTION_TYPES[selectedException.type] || selectedException.type,
+                            subjectOrScope(selectedException),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </h5>
+
+                        <div className="small text-muted mb-1">
+                          {formatLongDayDate(selectedException.exceptionDate)}
+                          {(selectedException.slot_id?.startTime ||
+                            selectedException.extraSlot?.startTime) &&
+                            ` · ${
+                              selectedException.slot_id?.startTime ||
+                              selectedException.extraSlot?.startTime
+                            }–${
+                              selectedException.slot_id?.endTime ||
+                              selectedException.extraSlot?.endTime
+                            }`}
+                        </div>
+                        <div className="small text-dark fw-medium mb-3">
+                          {selectedException.createdBy?.name || "Unknown Teacher"}
+                          {selectedException.timetable_id?.name
+                            ? ` · ${selectedException.timetable_id.name}`
+                            : ""}
+                        </div>
+
+                        {selectedException.reason && (
+                          <div
+                            className="p-2 px-3 rounded mb-3 small text-dark"
+                            style={{
+                              background: "#f8fafc",
+                              border: "1px solid #e2e8f0",
+                              fontStyle: "italic",
+                            }}
+                          >
+                            &ldquo;{selectedException.reason}&rdquo;
+                          </div>
+                        )}
+
+                        {renderExceptionDetails(selectedException, {
+                          showActionBy: selectedException.status !== "PENDING",
+                        })}
+
+                        {selectedException.status === "PENDING" &&
+                          selectedException.type === "CANCELLED" && (
+                            <div
+                              className="p-2 px-3 rounded small mb-3 mt-2"
+                              style={{
+                                background: "#eff6ff",
+                                border: "1px solid #bfdbfe",
+                                color: "#1e40af",
+                              }}
+                            >
+                              If approved, this class is cancelled. You can then assign a substitute.
+                            </div>
+                          )}
+
+                        {selectedException.status === "PENDING" &&
+                          selectedException.type === "HOLIDAY" &&
+                          !selectedException.slot_id && (
+                            <div
+                              className="p-2 px-3 rounded small mb-3 mt-2"
+                              style={{
+                                background: "#fef3c7",
+                                border: "1px solid #fde68a",
+                                color: "#92400e",
+                              }}
+                            >
+                              Full-Day Holiday: affects ALL teachers &amp; classes in this timetable and blocks attendance.
+                            </div>
+                          )}
+
+                        {selectedException.status === "REJECTED" &&
+                          selectedException.rejectionReason && (
+                            <div className="alert alert-danger py-2 px-3 small mt-2">
+                              <strong>Rejection Reason:</strong>{" "}
+                              {selectedException.rejectionReason}
+                            </div>
+                          )}
+
+                        {selectedException.status === "WITHDRAWN" &&
+                          selectedException.withdrawalReason && (
+                            <div className="alert alert-secondary py-2 px-3 small mt-2">
+                              <strong>Withdrawal Reason:</strong>{" "}
+                              {selectedException.withdrawalReason}
+                            </div>
+                          )}
+
+                        {selectedException.status === "PENDING" ? (
+                          <div className="mt-3">
+                            <label className="form-label small fw-semibold text-muted mb-1">
+                              Rejection reason (only to reject)
+                            </label>
+                            <textarea
+                              ref={inlineRejectRef}
+                              className="form-control mb-3"
+                              rows="2"
+                              placeholder="Enter reason if rejecting..."
+                              value={inlineRejectReason}
+                              onChange={(e) => setInlineRejectReason(e.target.value)}
+                              style={{
+                                borderRadius: "10px",
+                                border: "1px solid #cbd5e1",
+                              }}
+                            />
+                            <div className="d-flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openApproveModal(selectedException._id)}
+                                disabled={actionLoading}
+                                className="btn fw-bold text-white px-4"
+                                style={{
+                                  background: "#2563eb",
+                                  borderRadius: "10px",
+                                }}
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleReject(
+                                    selectedException._id,
+                                    inlineRejectReason,
+                                  )
+                                }
+                                disabled={actionLoading}
+                                className="btn btn-light border fw-semibold px-3"
+                                style={{ borderRadius: "10px" }}
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          selectedException.type === "CANCELLED" &&
+                          selectedException.status === "APPROVED" &&
+                          selectedException.slot_id &&
+                          !selectedException.reassignedExceptionId && (
+                            <div className="mt-3">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openAssignSubstituteModal(selectedException)
+                                }
+                                disabled={actionLoading}
+                                className="btn btn-outline-primary fw-semibold px-3"
+                                style={{ borderRadius: "10px" }}
+                              >
+                                <FaUserPlus className="me-1" />
+                                Assign Substitute
+                              </button>
+                            </div>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      </div>
 
       {/* Approve Confirmation Modal */}
       <AnimatePresence>

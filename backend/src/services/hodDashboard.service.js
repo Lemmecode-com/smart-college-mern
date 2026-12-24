@@ -197,11 +197,21 @@ exports.getHodDashboardData = async (arg1, arg2) => {
   }
 
   // 5. Action Required metrics
-  const pendingExceptions = await TimetableException.countDocuments({
+  const departmentTimetables = await Timetable.find({
     college_id: collegeId,
     department_id: departmentId,
-    status: "PENDING",
-  });
+  }).select("_id");
+  const departmentTimetableIds = departmentTimetables.map((t) => t._id);
+
+  const pendingExceptions =
+    departmentTimetableIds.length === 0
+      ? 0
+      : await TimetableException.countDocuments({
+          college_id: collegeId,
+          timetable_id: { $in: departmentTimetableIds },
+          status: "PENDING",
+          isActive: true,
+        });
 
   const pendingDraftTimetables = draftCount;
 

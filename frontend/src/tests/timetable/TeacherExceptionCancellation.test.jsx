@@ -166,10 +166,13 @@ describe("Teacher Exception Class/Day Selection & HOD Substitute Assignment", ()
     });
 
     mock.onPost("/timetable/tt-1/exceptions").reply(201, { success: true });
-    mock.onPost("/timetable/tt-1/exceptions/bulk").reply(201, {
-      success: true,
-      data: { successCount: 2, failedCount: 0, failures: [] },
-    });
+    mock.onPost("/timetable/tt-1/exceptions/bulk")
+      .replyOnce(400, { message: "Temporary validation error" })
+      .onPost("/timetable/tt-1/exceptions/bulk")
+      .reply(201, {
+        success: true,
+        data: { successCount: 2, failedCount: 0, failures: [] },
+      });
 
     await act(async () => {
       root.render(
@@ -211,7 +214,34 @@ describe("Teacher Exception Class/Day Selection & HOD Substitute Assignment", ()
       reason: "Doctor visit",
     });
 
-    // Switch to Entire Day(s) -> auto-selects both slots and calls bulk endpoint
+    // Double-submit guard: a 2nd submit on the same mount while redirecting is ignored
+    await act(async () => {
+      container.querySelector("form").dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true })
+      );
+      await flushPromises();
+    });
+    expect(mock.history.post).toHaveLength(1);
+
+    // Fresh mount for the second case (Entire Day(s) + failure recovery)
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+
+    await act(async () => {
+      root.render(
+        <AuthContext.Provider value={{ user: teacherUser, isAuthenticated: true }}>
+          <CreateException />
+        </AuthContext.Provider>
+      );
+      await flushPromises();
+    });
+
+    await setInput(container.querySelector('input[name="exceptionDate"]'), "2026-12-21");
+    await flushPromises();
+
+    // Switch to Entire Day(s) -> auto-selects both slots
     const entireDayBtn = Array.from(container.querySelectorAll("button")).find((b) =>
       b.textContent.includes("Entire Day(s)")
     );
@@ -221,7 +251,19 @@ describe("Teacher Exception Class/Day Selection & HOD Substitute Assignment", ()
     });
 
     expect(container.textContent).toContain("Your Scheduled Classes (2 selected)");
+    await setInput(container.querySelector('textarea[name="reason"]'), "Conference leave");
 
+    // Failed submit must re-enable the submit button for retry
+    await act(async () => {
+      container.querySelector("form").dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true })
+      );
+      await flushPromises();
+    });
+    const submitBtn = container.querySelector('button[type="submit"]');
+    expect(submitBtn.disabled).toBe(false);
+
+    // Retry succeeds and calls bulk endpoint
     await act(async () => {
       container.querySelector("form").dispatchEvent(
         new Event("submit", { bubbles: true, cancelable: true })
@@ -229,11 +271,11 @@ describe("Teacher Exception Class/Day Selection & HOD Substitute Assignment", ()
       await flushPromises();
     });
 
-    const bulkPost = mock.history.post.find((r) =>
+    const bulkPosts = mock.history.post.filter((r) =>
       r.url.includes("/exceptions/bulk")
     );
-    expect(bulkPost).toBeDefined();
-    const bulkBody = JSON.parse(bulkPost.data);
+    expect(bulkPosts).toHaveLength(2);
+    const bulkBody = JSON.parse(bulkPosts[1].data);
     expect(bulkBody.exceptions.map((e) => e.slot_id)).toEqual(["slot-1", "slot-2"]);
   });
 

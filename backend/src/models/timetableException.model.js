@@ -262,6 +262,7 @@ TimetableExceptionSchema.index({
 });
 
 // Prevent duplicate active pending/approved exceptions for the same timetable slot and date.
+// Include extraSlot.startTime so multiple non-overlapping EXTRA classes can exist on the same date.
 TimetableExceptionSchema.index(
   {
     college_id: 1,
@@ -269,9 +270,10 @@ TimetableExceptionSchema.index(
     slot_id: 1,
     exceptionDate: 1,
     type: 1,
+    "extraSlot.startTime": 1,
   },
   {
-    name: "idx_exception_unique_pending_approved",
+    name: "idx_exception_unique_pending_approved_v2",
     unique: true,
     partialFilterExpression: {
       status: { $in: ["PENDING", "APPROVED"] },

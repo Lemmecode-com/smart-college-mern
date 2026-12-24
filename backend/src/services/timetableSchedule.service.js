@@ -160,12 +160,15 @@ function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
   const dateStr = formatDate(date);
   const allRelevantExceptions = [...dateExceptions, ...slotExceptions];
   const slotIdStr = slot?._id ? slot._id.toString() : null;
-  const hasSubstituteForSlot = allRelevantExceptions.some(
+  const activeSubstituteExceptions = allRelevantExceptions.filter(
     (exc) =>
       exc.type === "TEACHER_CHANGE" &&
+      exc.isActive !== false &&
+      (!exc.status || ["APPROVED", "COMPLETED"].includes(exc.status)) &&
+      (!exc.exceptionDate || formatDate(exc.exceptionDate) === dateStr) &&
       exc.slot_id &&
       slotIdStr &&
-      exc.slot_id._id.toString() === slotIdStr,
+      (exc.slot_id._id || exc.slot_id).toString() === slotIdStr,
   );
   const sortedExceptions = sortExceptionsByPriority(allRelevantExceptions);
 
@@ -197,15 +200,23 @@ function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
         }
         break;
 
-      case "CANCELLED":
-        // Skip cancelled state if a substitute teacher has been assigned for this slot+date
-        if (exc.reassignedExceptionId || hasSubstituteForSlot) {
+      case "CANCELLED": {
+        // Skip cancelled state only if the linked (or active) substitute TEACHER_CHANGE is present and active
+        const linkedSubstituteId = exc.reassignedExceptionId
+          ? (exc.reassignedExceptionId._id || exc.reassignedExceptionId).toString()
+          : null;
+        const hasValidSubstitute = linkedSubstituteId
+          ? activeSubstituteExceptions.some(
+              (sub) => sub._id && sub._id.toString() === linkedSubstituteId,
+            )
+          : activeSubstituteExceptions.length > 0;
+        if (hasValidSubstitute) {
           break;
         }
         // Check if this exception applies to this specific slot
         if (
           !exc.slot_id ||
-          (slotIdStr && exc.slot_id._id.toString() === slotIdStr)
+          (slotIdStr && (exc.slot_id._id || exc.slot_id).toString() === slotIdStr)
         ) {
           resultSlot.status = SLOT_STATUS.CANCELLED;
           resultSlot.exception = {
@@ -219,6 +230,7 @@ function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
           };
         }
         break;
+      }
 
       case "RESCHEDULED":
         // Check if this is the original slot being rescheduled
@@ -254,7 +266,13 @@ function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
 
       case "TEACHER_CHANGE":
         // Update teacher for this date (restores SCHEDULED status if overriding CANCELLED)
-        if (exc.slot_id && slotIdStr && exc.slot_id._id.toString() === slotIdStr) {
+        if (
+          exc.isActive !== false &&
+          (!exc.status || ["APPROVED", "COMPLETED"].includes(exc.status)) &&
+          exc.slot_id &&
+          slotIdStr &&
+          (exc.slot_id._id || exc.slot_id).toString() === slotIdStr
+        ) {
           resultSlot.status = SLOT_STATUS.SCHEDULED;
           resultSlot.exception = {
             ...(resultSlot.exception || {}),
@@ -667,7 +685,7 @@ exports.getTodaySchedule = async (timetableId, collegeId = null) => {
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
 
-    const result = await this.generateSchedule(timetableId, today, tomorrow, {}, collegeId);
+    const result = await exports.generateSchedule(timetableId, today, tomorrow, {}, collegeId);
 
     if (!result || result.schedule.length === 0) {
       return {
@@ -694,7 +712,7 @@ exports.getTodaySchedule = async (timetableId, collegeId = null) => {
  * @param {string} timetableId - Timetable ID
  * @returns {Object} Weekly schedule
  */
-exports.getWeeklySchedule = async (timetableId) => {
+exports.getWeeklySchedule = async (timetableId, collegeId = null) => {
   try {
     const today = parseLocalDateSafe(new Date());
     const dayOfWeek = today.getDay();
@@ -709,7 +727,7 @@ exports.getWeeklySchedule = async (timetableId) => {
     const sunday = new Date(monday);
     sunday.setDate(monday.getDate() + 6);
 
-    return await this.generateSchedule(timetableId, monday, sunday);
+    return await exports.generateSchedule(timetableId, monday, sunday, {}, collegeId);
   } catch (error) {
     console.error("Get weekly schedule failed:", error.message);
     throw error;
@@ -734,7 +752,7 @@ exports.getTeacherSchedule = async (
   endDate,
 ) => {
   try {
-    const result = await this.generateSchedule(timetableId, startDate, endDate);
+    const result = await exports.generateSchedule(timetableId, startDate, endDate);
 
     // Filter slots by teacher
     const filteredSchedule = result.schedule
@@ -786,7 +804,7 @@ exports.getTeacherSchedule = async (
  */
 exports.getStudentSchedule = async (timetableId, startDate, endDate) => {
   try {
-    return await this.generateSchedule(timetableId, startDate, endDate);
+    return await exports.generateSchedule(timetableId, startDate, endDate);
   } catch (error) {
     console.error("Get student schedule failed:", error.message);
     throw error;
@@ -805,7 +823,7 @@ exports.getStudentSchedule = async (timetableId, startDate, endDate) => {
  */
 exports.getScheduleStatistics = async (timetableId, startDate, endDate) => {
   try {
-    const result = await this.generateSchedule(timetableId, startDate, endDate);
+    const result = await exports.generateSchedule(timetableId, startDate, endDate);
 
     // Calculate subject-wise statistics
     const subjectStats = {};

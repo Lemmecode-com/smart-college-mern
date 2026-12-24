@@ -565,26 +565,6 @@ export const navigationConfig = {
         ],
       },
       {
-        id: "manage-exceptions",
-        title: "Manage Exceptions",
-        icon: FaExclamationTriangle,
-        defaultOpen: true,
-        items: [
-          {
-            path: "/timetable/create/exceptions",
-            icon: FaPlus,
-            label: "Add Exception",
-            exact: true,
-          },
-          {
-            path: "/timetable/exceptions",
-            icon: FaListOl,
-            label: "Exceptions",
-            exact: true,
-          },
-        ],
-      },
-      {
         id: "sessions-teacher",
         title: "Attendance Sessions",
         icon: FaClipboardList,
@@ -622,6 +602,26 @@ export const navigationConfig = {
             path: "/attendance/report",
             icon: FaChartLine,
             label: "Attendance Report",
+            exact: true,
+          },
+        ],
+      },
+      {
+        id: "manage-exceptions",
+        title: "Exceptions",
+        icon: FaExclamationTriangle,
+        defaultOpen: true,
+        items: [
+          {
+            path: "/timetable/create/exceptions",
+            icon: FaPlus,
+            label: "New Request",
+            exact: true,
+          },
+          {
+            path: "/timetable/exceptions",
+            icon: FaListOl,
+            label: "My Requests",
             exact: true,
           },
         ],
@@ -1444,24 +1444,6 @@ export const navigationConfig = {
             label: "Create Timetable",
             exact: true,
           },
-          {
-            path: "/hod/exception-approvals",
-            icon: FaExclamationTriangle,
-            label: "Exception Approvals",
-            exact: true,
-          },
-          {
-            path: "/timetable/create/exceptions",
-            icon: FaPlus,
-            label: "Holidays & Exceptions",
-            exact: true,
-          },
-          {
-            path: "/timetable/exceptions",
-            icon: FaListOl,
-            label: "My Exceptions",
-            exact: true,
-          },
         ],
       },
       {
@@ -1498,7 +1480,32 @@ export const navigationConfig = {
           },
         ],
       },
-
+      {
+        id: "hod-exceptions",
+        title: "Exceptions",
+        icon: FaExclamationTriangle,
+        defaultOpen: true,
+        items: [
+          {
+            path: "/hod/exception-approvals",
+            icon: FaExclamationTriangle,
+            label: "Approvals",
+            exact: true,
+          },
+          {
+            path: "/timetable/create/exceptions",
+            icon: FaPlus,
+            label: "Add Holiday / Change",
+            exact: true,
+          },
+          {
+            path: "/timetable/exceptions",
+            icon: FaListOl,
+            label: "My Entries",
+            exact: true,
+          },
+        ],
+      },
       {
         id: "hod-notifications",
         title: "Notifications",

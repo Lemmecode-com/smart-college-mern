@@ -21,6 +21,7 @@ const {
   parseLocalDateSafe,
   getDayName,
   formatDate,
+  getISTDayBounds,
 } = require("../utils/date.utils");
 const { assertTimetableMutable } = require("../utils/timetableLifecycle.util");
 
@@ -258,8 +259,11 @@ const NON_EDITABLE_EXCEPTION_STATUSES = new Set([
   "COMPLETED",
 ]);
 
-const TIMETABLE_EXCEPTION_UNIQUE_INDEX_NAME =
+const LEGACY_TIMETABLE_EXCEPTION_UNIQUE_INDEX_NAME =
   "idx_exception_unique_pending_approved";
+
+const TIMETABLE_EXCEPTION_UNIQUE_INDEX_NAME =
+  "idx_exception_unique_pending_approved_v2";
 
 function duplicateExceptionError() {
   return new AppError(
@@ -274,7 +278,10 @@ function isTimetableExceptionDuplicateError(error) {
     return false;
   }
 
-  if (error.indexName === TIMETABLE_EXCEPTION_UNIQUE_INDEX_NAME) {
+  if (
+    error.indexName === TIMETABLE_EXCEPTION_UNIQUE_INDEX_NAME ||
+    error.indexName === LEGACY_TIMETABLE_EXCEPTION_UNIQUE_INDEX_NAME
+  ) {
     return true;
   }
 
@@ -287,6 +294,325 @@ function isTimetableExceptionDuplicateError(error) {
     keyPattern.exceptionDate === 1 &&
     keyPattern.type === 1
   );
+}
+
+function buildExceptionDuplicateQuery({
+  collegeId,
+  timetableId,
+  slotId,
+  exceptionDate,
+  type,
+  extraSlot,
+}) {
+  const query = {
+    college_id: collegeId,
+    timetable_id: timetableId,
+    slot_id: slotId || null,
+    exceptionDate: parseLocalDateSafe(exceptionDate),
+    type,
+    status: { $in: ["PENDING", "APPROVED"] },
+    isActive: true,
+  };
+  if (type === "EXTRA" && extraSlot?.startTime) {
+    query["extraSlot.startTime"] = extraSlot.startTime;
+  }
+  return query;
+}
+
+const CONFLICT_CHECKED_EXCEPTION_TYPES = new Set([
+  "EXTRA",
+  "TEACHER_CHANGE",
+  "ROOM_CHANGE",
+]);
+
+async function validateExceptionSchedulingConflicts({
+  type,
+  exceptionDate,
+  slotId,
+  extraSlot,
+  newRoom,
+  substituteTeacher,
+  collegeId,
+  timetable,
+  acceptedBulkItems = null,
+  excludeExceptionId = null,
+}) {
+  if (!CONFLICT_CHECKED_EXCEPTION_TYPES.has(type)) {
+    return null;
+  }
+
+  let startTime = null;
+  let endTime = null;
+  let teacherToCheck = null;
+  let roomToCheck = null;
+
+  if (type === "EXTRA" && extraSlot) {
+    startTime = extraSlot.startTime || null;
+    endTime = extraSlot.endTime || null;
+    teacherToCheck = extraSlot.teacher_id || null;
+    roomToCheck = extraSlot.room
+      ? String(extraSlot.room).trim().toUpperCase()
+      : null;
+  } else if ((type === "TEACHER_CHANGE" || type === "ROOM_CHANGE") && slotId) {
+    const slot = await TimetableSlot.findOne({
+      _id: slotId,
+      timetable_id: timetable._id,
+      college_id: collegeId,
+    });
+    if (slot) {
+      startTime = slot.startTime || null;
+      endTime = slot.endTime || null;
+    }
+    if (type === "TEACHER_CHANGE") {
+      teacherToCheck = substituteTeacher || null;
+    } else if (type === "ROOM_CHANGE" && newRoom) {
+      roomToCheck = String(newRoom).trim().toUpperCase();
+    }
+  }
+
+  if (!startTime || !endTime || (!teacherToCheck && !roomToCheck)) {
+    return null;
+  }
+
+  const bounds = getISTDayBounds(exceptionDate);
+  if (!bounds) {
+    return null;
+  }
+
+  const { istDateStr: dateKey, dayName, start, end } = bounds;
+
+  if (teacherToCheck && Array.isArray(acceptedBulkItems)) {
+    const bulkTeacherConflict = acceptedBulkItems.some(
+      (item) =>
+        item.dateKey === dateKey &&
+        item.teacherId &&
+        String(item.teacherId) === String(teacherToCheck) &&
+        item.startTime < endTime &&
+        item.endTime > startTime,
+    );
+    if (bulkTeacherConflict) {
+      throw new AppError(
+        "Teacher is already assigned to another class in this bulk request at this time",
+        409,
+        "TEACHER_CONFLICT",
+      );
+    }
+  }
+
+  if (roomToCheck && Array.isArray(acceptedBulkItems)) {
+    const bulkRoomConflict = acceptedBulkItems.some(
+      (item) =>
+        item.dateKey === dateKey &&
+        item.room &&
+        item.room === roomToCheck &&
+        item.startTime < endTime &&
+        item.endTime > startTime,
+    );
+    if (bulkRoomConflict) {
+      throw new AppError(
+        `Room "${roomToCheck}" is already booked in this bulk request at this time`,
+        409,
+        "ROOM_CONFLICT",
+      );
+    }
+  }
+
+  const ttQuery = Timetable.find({
+    college_id: collegeId,
+    status: "PUBLISHED",
+  });
+  const activeTimetables = ttQuery
+    ? (await (typeof ttQuery.select === "function"
+        ? ttQuery.select("_id academicYear semester")
+        : ttQuery)) || []
+    : [];
+
+  if (activeTimetables.length > 0) {
+    const activeTimetableIds = activeTimetables.map((t) => t._id);
+    const teacherContextTimetableIds = activeTimetables
+      .filter(
+        (t) =>
+          (!timetable.academicYear ||
+            t.academicYear === timetable.academicYear) &&
+          (timetable.semester === undefined ||
+            t.semester === timetable.semester),
+      )
+      .map((t) => t._id);
+
+    const excQuery = TimetableException.find({
+      college_id: collegeId,
+      timetable_id: { $in: activeTimetableIds },
+      exceptionDate: { $gte: start, $lt: end },
+      type: { $in: ["EXTRA", "TEACHER_CHANGE", "ROOM_CHANGE", "CANCELLED"] },
+      status: { $in: ["APPROVED", "COMPLETED"] },
+      isActive: true,
+      ...(excludeExceptionId ? { _id: { $ne: excludeExceptionId } } : {}),
+    });
+    const approvedExceptions = excQuery
+      ? (await (typeof excQuery.populate === "function"
+          ? excQuery.populate("slot_id", "startTime endTime")
+          : excQuery)) || []
+      : [];
+
+    const activeTeacherChangeIds = new Set();
+    const activeTeacherChangeSlotIds = new Set();
+    const excludedTeacherSlotIds = new Set(slotId ? [String(slotId)] : []);
+    const excludedRoomSlotIds = new Set(slotId ? [String(slotId)] : []);
+    const cancelledTimetableIds = new Set();
+
+    for (const exc of approvedExceptions) {
+      const excSlotId = exc.slot_id
+        ? String(exc.slot_id._id || exc.slot_id)
+        : null;
+      if (exc.type === "TEACHER_CHANGE" && exc.status === "APPROVED") {
+        activeTeacherChangeIds.add(String(exc._id));
+        if (excSlotId) {
+          activeTeacherChangeSlotIds.add(excSlotId);
+          excludedTeacherSlotIds.add(excSlotId);
+        }
+      } else if (exc.type === "ROOM_CHANGE" && exc.status === "APPROVED" && excSlotId) {
+        excludedRoomSlotIds.add(excSlotId);
+      }
+    }
+
+    for (const exc of approvedExceptions) {
+      if (exc.type !== "CANCELLED") continue;
+      const excSlotId = exc.slot_id
+        ? String(exc.slot_id._id || exc.slot_id)
+        : null;
+      const reassignedId = exc.reassignedExceptionId
+        ? String(exc.reassignedExceptionId._id || exc.reassignedExceptionId)
+        : null;
+      const hasActiveSubstitute =
+        (reassignedId && activeTeacherChangeIds.has(reassignedId)) ||
+        (excSlotId && activeTeacherChangeSlotIds.has(excSlotId));
+      const isEffectiveCancelled =
+        exc.status === "APPROVED" ||
+        (exc.status === "COMPLETED" && Boolean(reassignedId));
+
+      if (!isEffectiveCancelled || hasActiveSubstitute) continue;
+
+      if (excSlotId) {
+        excludedTeacherSlotIds.add(excSlotId);
+        excludedRoomSlotIds.add(excSlotId);
+      } else if (exc.timetable_id) {
+        cancelledTimetableIds.add(String(exc.timetable_id));
+      }
+    }
+
+    const effectiveTeacherTimetableIds = teacherContextTimetableIds.filter(
+      (id) => !cancelledTimetableIds.has(String(id)),
+    );
+    const effectiveRoomTimetableIds = activeTimetableIds.filter(
+      (id) => !cancelledTimetableIds.has(String(id)),
+    );
+
+    if (teacherToCheck && effectiveTeacherTimetableIds.length > 0) {
+      const excludedTeacherSlots = [...excludedTeacherSlotIds];
+      const slotTeacherConflict = await TimetableSlot.findOne({
+        college_id: collegeId,
+        timetable_id: { $in: effectiveTeacherTimetableIds },
+        teacher_id: teacherToCheck,
+        day: dayName,
+        startTime: { $lt: endTime },
+        endTime: { $gt: startTime },
+        ...(excludedTeacherSlots.length > 0
+          ? { _id: { $nin: excludedTeacherSlots } }
+          : {}),
+      });
+      if (slotTeacherConflict) {
+        throw new AppError(
+          "Teacher is already assigned to another class at this time",
+          409,
+          "TEACHER_CONFLICT",
+        );
+      }
+    }
+
+    if (roomToCheck && effectiveRoomTimetableIds.length > 0) {
+      const excludedRoomSlots = [...excludedRoomSlotIds];
+      const slotRoomConflict = await TimetableSlot.findOne({
+        college_id: collegeId,
+        timetable_id: { $in: effectiveRoomTimetableIds },
+        room: roomToCheck,
+        day: dayName,
+        startTime: { $lt: endTime },
+        endTime: { $gt: startTime },
+        ...(excludedRoomSlots.length > 0
+          ? { _id: { $nin: excludedRoomSlots } }
+          : {}),
+      });
+      if (slotRoomConflict) {
+        throw new AppError(
+          `Room "${roomToCheck}" is already booked at this time`,
+          409,
+          "ROOM_CONFLICT",
+        );
+      }
+    }
+
+    for (const exc of approvedExceptions) {
+      if (exc.type === "CANCELLED") continue;
+      const excStart =
+        exc.type === "EXTRA"
+          ? exc.extraSlot?.startTime
+          : exc.slot_id?.startTime;
+      const excEnd =
+        exc.type === "EXTRA" ? exc.extraSlot?.endTime : exc.slot_id?.endTime;
+
+      if (!excStart || !excEnd || !(excStart < endTime && excEnd > startTime)) {
+        continue;
+      }
+
+      const excSlotId = exc.slot_id
+        ? String(exc.slot_id._id || exc.slot_id)
+        : null;
+      const isSameSlot = slotId && excSlotId && excSlotId === String(slotId);
+
+      if (teacherToCheck && !isSameSlot) {
+        const excTeacherId =
+          exc.type === "EXTRA"
+            ? exc.extraSlot?.teacher_id
+            : exc.type === "TEACHER_CHANGE"
+              ? exc.substituteTeacher
+              : null;
+        if (excTeacherId && String(excTeacherId) === String(teacherToCheck)) {
+          throw new AppError(
+            "Teacher is already assigned to another class at this time",
+            409,
+            "TEACHER_CONFLICT",
+          );
+        }
+      }
+
+      if (roomToCheck && !isSameSlot) {
+        const excRoom =
+          exc.type === "EXTRA"
+            ? exc.extraSlot?.room
+            : exc.type === "ROOM_CHANGE"
+              ? exc.newRoom
+              : null;
+        const normalizedExcRoom = excRoom
+          ? String(excRoom).trim().toUpperCase()
+          : null;
+        if (normalizedExcRoom && normalizedExcRoom === roomToCheck) {
+          throw new AppError(
+            `Room "${roomToCheck}" is already booked at this time`,
+            409,
+            "ROOM_CONFLICT",
+          );
+        }
+      }
+    }
+  }
+
+  return {
+    dateKey,
+    startTime,
+    endTime,
+    teacherId: teacherToCheck ? String(teacherToCheck) : null,
+    room: roomToCheck,
+  };
 }
 
 /* =========================================================
@@ -365,52 +691,28 @@ exports.createException = async (req, res, next) => {
     }
 
     // 6️⃣ Run conflict validation
-    if (type === "EXTRA" || type === "RESCHEDULED") {
-      const conflictDate =
-        type === "RESCHEDULED" ? rescheduledTo : exceptionDate;
-      const teacherToCheck =
-        type === "EXTRA" ? extraSlot.teacher_id : substituteTeacher;
-      const timeToCheck =
-        type === "EXTRA"
-          ? { start: extraSlot.startTime, end: extraSlot.endTime }
-          : null;
+    if (type === "RESCHEDULED") {
+      const conflictDate = rescheduledTo;
+      const teacherToCheck = substituteTeacher;
+      const timeToCheck = null;
 
       if (teacherToCheck && timeToCheck) {
-         const hasConflict =
-           await exceptionValidationService.checkTeacherConflict(
-             teacherToCheck,
-             conflictDate,
-             timeToCheck.start,
-             timeToCheck.end,
-             req.college_id,
-             timetable.academicYear,
-             timetable.semester,
-           );
+        const hasConflict =
+          await exceptionValidationService.checkTeacherConflict(
+            teacherToCheck,
+            conflictDate,
+            timeToCheck.start,
+            timeToCheck.end,
+            req.college_id,
+            timetable.academicYear,
+            timetable.semester,
+          );
 
         if (hasConflict) {
           throw new AppError(
             "Teacher is already assigned to another class at this time",
             409,
             "TEACHER_CONFLICT",
-          );
-        }
-      }
-
-      // Check room conflict for EXTRA classes
-      if (type === "EXTRA" && extraSlot.room) {
-        const roomConflict = await exceptionValidationService.checkRoomConflict(
-          extraSlot.room,
-          conflictDate,
-          extraSlot.startTime,
-          extraSlot.endTime,
-          req.college_id,
-        );
-
-        if (roomConflict) {
-          throw new AppError(
-            `Room "${extraSlot.room}" is already booked at this time`,
-            409,
-            "ROOM_CONFLICT",
           );
         }
       }
@@ -428,16 +730,28 @@ exports.createException = async (req, res, next) => {
       slotId: slot_id || null,
     });
 
-    // 8️⃣ Check for duplicate exceptions
-    const existingException = await TimetableException.findOne({
-      college_id: req.college_id,
-      timetable_id: timetableId,
-      slot_id: slot_id || null,
-      exceptionDate: parseLocalDateSafe(exceptionDate),
+    await validateExceptionSchedulingConflicts({
       type,
-      status: { $in: ["PENDING", "APPROVED"] },
-      isActive: true,
+      exceptionDate,
+      slotId: slot_id || null,
+      extraSlot,
+      newRoom,
+      substituteTeacher,
+      collegeId: req.college_id,
+      timetable,
     });
+
+    // 8️⃣ Check for duplicate exceptions
+    const existingException = await TimetableException.findOne(
+      buildExceptionDuplicateQuery({
+        collegeId: req.college_id,
+        timetableId,
+        slotId: slot_id,
+        exceptionDate,
+        type,
+        extraSlot,
+      }),
+    );
 
     if (existingException) {
       throw new AppError(
@@ -624,6 +938,7 @@ exports.createBulkExceptions = async (req, res, next) => {
       success: [],
       failed: [],
     };
+    const acceptedBulkItems = [];
 
     for (const exc of exceptions) {
       try {
@@ -657,15 +972,16 @@ exports.createBulkExceptions = async (req, res, next) => {
           actor,
         });
 
-        const existing = await TimetableException.findOne({
-          college_id: req.college_id,
-          timetable_id: timetableId,
-          slot_id: slot_id || null,
-          exceptionDate: parseLocalDateSafe(exceptionDate),
-          type,
-          status: { $in: ["PENDING", "APPROVED"] },
-          isActive: true,
-        });
+        const existing = await TimetableException.findOne(
+          buildExceptionDuplicateQuery({
+            collegeId: req.college_id,
+            timetableId,
+            slotId: slot_id,
+            exceptionDate,
+            type,
+            extraSlot,
+          }),
+        );
 
         if (existing) {
           results.failed.push({
@@ -685,6 +1001,18 @@ exports.createBulkExceptions = async (req, res, next) => {
           departmentId: timetable.department_id,
           timetableId,
           slotId: (exc.slot_id || null),
+        });
+
+        const conflictSummary = await validateExceptionSchedulingConflicts({
+          type: exc.type,
+          exceptionDate: exc.exceptionDate,
+          slotId: exc.slot_id || null,
+          extraSlot: exc.extraSlot,
+          newRoom: exc.newRoom,
+          substituteTeacher: exc.substituteTeacher,
+          collegeId: req.college_id,
+          timetable,
+          acceptedBulkItems,
         });
 
         const initialStatus = actor.isAuthority ? "APPROVED" : "PENDING";
@@ -720,6 +1048,10 @@ exports.createBulkExceptions = async (req, res, next) => {
             continue;
           }
           throw error;
+        }
+
+        if (conflictSummary) {
+          acceptedBulkItems.push(conflictSummary);
         }
 
         // 🔔 NOTIFICATION: Notify HOD only for regular teacher PENDING requests
@@ -1583,6 +1915,18 @@ exports.approveException = async (req, res, next) => {
     // 4️ Revalidate all business references before transition
     await validateExceptionForApproval(exceptionId, req.college_id);
 
+    await validateExceptionSchedulingConflicts({
+      type: exception.type,
+      exceptionDate: exception.exceptionDate,
+      slotId: exception.slot_id || null,
+      extraSlot: exception.extraSlot,
+      newRoom: exception.newRoom,
+      substituteTeacher: exception.substituteTeacher,
+      collegeId: req.college_id,
+      timetable,
+      excludeExceptionId: exception._id,
+    });
+
     const existingDuplicateException = await TimetableException.findOne({
       _id: { $ne: exceptionId },
       college_id: req.college_id,
@@ -1984,6 +2328,8 @@ exports.getPendingApprovals = async (req, res, next) => {
           select: "name code"
         }
       })
+      .populate("extraSlot.subject_id", "name code")
+      .populate("extraSlot.teacher_id", "name")
       .populate("createdBy", "name email")
       .populate("substituteTeacher", "name")
       .populate("rescheduledSlotId", "day startTime endTime")
@@ -2165,6 +2511,8 @@ exports.getApprovalHistory = async (req, res, next) => {
           select: "name code"
         }
       })
+      .populate("extraSlot.subject_id", "name code")
+      .populate("extraSlot.teacher_id", "name")
       .populate("createdBy", "name email")
       .populate("approvedBy", "name email")
       .populate("rejectedBy", "name email")
@@ -2216,11 +2564,11 @@ exports.getApprovalHistory = async (req, res, next) => {
 
 /* =========================================================
    GET TEACHER'S SCHEDULED SLOTS FOR EXCEPTION SELECTION
-   GET /api/timetable/my-slots?startDate=...&endDate=...&timetableId=...
+   GET /api/timetable/my-slots?startDate=...&endDate=...&timetableId=...&teacherId=...
 ========================================================= */
 exports.getMyScheduledSlotsForException = async (req, res, next) => {
   try {
-    const { startDate, endDate, timetableId } = req.query;
+    const { startDate, endDate, timetableId, teacherId } = req.query;
     const rawStart = startDate || req.query.date;
     const rawEnd = endDate || rawStart;
 
@@ -2264,6 +2612,10 @@ exports.getMyScheduledSlotsForException = async (req, res, next) => {
       true,
     );
 
+    const { isHOD = false } =
+      (await teacherService.getHODStatus(teacher, req.college_id)) || {};
+    const isHodActor = Boolean(isHOD || req.user.role === "HOD");
+
     const ttQuery = {
       college_id: req.college_id,
       department_id: teacher.department_id,
@@ -2290,12 +2642,33 @@ exports.getMyScheduledSlotsForException = async (req, res, next) => {
     );
     const timetableIds = timetables.map((tt) => tt._id);
 
-    const teacherSlots = await TimetableSlot.find({
+    const slotQuery = {
       college_id: req.college_id,
       timetable_id: { $in: timetableIds },
-      teacher_id: teacher._id,
-    })
+    };
+
+    if (!isHodActor) {
+      slotQuery.teacher_id = teacher._id;
+    } else if (teacherId && teacherId !== "ALL") {
+      const targetTeacher = await Teacher.findOne({
+        _id: teacherId,
+        college_id: req.college_id,
+        department_id: teacher.department_id,
+      }).select("_id");
+
+      if (!targetTeacher) {
+        throw new AppError(
+          "Teacher not found in your department",
+          404,
+          "TEACHER_NOT_FOUND",
+        );
+      }
+      slotQuery.teacher_id = targetTeacher._id;
+    }
+
+    const teacherSlots = await TimetableSlot.find(slotQuery)
       .populate("subject_id", "name code")
+      .populate("teacher_id", "name employeeId")
       .sort({ startTime: 1 });
 
     const rangeEndInclusive = new Date(end);
@@ -2360,6 +2733,7 @@ exports.getMyScheduledSlotsForException = async (req, res, next) => {
           room: slot.room || null,
           slotType: slot.slotType,
           subject: slot.subject_id || null,
+          teacher: slot.teacher_id || null,
           existingException: matchingException
             ? {
                 _id: matchingException._id,

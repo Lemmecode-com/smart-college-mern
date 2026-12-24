@@ -87,6 +87,95 @@ function buildHolidayBlockMessage(holiday, istDateStr) {
   return `Attendance is blocked on ${istDateStr} because ${scopeLabel}${reasonSuffix}`;
 }
 
+async function resolveSlotAttendanceExceptions({
+  collegeId,
+  timetableId = null,
+  slotId = null,
+  date,
+}) {
+  const bounds = getISTDayBounds(date);
+  if (!bounds) return null;
+
+  let resolvedTimetableId = timetableId;
+  let slotDoc = null;
+  if (slotId) {
+    slotDoc = await TimetableSlot.findOne({
+      _id: slotId,
+      college_id: collegeId,
+    })
+      .select("timetable_id teacher_id")
+      .lean();
+    if (!resolvedTimetableId) {
+      resolvedTimetableId = slotDoc?.timetable_id || null;
+    }
+  }
+
+  const slotOrFullDay = slotId
+    ? [{ slot_id: null }, { slot_id: slotId }]
+    : [{ slot_id: null }];
+
+  const query = {
+    college_id: collegeId,
+    type: { $in: ["CANCELLED", "TEACHER_CHANGE"] },
+    status: { $in: ["APPROVED", "COMPLETED"] },
+    isActive: true,
+    exceptionDate: { $gte: bounds.start, $lt: bounds.end },
+    $or: resolvedTimetableId
+      ? slotOrFullDay
+      : slotId
+        ? [{ slot_id: slotId }]
+        : [{ slot_id: null }],
+  };
+
+  if (resolvedTimetableId) {
+    query.timetable_id = resolvedTimetableId;
+  }
+
+  const exceptions = await TimetableException.find(query)
+    .select(
+      "type status reason slot_id timetable_id exceptionDate substituteTeacher reassignedExceptionId",
+    )
+    .populate("substituteTeacher", "name")
+    .lean();
+
+  const teacherChange = slotId
+    ? exceptions.find(
+        (exc) =>
+          exc.type === "TEACHER_CHANGE" &&
+          exc.status === "APPROVED" &&
+          exc.slot_id &&
+          exc.slot_id.toString() === slotId.toString(),
+      ) || null
+    : null;
+
+  const cancelled = !teacherChange
+    ? exceptions.find(
+        (exc) =>
+          exc.type === "CANCELLED" &&
+          (exc.status === "APPROVED" ||
+            (exc.status === "COMPLETED" && exc.reassignedExceptionId)) &&
+          (!exc.slot_id ||
+            (slotId && exc.slot_id.toString() === slotId.toString())),
+      ) || null
+    : null;
+
+  return { bounds, slotDoc, teacherChange, cancelled };
+}
+
+function buildCancelledBlockMessage(cancelled, istDateStr) {
+  const scopeLabel = cancelled?.slot_id
+    ? "this class is cancelled"
+    : "classes are cancelled";
+  const reasonSuffix = cancelled?.reason ? `: ${cancelled.reason}` : "";
+  return `Attendance is blocked on ${istDateStr} because ${scopeLabel}${reasonSuffix}`;
+}
+
+function buildReplacedTeacherBlockMessage(teacherChange, istDateStr) {
+  const subName = teacherChange?.substituteTeacher?.name;
+  const subSuffix = subName ? ` (${subName})` : "";
+  return `Attendance is blocked on ${istDateStr} because a substitute teacher${subSuffix} is assigned to this class`;
+}
+
 /* =========================================================
    CREATE ATTENDANCE SESSION (Teacher)
    MUST: Only for TODAY, and date must match slot's day
@@ -119,9 +208,15 @@ exports.createAttendanceSession = async (req, res, next) => {
     const userEmail = req.user.email;
 
     // Resolve teacher
-    let teacher = await Teacher.findOne({ user_id: userId }).session(session);
+    let teacher = await Teacher.findOne({
+      user_id: userId,
+      college_id: collegeId,
+    }).session(session);
     if (!teacher && userEmail) {
-      teacher = await Teacher.findOne({ email: userEmail }).session(session);
+      teacher = await Teacher.findOne({
+        email: userEmail,
+        college_id: collegeId,
+      }).session(session);
     }
 
     console.log(
@@ -168,23 +263,6 @@ exports.createAttendanceSession = async (req, res, next) => {
         "INVALID_SLOT_DATA",
       );
     }
-
-    // ✅ STRICT VALIDATION: Teacher MUST be the subject's assigned teacher
-    if (slot.subject_id.teacher_id.toString() !== teacher._id.toString()) {
-      console.log("🔴 [CREATE SESSION] Teacher mismatch:", {
-        slotTeacherId: slot.subject_id.teacher_id.toString(),
-        currentTeacherId: teacher._id.toString(),
-      });
-      throw new AppError(
-        `Access denied: You are not the assigned teacher for "${slot.subject_id.name}". Only the subject's assigned teacher can start attendance sessions.`,
-        403,
-        "NOT_SUBJECT_TEACHER",
-      );
-    }
-
-    console.log(
-      `✅ [CREATE SESSION] Teacher validation passed: ${teacher.name} is assigned to ${slot.subject_id.name}`,
-    );
 
     // ✅ DATE VALIDATION 1: Check if date is provided
     if (!lectureDate) {
@@ -248,6 +326,66 @@ exports.createAttendanceSession = async (req, res, next) => {
       );
     }
 
+    // ✅ EXCEPTION VALIDATION (CANCELLED & TEACHER_CHANGE on IST date)
+    const exceptionInfo = await resolveSlotAttendanceExceptions({
+      collegeId,
+      timetableId: slot.timetable_id,
+      slotId: slot._id,
+      date: lectureDate,
+    });
+    if (exceptionInfo?.cancelled) {
+      throw new AppError(
+        buildCancelledBlockMessage(
+          exceptionInfo.cancelled,
+          exceptionInfo.bounds.istDateStr,
+        ),
+        400,
+        "ATTENDANCE_BLOCKED_CANCELLED",
+      );
+    }
+
+    const approvedSubstitute = exceptionInfo?.teacherChange || null;
+    if (approvedSubstitute) {
+      const substituteId = (
+        approvedSubstitute.substituteTeacher?._id ||
+        approvedSubstitute.substituteTeacher
+      )?.toString();
+      if (substituteId !== teacher._id.toString()) {
+        const isOriginalTeacher =
+          slot.subject_id?.teacher_id?.toString() === teacher._id.toString() ||
+          slot.teacher_id?.toString() === teacher._id.toString();
+        if (isOriginalTeacher) {
+          throw new AppError(
+            buildReplacedTeacherBlockMessage(
+              approvedSubstitute,
+              exceptionInfo.bounds.istDateStr,
+            ),
+            403,
+            "ATTENDANCE_BLOCKED_REPLACED_TEACHER",
+          );
+        }
+        throw new AppError(
+          `Access denied: You are not the assigned substitute teacher for "${slot.subject_id.name}" on ${exceptionInfo.bounds.istDateStr}.`,
+          403,
+          "NOT_SUBJECT_TEACHER",
+        );
+      }
+    } else if (slot.subject_id.teacher_id.toString() !== teacher._id.toString()) {
+      console.log("🔴 [CREATE SESSION] Teacher mismatch:", {
+        slotTeacherId: slot.subject_id.teacher_id.toString(),
+        currentTeacherId: teacher._id.toString(),
+      });
+      throw new AppError(
+        `Access denied: You are not the assigned teacher for "${slot.subject_id.name}". Only the subject's assigned teacher can start attendance sessions.`,
+        403,
+        "NOT_SUBJECT_TEACHER",
+      );
+    }
+
+    console.log(
+      `✅ [CREATE SESSION] Teacher validation passed: ${teacher.name} for ${slot.subject_id.name}`,
+    );
+
     // Prevent duplicate (within transaction for atomicity)
     const existing = await AttendanceSession.findOne({
       slot_id,
@@ -273,8 +411,12 @@ exports.createAttendanceSession = async (req, res, next) => {
       subject_id: slotWithDetails.subject_id._id,
       subject_name: slotWithDetails.subject_id.name,
       subject_code: slotWithDetails.subject_id.code,
-      teacher_id: slotWithDetails.teacher_id._id,
-      teacher_name: slotWithDetails.teacher_id.name,
+      teacher_id: approvedSubstitute
+        ? teacher._id
+        : slotWithDetails.teacher_id._id,
+      teacher_name: approvedSubstitute
+        ? teacher.name
+        : slotWithDetails.teacher_id.name,
       day: slotWithDetails.day,
       startTime: slotWithDetails.startTime,
       endTime: slotWithDetails.endTime,
@@ -306,7 +448,7 @@ exports.createAttendanceSession = async (req, res, next) => {
           department_id: slot.department_id,
           course_id: slot.course_id,
           subject_id: slot.subject_id,
-          teacher_id: slot.teacher_id,
+          teacher_id: teacher._id,
           slot_id: slot._id,
           lectureDate: new Date(lectureDate),
           lectureNumber,
@@ -646,7 +788,6 @@ exports.markAttendance = async (req, res, next) => {
     const attendanceSession = await AttendanceSession.findOne({
       _id: req.params.sessionId,
       college_id: collegeId,
-      teacher_id: teacher._id,
       status: "OPEN",
     }).session(session);
 
@@ -673,6 +814,78 @@ exports.markAttendance = async (req, res, next) => {
         400,
         "ATTENDANCE_BLOCKED_HOLIDAY",
       );
+    }
+
+    // ✅ EXCEPTION VALIDATION (CANCELLED & TEACHER_CHANGE on IST date)
+    const exceptionInfo = await resolveSlotAttendanceExceptions({
+      collegeId,
+      slotId: attendanceSession.slot_id,
+      date: attendanceSession.lectureDate,
+    });
+    const isSessionOwner =
+      attendanceSession.teacher_id.toString() === teacher._id.toString();
+
+    if (exceptionInfo?.cancelled && isSessionOwner) {
+      throw new AppError(
+        buildCancelledBlockMessage(
+          exceptionInfo.cancelled,
+          exceptionInfo.bounds.istDateStr,
+        ),
+        400,
+        "ATTENDANCE_BLOCKED_CANCELLED",
+      );
+    }
+
+    if (exceptionInfo?.teacherChange) {
+      const substituteId = (
+        exceptionInfo.teacherChange.substituteTeacher?._id ||
+        exceptionInfo.teacherChange.substituteTeacher
+      )?.toString();
+      if (teacher._id.toString() !== substituteId) {
+        if (isSessionOwner) {
+          throw new AppError(
+            buildReplacedTeacherBlockMessage(
+              exceptionInfo.teacherChange,
+              exceptionInfo.bounds.istDateStr,
+            ),
+            403,
+            "ATTENDANCE_BLOCKED_REPLACED_TEACHER",
+          );
+        }
+        throw new AppError(
+          "Session not found or closed",
+          404,
+          "SESSION_NOT_FOUND",
+        );
+      }
+    } else {
+      if (!isSessionOwner) {
+        throw new AppError(
+          "Session not found or closed",
+          404,
+          "SESSION_NOT_FOUND",
+        );
+      }
+      if (exceptionInfo?.cancelled) {
+        throw new AppError(
+          buildCancelledBlockMessage(
+            exceptionInfo.cancelled,
+            exceptionInfo.bounds.istDateStr,
+          ),
+          400,
+          "ATTENDANCE_BLOCKED_CANCELLED",
+        );
+      }
+      if (
+        exceptionInfo?.slotDoc?.teacher_id &&
+        exceptionInfo.slotDoc.teacher_id.toString() !== teacher._id.toString()
+      ) {
+        throw new AppError(
+          "Access denied: You are no longer assigned as substitute for this class",
+          403,
+          "NOT_SUBJECT_TEACHER",
+        );
+      }
     }
 
     // ✅ Prevent duplicate attendance save
@@ -853,11 +1066,10 @@ exports.editAttendance = async (req, res, next) => {
       throw new AppError("Teacher profile not found", 403, "TEACHER_NOT_FOUND");
     }
 
-    // Validate session belongs to teacher and college
+    // Validate session belongs to college
     const attendanceSession = await AttendanceSession.findOne({
       _id: req.params.sessionId,
       college_id: collegeId,
-      teacher_id: teacher._id,
     }).session(session);
 
     if (!attendanceSession) {
@@ -869,6 +1081,46 @@ exports.editAttendance = async (req, res, next) => {
     }
 
     // Distinguish closed sessions safely without cross-tenant info leakage
+    const isSessionOwner =
+      attendanceSession.teacher_id.toString() === teacher._id.toString();
+
+    // ✅ EXCEPTION VALIDATION (CANCELLED & TEACHER_CHANGE on IST date)
+    const exceptionInfo = await resolveSlotAttendanceExceptions({
+      collegeId,
+      slotId: attendanceSession.slot_id,
+      date: attendanceSession.lectureDate,
+    });
+
+    if (exceptionInfo?.teacherChange) {
+      const substituteId = (
+        exceptionInfo.teacherChange.substituteTeacher?._id ||
+        exceptionInfo.teacherChange.substituteTeacher
+      )?.toString();
+      if (teacher._id.toString() !== substituteId) {
+        if (isSessionOwner) {
+          throw new AppError(
+            buildReplacedTeacherBlockMessage(
+              exceptionInfo.teacherChange,
+              exceptionInfo.bounds.istDateStr,
+            ),
+            403,
+            "ATTENDANCE_BLOCKED_REPLACED_TEACHER",
+          );
+        }
+        throw new AppError(
+          "Attendance session not found",
+          404,
+          "SESSION_NOT_FOUND",
+        );
+      }
+    } else if (!isSessionOwner) {
+      throw new AppError(
+        "Attendance session not found",
+        404,
+        "SESSION_NOT_FOUND",
+      );
+    }
+
     if (attendanceSession.status !== "OPEN") {
       throw new AppError(
         "Attendance session is closed and cannot be edited",
@@ -891,6 +1143,29 @@ exports.editAttendance = async (req, res, next) => {
         ),
         400,
         "ATTENDANCE_BLOCKED_HOLIDAY",
+      );
+    }
+
+    if (exceptionInfo?.cancelled) {
+      throw new AppError(
+        buildCancelledBlockMessage(
+          exceptionInfo.cancelled,
+          exceptionInfo.bounds.istDateStr,
+        ),
+        400,
+        "ATTENDANCE_BLOCKED_CANCELLED",
+      );
+    }
+
+    if (
+      !exceptionInfo?.teacherChange &&
+      exceptionInfo?.slotDoc?.teacher_id &&
+      exceptionInfo.slotDoc.teacher_id.toString() !== teacher._id.toString()
+    ) {
+      throw new AppError(
+        "Access denied: You are no longer assigned as substitute for this class",
+        403,
+        "NOT_SUBJECT_TEACHER",
       );
     }
 
@@ -1660,17 +1935,46 @@ exports.getTodaySlotsForTeacher = async (req, res, next) => {
     console.log(`📅 Today (IST): ${todayStr} (${todayDayName})`);
     console.log(`📊 User role: ${req.user.role}, Is HOD: ${!!isHod}`);
 
-    // Build query based on role
+    const substituteAssignmentsToday = await TimetableException.find({
+      college_id: collegeId,
+      type: "TEACHER_CHANGE",
+      status: "APPROVED",
+      isActive: true,
+      substituteTeacher: teacher._id,
+      exceptionDate: { $gte: istBounds.start, $lt: istBounds.end },
+    })
+      .select("slot_id")
+      .lean();
+
+    const substituteSlotIds = substituteAssignmentsToday
+      .map((e) => e.slot_id)
+      .filter(Boolean);
+
+    // Build query based on role (include today's approved substitute slots)
     const slotQuery = isHod
       ? {
           college_id: collegeId,
-          department_id: teacher.department_id,
           day: todayDayName,
+          ...(substituteSlotIds.length > 0
+            ? {
+                $or: [
+                  { department_id: teacher.department_id },
+                  { _id: { $in: substituteSlotIds } },
+                ],
+              }
+            : { department_id: teacher.department_id }),
         }
       : {
           college_id: collegeId,
-          teacher_id: teacher._id,
           day: todayDayName,
+          ...(substituteSlotIds.length > 0
+            ? {
+                $or: [
+                  { teacher_id: teacher._id },
+                  { _id: { $in: substituteSlotIds } },
+                ],
+              }
+            : { teacher_id: teacher._id }),
         };
 
     const slots = await TimetableSlot.find(slotQuery)
@@ -1693,16 +1997,19 @@ exports.getTodaySlotsForTeacher = async (req, res, next) => {
       ),
     ];
 
-    const holidayExceptions = publishedTimetableIds.length
+    const todayExceptions = publishedTimetableIds.length
       ? await TimetableException.find({
           college_id: collegeId,
           timetable_id: { $in: publishedTimetableIds },
-          type: "HOLIDAY",
-          status: "APPROVED",
+          type: { $in: ["HOLIDAY", "CANCELLED", "TEACHER_CHANGE"] },
+          status: { $in: ["APPROVED", "COMPLETED"] },
           isActive: true,
           exceptionDate: { $gte: istBounds.start, $lt: istBounds.end },
         })
-          .select("timetable_id slot_id reason exceptionDate")
+          .select(
+            "timetable_id slot_id type status reason exceptionDate substituteTeacher reassignedExceptionId",
+          )
+          .populate("substituteTeacher", "name")
           .lean()
       : [];
 
@@ -1712,19 +2019,67 @@ exports.getTodaySlotsForTeacher = async (req, res, next) => {
         const slotTimetableId = slot.timetable_id?._id?.toString();
         const slotIdStr = slot._id.toString();
         const matchedHoliday =
-          holidayExceptions.find(
+          todayExceptions.find(
             (exc) =>
+              exc.type === "HOLIDAY" &&
+              exc.status === "APPROVED" &&
               exc.timetable_id?.toString() === slotTimetableId &&
               exc.slot_id?.toString() === slotIdStr,
           ) ||
-          holidayExceptions.find(
+          todayExceptions.find(
             (exc) =>
-              exc.timetable_id?.toString() === slotTimetableId && !exc.slot_id,
+              exc.type === "HOLIDAY" &&
+              exc.status === "APPROVED" &&
+              exc.timetable_id?.toString() === slotTimetableId &&
+              !exc.slot_id,
           ) ||
           null;
 
+        const matchedSubstitute =
+          todayExceptions.find(
+            (exc) =>
+              exc.type === "TEACHER_CHANGE" &&
+              exc.status === "APPROVED" &&
+              exc.timetable_id?.toString() === slotTimetableId &&
+              exc.slot_id?.toString() === slotIdStr,
+          ) || null;
+
+        const matchedCancelled = !matchedSubstitute
+          ? todayExceptions.find(
+              (exc) =>
+                exc.type === "CANCELLED" &&
+                (exc.status === "APPROVED" ||
+                  (exc.status === "COMPLETED" && exc.reassignedExceptionId)) &&
+                exc.timetable_id?.toString() === slotTimetableId &&
+                exc.slot_id?.toString() === slotIdStr,
+            ) ||
+            todayExceptions.find(
+              (exc) =>
+                exc.type === "CANCELLED" &&
+                (exc.status === "APPROVED" ||
+                  (exc.status === "COMPLETED" && exc.reassignedExceptionId)) &&
+                exc.timetable_id?.toString() === slotTimetableId &&
+                !exc.slot_id,
+            ) ||
+            null
+          : null;
+
+        const subTeacherId = matchedSubstitute
+          ? (
+              matchedSubstitute.substituteTeacher?._id ||
+              matchedSubstitute.substituteTeacher
+            )?.toString()
+          : null;
+        const isSubstitute = Boolean(
+          matchedSubstitute && subTeacherId === teacher._id.toString(),
+        );
+        const isReplacedTeacher = Boolean(
+          matchedSubstitute && subTeacherId !== teacher._id.toString(),
+        );
+
         // Check for existing sessions today for this slot
         const existingSessions = await AttendanceSession.find({
+          college_id: collegeId,
           slot_id: slot._id,
           lectureDate: {
             $gte: istBounds.start,
@@ -1740,22 +2095,66 @@ exports.getTodaySlotsForTeacher = async (req, res, next) => {
         );
         const sessionCount = existingSessions.length;
 
+        const slotObj = slot.toObject();
+        if (matchedSubstitute?.substituteTeacher) {
+          slotObj.teacher_id = matchedSubstitute.substituteTeacher;
+        }
+
+        const exceptionPayload = matchedHoliday
+          ? {
+              exceptionId: matchedHoliday._id,
+              type: "HOLIDAY",
+              reason: matchedHoliday.reason,
+            }
+          : matchedCancelled
+            ? {
+                exceptionId: matchedCancelled._id,
+                type: "CANCELLED",
+                reason: matchedCancelled.reason,
+              }
+            : matchedSubstitute
+              ? {
+                  exceptionId: matchedSubstitute._id,
+                  type: "TEACHER_CHANGE",
+                  reason: matchedSubstitute.reason,
+                  substituteTeacher: matchedSubstitute.substituteTeacher,
+                }
+              : null;
+
         return {
-          ...slot.toObject(),
+          ...slotObj,
           canStartAttendance:
-            !matchedHoliday && !hasOpenSession && !hasClosedSession,
+            !matchedHoliday &&
+            !matchedCancelled &&
+            !isReplacedTeacher &&
+            !hasOpenSession &&
+            !hasClosedSession,
           hasOpenSession,
           hasClosedSession,
           isHoliday: Boolean(matchedHoliday),
+          isCancelled: Boolean(matchedCancelled),
+          isSubstitute,
+          isReplaced: isReplacedTeacher,
           holidayReason: matchedHoliday?.reason || null,
+          cancelledReason: matchedCancelled?.reason || null,
+          status: matchedHoliday
+            ? "HOLIDAY"
+            : matchedCancelled
+              ? "CANCELLED"
+              : "SCHEDULED",
+          exception: exceptionPayload,
           sessionCount,
           message: matchedHoliday
             ? buildHolidayBlockMessage(matchedHoliday, todayStr)
-            : hasOpenSession
-              ? "Attendance session already open"
-              : hasClosedSession
-                ? `Attendance already closed (${sessionCount} sessions)`
-                : "Can start attendance",
+            : matchedCancelled
+              ? buildCancelledBlockMessage(matchedCancelled, todayStr)
+              : isReplacedTeacher
+                ? buildReplacedTeacherBlockMessage(matchedSubstitute, todayStr)
+                : hasOpenSession
+                  ? "Attendance session already open"
+                  : hasClosedSession
+                    ? `Attendance already closed (${sessionCount} sessions)`
+                    : "Can start attendance",
         };
       }),
     );

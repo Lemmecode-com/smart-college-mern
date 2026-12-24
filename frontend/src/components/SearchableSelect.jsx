@@ -37,6 +37,7 @@ export default function SearchableSelect({
   fetchOptions,
   options: propOptions,
   placeholder = "Select...",
+  selectedLabel = "",
   searchPlaceholder = "Search...",
   className = "",
   style = {},
@@ -211,19 +212,22 @@ export default function SearchableSelect({
   }, []);
 
   const handleSelect = (optionValue) => {
-    onChange({ target: { value: optionValue, name } });
+    const chosen =
+      activeOptions.find((opt) => String(opt.value) === String(optionValue)) ||
+      null;
+    onChange({ target: { value: optionValue, name }, option: chosen });
     setIsOpen(false);
     setSearchQuery("");
   };
 
   const handleClear = (e) => {
     e.stopPropagation();
-    onChange({ target: { value: "", name } });
+    onChange({ target: { value: "", name }, option: null });
     setSearchQuery("");
   };
 
   const selectedOption = activeOptions.find((opt) => String(opt.value) === String(value));
-  const displayText = selectedOption?.label || placeholder;
+  const displayText = selectedOption?.label || (value ? selectedLabel : "") || placeholder;
 
   const filteredOptions = isAsync
     ? activeOptions

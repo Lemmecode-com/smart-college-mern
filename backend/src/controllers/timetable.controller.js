@@ -1665,7 +1665,10 @@ exports.getTodaySchedule = async (req, res) => {
     }
 
     // 3️⃣ Generate today's schedule
-    const todaySchedule = await timetableScheduleService.getTodaySchedule(id);
+    const todaySchedule = await timetableScheduleService.getTodaySchedule(
+      id,
+      req.college_id,
+    );
 
     ApiResponse.success(
       res,
@@ -1731,7 +1734,10 @@ exports.getWeeklySchedule = async (req, res) => {
     }
 
     // 3️⃣ Generate weekly schedule
-    const weeklySchedule = await timetableScheduleService.getWeeklySchedule(id);
+    const weeklySchedule = await timetableScheduleService.getWeeklySchedule(
+      id,
+      req.college_id,
+    );
 
     ApiResponse.success(
       res,
