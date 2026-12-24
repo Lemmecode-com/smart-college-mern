@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../../../../api/axios";
 import Loading from "../../../../components/Loading";
@@ -7,6 +7,7 @@ import ApiError from "../../../../components/ApiError";
 import PageHeader from "../../../../components/PageHeader";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import { logger } from "../../../../utils/logger";
+import { showSuccess, showError } from "../../../../utils/toast";
 import {
   FaFileAlt,
   FaSave,
@@ -33,6 +34,7 @@ export default function DocumentSettings() {
   const [message, setMessage] = useState({ type: "", text: "" });
   const [isModified, setIsModified] = useState(false);
   const [pageError, setPageError] = useState(null);
+  const savingRef = useRef(false);
   const [selectedStandardDoc, setSelectedStandardDoc] = useState("");
   const [showResetConfirm, setShowResetConfirm] = useState(false);
 
@@ -306,17 +308,17 @@ export default function DocumentSettings() {
   };
 
   const handleSave = async () => {
-    try {
-      setSaving(true);
-      setMessage({ type: "", text: "" });
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setMessage({ type: "", text: "" });
 
+    try {
       for (const doc of documents) {
         if (doc.mandatory && !doc.enabled) {
-          setMessage({
-            type: "error",
-            text: `${doc.label} is marked as mandatory but not enabled`,
-          });
-          setSaving(false);
+          const text = `${doc.label} is marked as mandatory but not enabled`;
+          setMessage({ type: "error", text });
+          showError(text);
           return;
         }
       }
@@ -326,28 +328,21 @@ export default function DocumentSettings() {
         order: index,
       }));
 
-      const enabledCount = documents.filter((doc) => doc.enabled).length;
-
       await api.put("/document-config/admin/college", {
         documents: documentsWithOrder,
       });
 
-      setMessage({
-        type: "success",
-        text:
-          enabledCount === 0
-            ? "Document configuration saved! No documents required for registration."
-            : "Document configuration saved successfully!",
-      });
+      showSuccess("Document configuration saved successfully!");
       setIsModified(false);
     } catch (error) {
+      const errorText =
+        error.response?.data?.message || "Failed to save configuration";
       logger.error("Error saving document config:", error.response?.status, error.response?.data?.code);
-      setMessage({
-        type: "error",
-        text: error.response?.data?.message || "Failed to save configuration",
-      });
+      setMessage({ type: "error", text: errorText });
+      showError(errorText);
     } finally {
       setSaving(false);
+      savingRef.current = false;
     }
   };
 
