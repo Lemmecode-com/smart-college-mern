@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext, useCallback } from "react";
+import React, { useState, useEffect, useContext, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
@@ -8,6 +8,7 @@ import ApiError from "../../../components/ApiError";
 import ChangeEmailModal from "../../../components/ChangeEmailModal";
 import SubjectMultiSelect from "../../../components/SubjectMultiSelect";
 import { logger } from "../../../utils/logger";
+import { showSuccess, showError } from "../../../utils/toast";
 import { motion, AnimatePresence } from "framer-motion"; // eslint-disable-line no-unused-vars
 import "../College-Admin/Dashboard.css";
 
@@ -210,6 +211,7 @@ export default function EditStaffProfile() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(false);
+  const submittingRef = useRef(false);
 
   const isSelfEdit = currentUser && actualUserId === currentUser.id;
   const [showChangeEmailModal, setShowChangeEmailModal] = useState(false);
@@ -333,6 +335,10 @@ export default function EditStaffProfile() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+
     setSaving(true);
     setError(null);
     setSuccess(false);
@@ -344,6 +350,7 @@ export default function EditStaffProfile() {
     ) {
       setError("Joining Date cannot be a future date");
       setSaving(false);
+      submittingRef.current = false;
       return;
     }
 
@@ -352,6 +359,7 @@ export default function EditStaffProfile() {
       if (selectedSubjects.length > 0 && !selectedCourse) {
         setError("Please select a course before assigning subjects.");
         setSaving(false);
+        submittingRef.current = false;
         return;
       }
     }
@@ -372,11 +380,15 @@ export default function EditStaffProfile() {
       logger.log("[EditStaffProfile] Submitting update for userId:", actualUserId, "payload:", payload);
       const res = await api.put(`/college/staff/profile/${actualUserId}`, payload);
       logger.log("[EditStaffProfile] Update response:", res.data);
+
       setSuccess(true);
+      showSuccess("Staff profile updated successfully!");
+
       setTimeout(() => navigate(`/staff/profile/${actualUserId}`), 1500);
     } catch (err) {
       const statusCode = err.response?.status;
       const errorCode = err.response?.data?.code;
+      const backendMessage = err.response?.data?.message;
       if (statusCode === 401 || (errorCode && AUTH_ERROR_CODES.has(errorCode))) {
         logger.error("Auth error updating staff profile:", statusCode, errorCode);
         setError({
@@ -384,11 +396,15 @@ export default function EditStaffProfile() {
           statusCode,
           errorCode,
         });
+        showError?.("Authentication error occurred.");
       } else {
         logger.error("[EditStaffProfile] Update error:", err);
-        setError(err.response?.data?.message || "Update failed");
+        const errorMessage = backendMessage || "Update failed";
+        setError(errorMessage);
+        showError?.(errorMessage);
       }
     } finally {
+      submittingRef.current = false;
       setSaving(false);
     }
   };

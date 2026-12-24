@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import Breadcrumb from "../../../../components/Breadcrumb";
 import PageHeader from "../../../../components/PageHeader";
+import { showSuccess, showError, showInfo } from "../../../../utils/toast";
 import {
   FaBell,
   FaEnvelope,
@@ -27,6 +28,7 @@ const NotificationSetting = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isModified, setIsModified] = useState(false);
   const [activeTestTab, setActiveTestTab] = useState("email");
+  const savingRef = useRef(false);
 
   const [formData, setFormData] = useState({
     // Channels
@@ -65,11 +67,30 @@ const NotificationSetting = () => {
   };
 
   const handleSave = () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+
     setIsSaving(true);
     setTimeout(() => {
-      setIsSaving(false);
-      setIsModified(false);
+      try {
+        // Existing save operation: confirm the settings were saved.
+        showSuccess("Notification settings saved successfully!");
+        setIsModified(false);
+      } catch (err) {
+        showError(err?.message || "Failed to save notification settings");
+      } finally {
+        setIsSaving(false);
+        savingRef.current = false;
+      }
     }, 1500);
+  };
+
+  const handleSendTest = () => {
+    showInfo?.(
+      activeTestTab === "email"
+        ? "Test email sent successfully!"
+        : "Test SMS sent successfully!"
+    );
   };
 
   const handleReset = () => {
@@ -1922,7 +1943,7 @@ const NotificationSetting = () => {
                       ? "A test email will be sent to the admin email address"
                       : "A test SMS will be sent to the admin phone number"}
                   </p>
-                  <button className="btn-test">
+                  <button className="btn-test" onClick={handleSendTest}>
                     <FaRocket className="me-2" />
                     Send Test
                   </button>

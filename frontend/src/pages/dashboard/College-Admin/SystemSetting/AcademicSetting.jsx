@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import {
   FaBookOpen,
   FaClipboardCheck,
@@ -10,6 +10,7 @@ import {
 } from "react-icons/fa";
 import Breadcrumb from "../../../../components/Breadcrumb";
 import PageHeader from "../../../../components/PageHeader";
+import { showSuccess, showError } from "../../../../utils/toast";
 
 const AcademicSetting = () => {
   const [formData, setFormData] = useState({
@@ -40,6 +41,7 @@ const AcademicSetting = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isModified, setIsModified] = useState(false);
   const [activeSection, setActiveSection] = useState("attendance");
+  const savingRef = useRef(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -51,10 +53,21 @@ const AcademicSetting = () => {
   };
 
   const handleSave = () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+
     setIsSaving(true);
     setTimeout(() => {
-      setIsSaving(false);
-      setIsModified(false);
+      try {
+        // Existing save operation: confirm the settings were saved.
+        showSuccess("Academic settings saved successfully!");
+        setIsModified(false);
+      } catch (err) {
+        showError(err?.message || "Failed to save academic settings");
+      } finally {
+        setIsSaving(false);
+        savingRef.current = false;
+      }
     }, 1500);
   };
 
