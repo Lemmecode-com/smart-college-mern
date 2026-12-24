@@ -143,6 +143,7 @@ const formStyles = `
   margin-bottom: 0.45rem;
 }
 .exam-form .field-label-icon { color: var(--edx-cyan-600); font-size: 0.85rem; }
+.exam-form .required-asterisk { color: var(--edx-red-500); font-weight: 700; }
 
 .exam-form .field-input {
   width: 100%;
@@ -783,7 +784,7 @@ export default function EditExam() {
               <form onSubmit={handleSubmit}>
                 {/* Exam Name */}
                 <div className="field-group">
-                  <label className="field-label">Exam Name *</label>
+                  <label className="field-label">Exam Name <span className="required-asterisk">*</span></label>
                   <input
                     type="text"
                     className={`field-input ${validationErrors.name ? "is-invalid" : ""}`}
@@ -802,7 +803,7 @@ export default function EditExam() {
                 <div className="field-group">
                   <label className="field-label">
                     <FaUniversity className="field-label-icon" />
-                    Department *
+                    Department <span className="required-asterisk">*</span>
                   </label>
                   {loadingDepartments ? (
                     <div className="text-center py-2" style={{ color: "var(--edx-slate-600)" }}>
@@ -834,7 +835,7 @@ export default function EditExam() {
                 <div className="field-group">
                   <label className="field-label">
                     <FaGraduationCap className="field-label-icon" />
-                    Course *
+                    Course <span className="required-asterisk">*</span>
                   </label>
                   {loadingCourses ? (
                     <div className="text-center py-2" style={{ color: "var(--edx-slate-600)" }}>
@@ -866,7 +867,7 @@ export default function EditExam() {
                 <div className="field-group">
                   <label className="field-label">
                     <FaLayerGroup className="field-label-icon" />
-                    Semester *
+                    Semester <span className="required-asterisk">*</span>
                   </label>
                   <select
                     className={`field-input ${validationErrors.semester ? "is-invalid" : ""}`}
@@ -894,7 +895,7 @@ export default function EditExam() {
                 <div className="field-group">
                   <label className="field-label">
                     <FaClock className="field-label-icon" />
-                    Academic Year *
+Academic Year <span className="required-asterisk">*</span>
                   </label>
                   <input
                     type="text"
@@ -912,7 +913,7 @@ export default function EditExam() {
 
                 {/* Subject Selection */}
                 <div className="field-group">
-                  <label className="field-label">Subjects *</label>
+                  <label className="field-label">Subjects <span className="required-asterisk">*</span></label>
                   {!formData.course_id || !formData.semester ? (
                     <div className="alert-edx alert-edx-info">
                       Select a department, course, and semester to load subjects.

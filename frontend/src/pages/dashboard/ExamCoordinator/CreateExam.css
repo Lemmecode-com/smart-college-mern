@@ -309,8 +309,7 @@
 }
 
 select.create-exam-field-input {
-  appearance: none;
-  background-image: none;
+  appearance: auto;
   cursor: pointer;
 }
 
