@@ -269,8 +269,8 @@ export default function AddSubject() {
 
     // Credits validation
     const creditsNum = Number(formData.credits);
-    if (isNaN(creditsNum) || creditsNum < 1 || creditsNum > 6) {
-      errors.credits = "Credits must be between 1-6";
+    if (isNaN(creditsNum) || creditsNum < 1) {
+      errors.credits = "Credits must be at least 1";
       isValid = false;
     }
 
@@ -924,22 +924,18 @@ if (loadingDepartments) {
                           label="Credits"
                           required
                           error={validationErrors.credits}
-                          helperText="Academic credits (1-6)"
+                          helperText="Academic credits"
                         >
-                          <select
+                          <input
+                            type="number"
                             name="credits"
                             value={formData.credits}
                             onChange={handleChange}
                             className="form-control"
+                            min="1"
+                            step="1"
                             required
-                          >
-                            <option value="">Select credits</option>
-                            {[1, 2, 3, 4, 5, 6].map((credit) => (
-                              <option key={credit} value={credit}>
-                                {credit} Credit{credit > 1 ? "s" : ""}
-                              </option>
-                            ))}
-                          </select>
+                          />
                         </FormField>
                       </div>
                     </div>

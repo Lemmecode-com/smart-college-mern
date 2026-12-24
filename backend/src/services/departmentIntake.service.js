@@ -63,7 +63,12 @@ exports.getDepartmentsIntakeStats = async ({ collegeId, departmentIds = null }) 
       {
         $group: {
           _id: "$department_id",
-          enrolledStudentsCount: { $sum: 1 },
+          enrolledStudentsCount: {
+            $sum: {
+              $cond: [{ $eq: ["$status", STUDENT_STATUS.ENROLLED] }, 1, 0],
+            },
+          },
+          occupiedSeatsCount: { $sum: 1 },
         },
       },
     ]),
@@ -78,6 +83,7 @@ exports.getDepartmentsIntakeStats = async ({ collegeId, departmentIds = null }) 
       allocatedCourseCapacity: row.allocatedCourseCapacity || 0,
       activeCourseCount: row.activeCourseCount || 0,
       enrolledStudentsCount: 0,
+      occupiedSeatsCount: 0,
     });
   }
 
@@ -88,8 +94,10 @@ exports.getDepartmentsIntakeStats = async ({ collegeId, departmentIds = null }) 
       allocatedCourseCapacity: 0,
       activeCourseCount: 0,
       enrolledStudentsCount: 0,
+      occupiedSeatsCount: 0,
     };
     existing.enrolledStudentsCount = row.enrolledStudentsCount || 0;
+    existing.occupiedSeatsCount = row.occupiedSeatsCount || 0;
     statsMap.set(key, existing);
   }
 
@@ -109,16 +117,21 @@ exports.enrichDepartmentWithIntakeStats = (department, statsMap) => {
     allocatedCourseCapacity: 0,
     activeCourseCount: 0,
     enrolledStudentsCount: 0,
+    occupiedSeatsCount: 0,
   };
 
   const sanctioned = Number(plain.sanctionedStudentIntake) || 0;
   const allocated = Number(stats.allocatedCourseCapacity) || 0;
+  const enrolledCount = Number(stats.enrolledStudentsCount) || 0;
+  const occupiedCount = Number(stats.occupiedSeatsCount) || 0;
 
   return {
     ...plain,
     allocatedCourseCapacity: allocated,
     activeCourseCount: Number(stats.activeCourseCount) || 0,
-    enrolledStudentsCount: Number(stats.enrolledStudentsCount) || 0,
+    enrolledStudentsCount: enrolledCount,
+    occupiedSeatsCount: occupiedCount,
+    pendingEnrollmentCount: Math.max(0, occupiedCount - enrolledCount),
     remainingIntake: Math.max(0, sanctioned - allocated),
     isOverAllocated: allocated > sanctioned,
   };

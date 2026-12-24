@@ -112,8 +112,9 @@ describe("Department Intake Sync & Capacity Quota Enforcement (#595)", () => {
         createdBy: admin._id,
       });
 
-      // Students in CSE: 1 APPROVED, 1 ENROLLED, 1 OFFER_MADE, 1 SEAT_CONFIRMED => 4 enrolled
-      // Plus 1 PENDING, 1 REJECTED, 1 ALUMNI => excluded from enrolledStudentsCount
+      // Students in CSE: 1 ENROLLED => enrolledStudentsCount = 1;
+      // 1 APPROVED + 1 OFFER_MADE + 1 SEAT_CONFIRMED + 1 ENROLLED => occupiedSeatsCount = 4 (3 pending enrollment)
+      // Plus 1 PENDING, 1 REJECTED, 1 ALUMNI => excluded from both counts
       await Promise.all([
         createStudent({ college_id: college._id, department_id: deptCSE._id, course_id: cseUG._id, status: "APPROVED" }),
         createStudent({ college_id: college._id, department_id: deptCSE._id, course_id: cseUG._id, status: "ENROLLED" }),
@@ -131,7 +132,9 @@ describe("Department Intake Sync & Capacity Quota Enforcement (#595)", () => {
       expect(cseDto.sanctionedStudentIntake).toBe(120);
       expect(cseDto.allocatedCourseCapacity).toBe(100);
       expect(cseDto.activeCourseCount).toBe(2);
-      expect(cseDto.enrolledStudentsCount).toBe(4);
+      expect(cseDto.enrolledStudentsCount).toBe(1);
+      expect(cseDto.occupiedSeatsCount).toBe(4);
+      expect(cseDto.pendingEnrollmentCount).toBe(3);
       expect(cseDto.remainingIntake).toBe(20);
       expect(cseDto.isOverAllocated).toBe(false);
 
@@ -144,7 +147,9 @@ describe("Department Intake Sync & Capacity Quota Enforcement (#595)", () => {
       const detailRes = await agent.get(`/api/departments/${deptCSE._id}`).expect(200);
       const detail = detailRes.body.data.department;
       expect(detail.allocatedCourseCapacity).toBe(100);
-      expect(detail.enrolledStudentsCount).toBe(4);
+      expect(detail.enrolledStudentsCount).toBe(1);
+      expect(detail.occupiedSeatsCount).toBe(4);
+      expect(detail.pendingEnrollmentCount).toBe(3);
       expect(detail.remainingIntake).toBe(20);
     });
   });

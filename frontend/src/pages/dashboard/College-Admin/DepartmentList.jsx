@@ -691,17 +691,20 @@ export default function DepartmentList() {
     sortable: true,
     sortValue: (department) => Number(department.enrolledStudentsCount || 0),
     width: "90px",
-    render: (department) => (
-      <div
-        className="department-count"
-        title="Actual admitted & enrolled active students"
-      >
-        <FaUsers />
-        <span>
-          {department.enrolledStudentsCount ?? 0}
-        </span>
-      </div>
-    ),
+    render: (department) => {
+      const enrolled = Number(department.enrolledStudentsCount ?? 0);
+      const pending = Number(department.pendingEnrollmentCount ?? 0);
+      const titleText =
+        pending > 0
+          ? `${enrolled} enrolled, ${pending} approved/pending enrollment`
+          : "Enrolled students";
+      return (
+        <div className="department-count" title={titleText}>
+          <FaUsers />
+          <span>{enrolled}</span>
+        </div>
+      );
+    },
   },
 
   {

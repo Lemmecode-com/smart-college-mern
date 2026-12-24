@@ -357,6 +357,8 @@ if (loading) {
     allocatedCourseCapacity = 0,
     activeCourseCount = 0,
     enrolledStudentsCount = 0,
+    occupiedSeatsCount,
+    pendingEnrollmentCount,
     remainingIntake,
     isOverAllocated = false,
     programsOffered = [],
@@ -369,6 +371,16 @@ if (loading) {
     remainingIntake !== undefined
       ? remainingIntake
       : Math.max(0, sanctionedNum - allocatedNum);
+  const derivedPendingEnrollment =
+    pendingEnrollmentCount !== undefined
+      ? Number(pendingEnrollmentCount) || 0
+      : Math.max(
+          0,
+          (occupiedSeatsCount !== undefined
+            ? Number(occupiedSeatsCount) || 0
+            : Number(enrolledStudentsCount) || 0) -
+            (Number(enrolledStudentsCount) || 0),
+        );
 
   const kpis = [
     {
@@ -499,7 +511,16 @@ if (loading) {
                   </div>
                   <div>
                     <div style={s.detailLabel}>Enrolled Students</div>
-                    <div style={s.detailValue(false)}>{enrolledStudentsCount} active students</div>
+                    <div style={s.detailValue(false)}>
+                      {enrolledStudentsCount} enrolled student
+                      {enrolledStudentsCount === 1 ? "" : "s"}
+                      {derivedPendingEnrollment > 0 && (
+                        <span style={{ color: T.textMuted, fontWeight: 400 }}>
+                          {" "}
+                          (+{derivedPendingEnrollment} pending enrollment)
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div>
                     <div style={s.detailLabel}>Sanctioned Faculty</div>
