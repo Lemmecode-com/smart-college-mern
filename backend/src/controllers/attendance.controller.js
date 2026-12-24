@@ -6,6 +6,7 @@ const path = require("path");
 const AttendanceSession = require("../models/attendanceSession.model");
 const AttendanceRecord = require("../models/attendanceRecord.model");
 const TimetableSlot = require("../models/timetableSlot.model");
+const TimetableException = require("../models/timetableException.model");
 const Student = require("../models/student.model");
 const Teacher = require("../models/teacher.model");
 const Course = require("../models/course.model");
@@ -20,7 +21,71 @@ const {
   isPastDate,
   isFutureDate,
   isToday,
+  getISTDayBounds,
 } = require("../utils/date.utils");
+
+/**
+ * Find an active, approved HOLIDAY exception blocking a slot on the given IST date.
+ * - Full-day holiday: type "HOLIDAY", slot_id: null, status: "APPROVED", isActive: true
+ * - Single-slot holiday: type "HOLIDAY", slot_id: slotId, status: "APPROVED", isActive: true
+ */
+async function findBlockingHolidayException({
+  collegeId,
+  timetableId = null,
+  slotId = null,
+  date,
+}) {
+  const bounds = getISTDayBounds(date);
+  if (!bounds) return null;
+
+  let resolvedTimetableId = timetableId;
+  if (!resolvedTimetableId && slotId) {
+    // Query outside the transaction session to avoid MongoDB IX lock contention during index creation
+    const slotDoc = await TimetableSlot.findOne({
+      _id: slotId,
+      college_id: collegeId,
+    })
+      .select("timetable_id")
+      .lean();
+    resolvedTimetableId = slotDoc?.timetable_id || null;
+  }
+
+  const slotOrFullDay = slotId
+    ? [{ slot_id: null }, { slot_id: slotId }]
+    : [{ slot_id: null }];
+
+  const query = {
+    college_id: collegeId,
+    type: "HOLIDAY",
+    status: "APPROVED",
+    isActive: true,
+    exceptionDate: { $gte: bounds.start, $lt: bounds.end },
+    $or: resolvedTimetableId
+      ? slotOrFullDay
+      : slotId
+        ? [{ slot_id: slotId }]
+        : [{ slot_id: null }],
+  };
+
+  if (resolvedTimetableId) {
+    query.timetable_id = resolvedTimetableId;
+  }
+
+  const holiday = await TimetableException.findOne(query)
+    .select("type reason slot_id timetable_id exceptionDate")
+    .sort({ slot_id: 1 })
+    .lean();
+
+  return holiday ? { holiday, bounds } : null;
+}
+
+function buildHolidayBlockMessage(holiday, istDateStr) {
+  const scopeLabel = holiday?.slot_id
+    ? "this slot is marked as a holiday"
+    : "it is marked as a full-day holiday";
+  const reasonSuffix = holiday?.reason ? `: ${holiday.reason}` : "";
+  return `Attendance is blocked on ${istDateStr} because ${scopeLabel}${reasonSuffix}`;
+}
 
 /* =========================================================
    CREATE ATTENDANCE SESSION (Teacher)
@@ -162,6 +227,24 @@ exports.createAttendanceSession = async (req, res, next) => {
         "Attendance sessions can only be created for today",
         400,
         "ONLY_TODAY_ALLOWED",
+      );
+    }
+
+    // ✅ HOLIDAY VALIDATION: Block approved & active HOLIDAY exceptions on this IST date
+    const holidayMatch = await findBlockingHolidayException({
+      collegeId,
+      timetableId: slot.timetable_id,
+      slotId: slot._id,
+      date: lectureDate,
+    });
+    if (holidayMatch) {
+      throw new AppError(
+        buildHolidayBlockMessage(
+          holidayMatch.holiday,
+          holidayMatch.bounds.istDateStr,
+        ),
+        400,
+        "ATTENDANCE_BLOCKED_HOLIDAY",
       );
     }
 
@@ -313,6 +396,12 @@ exports.getAttendanceSessions = async (req, res, next) => {
     } else {
       // Regular teacher sees only their own sessions
       filter.teacher_id = teacher._id;
+    }
+
+    if (req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date))) {
+      const startOfDay = new Date(`${req.query.date}T00:00:00.000Z`);
+      const endOfDay = new Date(`${req.query.date}T23:59:59.999Z`);
+      filter.lectureDate = { $gte: startOfDay, $lte: endOfDay };
     }
 
     // 4️⃣ Get total count
@@ -569,6 +658,23 @@ exports.markAttendance = async (req, res, next) => {
       );
     }
 
+    // ✅ HOLIDAY VALIDATION: Block attendance marking on approved & active holidays
+    const holidayMatch = await findBlockingHolidayException({
+      collegeId,
+      slotId: attendanceSession.slot_id,
+      date: attendanceSession.lectureDate,
+    });
+    if (holidayMatch) {
+      throw new AppError(
+        buildHolidayBlockMessage(
+          holidayMatch.holiday,
+          holidayMatch.bounds.istDateStr,
+        ),
+        400,
+        "ATTENDANCE_BLOCKED_HOLIDAY",
+      );
+    }
+
     // ✅ Prevent duplicate attendance save
     const existingRecords = await AttendanceRecord.find({
       session_id: attendanceSession._id,
@@ -768,6 +874,23 @@ exports.editAttendance = async (req, res, next) => {
         "Attendance session is closed and cannot be edited",
         400,
         "SESSION_CLOSED",
+      );
+    }
+
+    // ✅ HOLIDAY VALIDATION: Block attendance editing on approved & active holidays
+    const holidayMatch = await findBlockingHolidayException({
+      collegeId,
+      slotId: attendanceSession.slot_id,
+      date: attendanceSession.lectureDate,
+    });
+    if (holidayMatch) {
+      throw new AppError(
+        buildHolidayBlockMessage(
+          holidayMatch.holiday,
+          holidayMatch.bounds.istDateStr,
+        ),
+        400,
+        "ATTENDANCE_BLOCKED_HOLIDAY",
       );
     }
 
@@ -1529,12 +1652,12 @@ exports.getTodaySlotsForTeacher = async (req, res, next) => {
       hod_id: teacher._id,
     });
 
-    // Get today's day name
-    const today = new Date();
-    const todayDayName = getDayName(today);
-    const todayStr = today.toISOString().split("T")[0];
+    // Get today's IST date bounds and weekday name
+    const istBounds = getISTDayBounds(new Date());
+    const todayDayName = istBounds.dayName;
+    const todayStr = istBounds.istDateStr;
 
-    console.log(`📅 Today: ${todayStr} (${todayDayName})`);
+    console.log(`📅 Today (IST): ${todayStr} (${todayDayName})`);
     console.log(`📊 User role: ${req.user.role}, Is HOD: ${!!isHod}`);
 
     // Build query based on role
@@ -1562,15 +1685,50 @@ exports.getTodaySlotsForTeacher = async (req, res, next) => {
       (slot) => slot.timetable_id?.status === "PUBLISHED",
     );
 
+    const publishedTimetableIds = [
+      ...new Set(
+        publishedSlots
+          .map((slot) => slot.timetable_id?._id?.toString())
+          .filter(Boolean),
+      ),
+    ];
+
+    const holidayExceptions = publishedTimetableIds.length
+      ? await TimetableException.find({
+          college_id: collegeId,
+          timetable_id: { $in: publishedTimetableIds },
+          type: "HOLIDAY",
+          status: "APPROVED",
+          isActive: true,
+          exceptionDate: { $gte: istBounds.start, $lt: istBounds.end },
+        })
+          .select("timetable_id slot_id reason exceptionDate")
+          .lean()
+      : [];
+
     // Check if attendance session already exists for each slot
     const slotsWithSessionStatus = await Promise.all(
       publishedSlots.map(async (slot) => {
+        const slotTimetableId = slot.timetable_id?._id?.toString();
+        const slotIdStr = slot._id.toString();
+        const matchedHoliday =
+          holidayExceptions.find(
+            (exc) =>
+              exc.timetable_id?.toString() === slotTimetableId &&
+              exc.slot_id?.toString() === slotIdStr,
+          ) ||
+          holidayExceptions.find(
+            (exc) =>
+              exc.timetable_id?.toString() === slotTimetableId && !exc.slot_id,
+          ) ||
+          null;
+
         // Check for existing sessions today for this slot
         const existingSessions = await AttendanceSession.find({
           slot_id: slot._id,
           lectureDate: {
-            $gte: new Date(todayStr),
-            $lt: new Date(new Date(todayStr).getTime() + 24 * 60 * 60 * 1000),
+            $gte: istBounds.start,
+            $lt: istBounds.end,
           },
         });
 
@@ -1584,15 +1742,20 @@ exports.getTodaySlotsForTeacher = async (req, res, next) => {
 
         return {
           ...slot.toObject(),
-          canStartAttendance: !hasOpenSession && !hasClosedSession,
+          canStartAttendance:
+            !matchedHoliday && !hasOpenSession && !hasClosedSession,
           hasOpenSession,
           hasClosedSession,
+          isHoliday: Boolean(matchedHoliday),
+          holidayReason: matchedHoliday?.reason || null,
           sessionCount,
-          message: hasOpenSession
-            ? "Attendance session already open"
-            : hasClosedSession
-              ? `Attendance already closed (${sessionCount} sessions)`
-              : "Can start attendance",
+          message: matchedHoliday
+            ? buildHolidayBlockMessage(matchedHoliday, todayStr)
+            : hasOpenSession
+              ? "Attendance session already open"
+              : hasClosedSession
+                ? `Attendance already closed (${sessionCount} sessions)`
+                : "Can start attendance",
         };
       }),
     );

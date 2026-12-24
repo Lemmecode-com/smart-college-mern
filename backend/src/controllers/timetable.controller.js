@@ -1282,6 +1282,22 @@ exports.getWeeklyTimetableById = async (req, res) => {
     });
 
     const weekly = { MON: [], TUE: [], WED: [], THU: [], FRI: [], SAT: [] };
+    const holidays = {};
+    Object.entries(exceptionsByDay).forEach(([day, dayExcs]) => {
+      if (!weekly[day]) return;
+      const fullDayHoliday = (dayExcs || []).find(
+        (exc) => exc.type === "HOLIDAY" && !exc.slot_id,
+      );
+      if (fullDayHoliday) {
+        holidays[day] = {
+          exceptionId: fullDayHoliday._id,
+          date: dateByDay[day] || null,
+          reason: fullDayHoliday.reason || "Holiday",
+          isFullDay: true,
+        };
+      }
+    });
+
     slots.forEach((s) => {
       if (!weekly[s.day]) return;
       const dayExcs = exceptionsByDay[s.day] || [];
@@ -1313,6 +1329,7 @@ exports.getWeeklyTimetableById = async (req, res) => {
       {
         timetable,
         weekly,
+        holidays,
       },
       "Weekly timetable fetched successfully",
     );
@@ -1578,11 +1595,13 @@ exports.getSchedule = async (req, res) => {
     }
 
     // 5️⃣ Generate schedule - pass local dates to avoid timezone issues
+    const includeHolidayTemplateSlots =
+      req.query.includeTemplateSlots === "true" && req.user.role !== "STUDENT";
     const schedule = await timetableScheduleService.generateSchedule(
       id,
       startLocal,
       endLocal,
-      {},
+      { includeHolidayTemplateSlots },
       req.college_id,
     );
 

@@ -33,10 +33,12 @@ const toLocalDateStr = (d) =>
 const EXCEPTION_TYPES = {
   HOLIDAY: "Holiday",
   CANCELLED: "Cancelled Class",
-  EXTRA: "Extra/Makup Class",
+  EXTRA: "Extra/Makeup Class",
   RESCHEDULED: "Rescheduled Class",
   ROOM_CHANGE: "Room Change",
   TEACHER_CHANGE: "Teacher Change",
+  SPECIAL_EVENT: "Special Event",
+  EXAM: "Exam Schedule",
 };
 
 // Status colors
@@ -59,6 +61,16 @@ const formatDate = (dateStr) => {
 
 const renderExceptionDetails = (exc, options = {}) => {
   const rows = [];
+
+  if (!exc.slot_id && ["HOLIDAY", "EXAM", "SPECIAL_EVENT"].includes(exc.type)) {
+    rows.push({
+      label: "Scope",
+      value:
+        exc.type === "HOLIDAY"
+          ? "Full-Day Holiday (All Classes & Teachers)"
+          : "Full-Day (All Scheduled Classes)",
+    });
+  }
 
   if (exc.type === "ROOM_CHANGE" && exc.newRoom?.trim()) {
     rows.push({ label: "New Room", value: exc.newRoom });
@@ -330,7 +342,7 @@ export default function ExceptionManagement() {
 
   /* ================= SECURITY ================= */
   if (!user) return <Navigate to="/login" />;
-  if (!["TEACHER", "HOD"].includes(user.role)) {
+  if (!["TEACHER", "HOD", "COLLEGE_ADMIN", "PRINCIPAL"].includes(user.role)) {
     return <Navigate to="/dashboard" />;
   }
 
@@ -775,33 +787,15 @@ if (loading && exceptions.length === 0) {
             >
               <FaCalendarAlt />
             </div>
-            <h5 className="exception-empty-title">No Timetables Available</h5>
+            <h5 className="exception-empty-title">
+              {selectedTimetable !== "ALL" && timetables.length === 0
+                ? "No Timetables Available"
+                : "No Exceptions Found"}
+            </h5>
             <p className="exception-empty-description">
-              You don't have any timetables assigned. Please contact your administrator.
-            </p>
-            <MotionButton
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={() => navigate("/teacher/dashboard")}
-              className="exception-empty-back-button"
-            >
-              <FaChevronLeft className="me-1" /> Back to Dashboard
-            </MotionButton>
-          </MotionDiv>
-        ) : exceptions.length === 0 ? (
-          <MotionDiv
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="card border-0 exception-empty-state"
-          >
-            <div
-              className="exception-empty-icon"
-            >
-              <FaCalendarAlt />
-            </div>
-            <h5 className="exception-empty-title">No Exceptions Found</h5>
-            <p className="exception-empty-description">
-              No holidays, cancellations, or special events for this period.
+              {selectedTimetable !== "ALL" && timetables.length === 0
+                ? "You don't have any timetables assigned. Please contact your administrator."
+                : "No holidays, cancellations, or special events for this period."}
             </p>
             <MotionButton
               whileHover={{ scale: 1.02 }}
@@ -809,7 +803,7 @@ if (loading && exceptions.length === 0) {
               onClick={() => navigate("/timetable/create/exceptions")}
               className="exception-empty-add-button"
             >
-              <FaPlus className="me-1" /> Add First Exception
+              <FaPlus className="me-1" /> Add Exception
             </MotionButton>
           </MotionDiv>
         ) : (

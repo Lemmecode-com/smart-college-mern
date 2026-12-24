@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import api from "../../../api/axios";
+import { AuthContext } from "../../../auth/AuthContext";
 import Loading from "../../../components/Loading";
 import ApiError from "../../../components/ApiError";
 import ConfirmModal from "../../../components/ConfirmModal";
+import AttendanceToggle from "../../../components/AttendanceToggle";
 import { toast } from "react-toastify";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
@@ -11,6 +13,7 @@ import {
   FaCalendarAlt,
   FaChalkboardTeacher,
   FaUsers,
+  FaCheck,
   FaCheckCircle,
   FaTimesCircle,
   FaPercentage,
@@ -111,6 +114,9 @@ const spinVariants = {
 export default function SessionDetails() {
   const { sessionId } = useParams();
   const navigate = useNavigate();
+  const authContext = useContext(AuthContext);
+  const dashboardPath =
+    authContext?.user?.role === "HOD" ? "/hod/dashboard" : "/teacher/dashboard";
 
   const [session, setSession] = useState(null);
   const [records, setRecords] = useState([]);
@@ -225,6 +231,18 @@ export default function SessionDetails() {
   const handleCancelEdit = () => {
     setAttendance(getAttendanceFromRecords(students, records));
     setIsEditMode(false);
+  };
+
+  const handleMarkAll = (status) => {
+    if (students.length === 0) return;
+    const next = {};
+    students.forEach((student) => {
+      const sId = student._id?.toString() || student._id;
+      if (sId) {
+        next[sId] = status;
+      }
+    });
+    setAttendance(next);
   };
 
   // Handle retry action
@@ -531,11 +549,24 @@ if (loading) {
   }
 
   /* ================= CALCULATIONS ================= */
-  const total = records.length;
-  const present = records.filter((r) => r.status === "PRESENT").length;
-  const absent = records.filter((r) => r.status === "ABSENT").length;
-  const percentage = total > 0 ? ((present / total) * 100).toFixed(1) : 0;
   const isSessionOpen = session.status === "OPEN";
+  const showLiveAttendanceCounts =
+    isSessionOpen && students.length > 0 && (!hasSavedRecords || isEditMode);
+  const total = showLiveAttendanceCounts ? students.length : records.length;
+  const present = showLiveAttendanceCounts
+    ? students.filter((s) => (attendance[s._id] || "PRESENT") === "PRESENT").length
+    : records.filter((r) => r.status === "PRESENT").length;
+  const absent = showLiveAttendanceCounts
+    ? students.filter((s) => attendance[s._id] === "ABSENT").length
+    : records.filter((r) => r.status === "ABSENT").length;
+  const percentage = total > 0 ? ((present / total) * 100).toFixed(1) : 0;
+  const canToggleAttendance = isSessionOpen && (!hasSavedRecords || isEditMode) && !saving;
+  const allPresentSelected =
+    students.length > 0 &&
+    students.every((s) => (attendance[s._id] || "PRESENT") === "PRESENT");
+  const allAbsentSelected =
+    students.length > 0 &&
+    students.every((s) => attendance[s._id] === "ABSENT");
 
   return (
     <AnimatePresence mode="wait">
@@ -557,7 +588,7 @@ if (loading) {
           {/* ================= BREADCRUMB ================= */}
           <Breadcrumb
             items={[
-              { label: "Dashboard", path: "/teacher/dashboard" },
+              { label: "Dashboard", path: dashboardPath },
               { label: "My Sessions", path: "/attendance/my-sessions-list" },
               { label: "Session Details" },
             ]}
@@ -956,53 +987,161 @@ if (loading) {
 
             {isSessionOpen ? (
               // OPEN SESSION: Mark Attendance Table
-              <div style={{ overflowX: "auto" }}>
-                {students.length > 0 ? (
-                  <table
+              <>
+                {students.length > 0 && (
+                  <div
                     style={{
-                      width: "100%",
-                      borderCollapse: "collapse",
-                      minWidth: "600px",
+                      padding: "0.875rem 1.5rem",
+                      backgroundColor: "#f8fafc",
+                      borderBottom: "1px solid #e2e8f0",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: "0.75rem",
                     }}
                   >
-                    <thead>
-                      <tr
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.5rem",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span
                         style={{
-                          backgroundColor: "#f1f5f9",
-                          borderBottom: "2px solid #e2e8f0",
+                          fontSize: "0.88rem",
+                          fontWeight: 600,
+                          color: "#475569",
+                          marginRight: "0.25rem",
                         }}
                       >
-                        <th style={headerCellStyle}>Student</th>
-                        <th style={headerCellStyle}>Email</th>
-                        <th style={headerCellStyle}>Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {students.map((student, idx) => (
-                        <StudentRow
-                          key={student._id}
-                          student={student}
-                          attendance={attendance[student._id]}
-                          onChange={(status) =>
-                            setAttendance((prev) => ({
-                              ...prev,
-                              [student._id]: status,
-                            }))
-                          }
-                          delay={idx * 0.03}
-                          disabled={hasSavedRecords && !isEditMode}
-                        />
-                      ))}
-                    </tbody>
-                  </table>
-                ) : (
-                  <EmptyState
-                    icon={<FaUsers />}
-                    title="No Students Found"
-                    message="No students are enrolled in this session. Please check the timetable configuration."
-                  />
+                        Quick Toggle (Default Present):
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleMarkAll("PRESENT")}
+                        disabled={!canToggleAttendance || allPresentSelected}
+                        aria-pressed={allPresentSelected}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "0.35rem",
+                          padding: "0.45rem 0.9rem",
+                          borderRadius: "8px",
+                          fontSize: "0.85rem",
+                          fontWeight: 600,
+                          border: allPresentSelected
+                            ? "1.5px solid #28a745"
+                            : "1.5px solid #cbd5e1",
+                          backgroundColor: allPresentSelected ? "#dcfce7" : "#ffffff",
+                          color: allPresentSelected ? "#166534" : "#334155",
+                          cursor:
+                            !canToggleAttendance || allPresentSelected
+                              ? "not-allowed"
+                              : "pointer",
+                          opacity: !canToggleAttendance ? 0.6 : 1,
+                        }}
+                      >
+                        <FaCheck size={12} /> All Present
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMarkAll("ABSENT")}
+                        disabled={!canToggleAttendance || allAbsentSelected}
+                        aria-pressed={allAbsentSelected}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "0.35rem",
+                          padding: "0.45rem 0.9rem",
+                          borderRadius: "8px",
+                          fontSize: "0.85rem",
+                          fontWeight: 600,
+                          border: allAbsentSelected
+                            ? "1.5px solid #dc3545"
+                            : "1.5px solid #cbd5e1",
+                          backgroundColor: allAbsentSelected ? "#fee2e2" : "#ffffff",
+                          color: allAbsentSelected ? "#991b1b" : "#334155",
+                          cursor:
+                            !canToggleAttendance || allAbsentSelected
+                              ? "not-allowed"
+                              : "pointer",
+                          opacity: !canToggleAttendance ? 0.6 : 1,
+                        }}
+                      >
+                        <FaTimes size={12} /> All Absent
+                      </button>
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.75rem",
+                        fontSize: "0.85rem",
+                        fontWeight: 600,
+                      }}
+                    >
+                      <span style={{ color: "#15803d" }}>
+                        Present: {present}
+                      </span>
+                      <span style={{ color: "#b91c1c" }}>
+                        Absent: {absent}
+                      </span>
+                    </div>
+                  </div>
                 )}
-              </div>
+                <div style={{ overflowX: "auto" }}>
+                  {students.length > 0 ? (
+                    <table
+                      style={{
+                        width: "100%",
+                        borderCollapse: "collapse",
+                        minWidth: "600px",
+                      }}
+                    >
+                      <thead>
+                        <tr
+                          style={{
+                            backgroundColor: "#f1f5f9",
+                            borderBottom: "2px solid #e2e8f0",
+                          }}
+                        >
+                          <th style={headerCellStyle}>Student</th>
+                          <th style={headerCellStyle}>Email</th>
+                          <th style={{ ...headerCellStyle, textAlign: "center" }}>
+                            Status
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {students.map((student, idx) => (
+                          <StudentRow
+                            key={student._id}
+                            student={student}
+                            attendance={attendance[student._id] || "PRESENT"}
+                            onChange={(status) =>
+                              setAttendance((prev) => ({
+                                ...prev,
+                                [student._id]: status,
+                              }))
+                            }
+                            delay={idx * 0.03}
+                            disabled={hasSavedRecords && !isEditMode}
+                          />
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <EmptyState
+                      icon={<FaUsers />}
+                      title="No Students Found"
+                      message="No students are enrolled in this session. Please check the timetable configuration."
+                    />
+                  )}
+                </div>
+              </>
             ) : (
               // CLOSED SESSION: View Records Table
               <div style={{ overflowX: "auto" }}>
@@ -1370,36 +1509,14 @@ function StudentRow({ student, attendance, onChange, delay = 0, disabled = false
           {student.email}
         </div>
       </td>
-      <td style={cellStyle}>
-        <select
-          value={attendance || "PRESENT"}
-          onChange={(e) => onChange(e.target.value)}
+      <td style={{ ...cellStyle, textAlign: "center" }}>
+        <AttendanceToggle
+          studentId={student._id}
+          studentName={student.fullName}
+          status={attendance || "PRESENT"}
+          onStatusChange={(_, nextStatus) => onChange(nextStatus)}
           disabled={disabled}
-          style={{
-            width: "100%",
-            padding: "0.625rem 1rem",
-            borderRadius: "10px",
-            border: "1px solid #e2e8f0",
-            fontSize: "0.95rem",
-            fontWeight: 500,
-            backgroundColor: disabled ? "#f8fafc" : "white",
-            color: disabled ? "#64748b" : "#1e293b",
-            cursor: disabled ? "not-allowed" : "pointer",
-            opacity: disabled ? 0.85 : 1,
-            appearance: "none",
-            backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='%234a5568' viewBox='0 0 16 16'%3E%3Cpath d='M7.247 11.14 2.451 5.658C1.885 5.013 2.345 4 3.204 4h9.592a1 1 0 0 1 .753 1.659l-4.796 5.48a1 1 0 0 1-1.506 0z'/%3E%3C/svg%3E")`,
-            backgroundRepeat: "no-repeat",
-            backgroundPosition: "right 0.75rem center",
-            backgroundSize: "16px",
-          }}
-        >
-          <option value="PRESENT" style={{ color: BRAND_COLORS.success.main }}>
-            ✓ Present
-          </option>
-          <option value="ABSENT" style={{ color: BRAND_COLORS.danger.main }}>
-            ✗ Absent
-          </option>
-        </select>
+        />
       </td>
     </motion.tr>
   );

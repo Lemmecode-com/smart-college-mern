@@ -378,6 +378,16 @@ export default function HodExceptionApprovals() {
   const renderExceptionDetails = (exc, options = {}) => {
     const rows = [];
 
+    if (!exc.slot_id && ["HOLIDAY", "EXAM", "SPECIAL_EVENT"].includes(exc.type)) {
+      rows.push({
+        label: "Scope",
+        value:
+          exc.type === "HOLIDAY"
+            ? "Full-Day Holiday (Affects ALL teachers & classes in this timetable)"
+            : "Full-Day (Affects ALL scheduled classes in this timetable)",
+      });
+    }
+
     if (exc.type === "ROOM_CHANGE" && exc.newRoom?.trim()) {
       rows.push({ label: "New Room", value: exc.newRoom });
     }
@@ -1244,33 +1254,57 @@ if (
                       (e) => e._id === approveModal.exceptionId,
                     );
                     if (!exc) return null;
+                    const isFullDayHoliday = exc.type === "HOLIDAY" && !exc.slot_id;
                     return (
-                      <div className="small text-muted">
-                        <div className="mb-2">
-                          <strong>Date:</strong>{" "}
-                          {exc.exceptionDate
-                            ? new Date(exc.exceptionDate).toLocaleDateString(
-                                "en-US",
-                                {
-                                  weekday: "long",
-                                  month: "short",
-                                  day: "numeric",
-                                },
-                              )
-                            : "N/A"}
+                      <>
+                        {isFullDayHoliday && (
+                          <div
+                            className="alert alert-warning border-0 mb-3"
+                            style={{
+                              background: "#fef3c7",
+                              borderRadius: "10px",
+                              color: "#92400e",
+                              fontWeight: 500,
+                            }}
+                          >
+                            <FaExclamationTriangle className="me-2" />
+                            Full-Day Holiday Warning: Approving this will mark the entire day as a Holiday for ALL teachers and classes in{" "}
+                            <strong>{exc.timetable_id?.name || "this timetable"}</strong> and block attendance.
+                          </div>
+                        )}
+                        <div className="small text-muted">
+                          <div className="mb-2">
+                            <strong>Date:</strong>{" "}
+                            {exc.exceptionDate
+                              ? new Date(exc.exceptionDate).toLocaleDateString(
+                                  "en-US",
+                                  {
+                                    weekday: "long",
+                                    month: "short",
+                                    day: "numeric",
+                                  },
+                                )
+                              : "N/A"}
+                          </div>
+                          <div className="mb-2">
+                            <strong>Type:</strong>{" "}
+                            {EXCEPTION_TYPES[exc.type] || exc.type}
+                          </div>
+                          <div className="mb-2">
+                            <strong>Scope:</strong>{" "}
+                            {exc.slot_id
+                              ? `${exc.slot_id.day || ""} ${exc.slot_id.startTime || ""}-${exc.slot_id.endTime || ""} (${exc.slot_id.subject_id?.name || "Class Slot"})`
+                              : "Full-Day (All Classes & Teachers)"}
+                          </div>
+                          <div className="mb-2">
+                            <strong>Teacher:</strong>{" "}
+                            {exc.createdBy?.name || "Unknown"}
+                          </div>
+                          <div className="mb-2">
+                            <strong>Reason:</strong> {exc.reason}
+                          </div>
                         </div>
-                        <div className="mb-2">
-                          <strong>Type:</strong>{" "}
-                          {EXCEPTION_TYPES[exc.type] || exc.type}
-                        </div>
-                        <div className="mb-2">
-                          <strong>Teacher:</strong>{" "}
-                          {exc.createdBy?.name || "Unknown"}
-                        </div>
-                        <div className="mb-2">
-                          <strong>Reason:</strong> {exc.reason}
-                        </div>
-                      </div>
+                      </>
                     );
                   })()}
                 </div>

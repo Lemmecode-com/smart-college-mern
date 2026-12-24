@@ -43,6 +43,8 @@ const SLOT_STATUS = {
   RESCHEDULED: "RESCHEDULED",
   EXTRA: "EXTRA",
   HOLIDAY: "HOLIDAY",
+  SPECIAL_EVENT: "SPECIAL_EVENT",
+  EXAM: "EXAM",
   COMPLETED: "COMPLETED",
 };
 
@@ -179,15 +181,21 @@ function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
   for (const exc of sortedExceptions) {
     switch (exc.type) {
       case "HOLIDAY":
-        // Holiday overrides everything - slot is cancelled
-        resultSlot.status = SLOT_STATUS.HOLIDAY;
-        resultSlot.exception = {
-          exceptionId: exc._id,
-          type: "HOLIDAY",
-          reason: exc.reason,
-          approvedBy: exc.approvedBy,
-        };
-        return resultSlot; // Holiday cancels all other processing
+        // Apply full-day holiday (!exc.slot_id) or matching single-slot holiday
+        if (
+          !exc.slot_id ||
+          (slotIdStr && exc.slot_id._id.toString() === slotIdStr)
+        ) {
+          resultSlot.status = SLOT_STATUS.HOLIDAY;
+          resultSlot.exception = {
+            exceptionId: exc._id,
+            type: "HOLIDAY",
+            reason: exc.reason,
+            approvedBy: exc.approvedBy,
+          };
+          return resultSlot; // Holiday overrides other slot processing
+        }
+        break;
 
       case "CANCELLED":
         // Skip cancelled state if a substitute teacher has been assigned for this slot+date
@@ -262,6 +270,38 @@ function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
           }
         }
         break;
+
+      case "SPECIAL_EVENT":
+        if (
+          !exc.slot_id ||
+          (slotIdStr && exc.slot_id._id.toString() === slotIdStr)
+        ) {
+          resultSlot.status = SLOT_STATUS.SPECIAL_EVENT;
+          resultSlot.exception = {
+            ...(resultSlot.exception || {}),
+            exceptionId: exc._id,
+            type: "SPECIAL_EVENT",
+            reason: exc.reason,
+            approvedBy: exc.approvedBy,
+          };
+        }
+        break;
+
+      case "EXAM":
+        if (
+          !exc.slot_id ||
+          (slotIdStr && exc.slot_id._id.toString() === slotIdStr)
+        ) {
+          resultSlot.status = SLOT_STATUS.EXAM;
+          resultSlot.exception = {
+            ...(resultSlot.exception || {}),
+            exceptionId: exc._id,
+            type: "EXAM",
+            reason: exc.reason,
+            approvedBy: exc.approvedBy,
+          };
+        }
+        break;
     }
   }
 
@@ -320,10 +360,11 @@ exports.generateSchedule = async (
   collegeId = null,
 ) => {
   try {
-    // Generate cache key
+    // Generate cache key (keep template-included weekly management view separate)
     const startStr = formatDate(startDate);
     const endStr = formatDate(endDate);
-    const cacheKey = scheduleCache.generateKey(timetableId, startStr, endStr, collegeId || "global");
+    const scopeKey = `${collegeId || "global"}${options?.includeHolidayTemplateSlots ? ":withTemplate" : ""}`;
+    const cacheKey = scheduleCache.generateKey(timetableId, startStr, endStr, scopeKey);
 
     // Check cache first
     let cachedSchedule;
@@ -443,45 +484,65 @@ exports.generateSchedule = async (
       const isWorking = isWorkingDay(date, timetable.workingDays);
       const dateExceptions = exceptionsByDate.get(dateStr) || [];
 
-      // Check if entire day is a holiday
-      const isHoliday = dateExceptions.some((exc) => exc.type === "HOLIDAY");
+      // Check if entire day is a full-day holiday (no slot_id)
+      const fullDayHolidayException = dateExceptions.find(
+        (exc) => exc.type === "HOLIDAY" && !exc.slot_id,
+      );
 
-      if (isHoliday) {
+      if (fullDayHolidayException) {
         holidayCount++;
-        const holidayException = dateExceptions.find(
-          (exc) => exc.type === "HOLIDAY",
-        );
+        const includeTemplateSlots = Boolean(options?.includeHolidayTemplateSlots);
+        const isWithinPeriod =
+          (!timetableStartLocal || date >= timetableStartLocal) &&
+          (!timetableEndLocal || date <= timetableEndLocal);
+
+        const regularSlotsForHoliday =
+          includeTemplateSlots && isWorking && isWithinPeriod
+            ? getSlotsForDay(dayName, allSlots).map((slot) => {
+                const slotExceptions =
+                  exceptionsBySlot.get(slot._id.toString()) || [];
+                return applyExceptionsToSlot(
+                  slot,
+                  date,
+                  dateExceptions,
+                  slotExceptions,
+                );
+              })
+            : [];
+
+        const syntheticHolidaySlot = {
+          _id: `holiday-${dateStr}`,
+          subject_id: {
+            name: "Holiday",
+            code: "HOLIDAY",
+          },
+          teacher_id: null,
+          room: null,
+          startTime: "00:00",
+          endTime: "23:59",
+          day: dayName,
+          slotType: "HOLIDAY",
+          status: "HOLIDAY",
+          exceptionDate: dateStr,
+          isHolidayOnly: true,
+          exception: {
+            exceptionId: fullDayHolidayException._id,
+            type: "HOLIDAY",
+            reason: fullDayHolidayException?.reason || "Holiday",
+            approvedBy: fullDayHolidayException?.approvedBy,
+            approvedAt: fullDayHolidayException?.approvedAt,
+          },
+        };
 
         scheduleArray.push({
           date: dateStr,
           dayName,
           isWorkingDay: isWorking,
           isHoliday: true,
-          slots: [
-            {
-              _id: `holiday-${dateStr}`,
-              subject_id: {
-                name: "Holiday",
-                code: "HOLIDAY",
-              },
-              teacher_id: null,
-              room: null,
-              startTime: "00:00",
-              endTime: "23:59",
-              day: dayName,
-              slotType: "HOLIDAY",
-              status: "HOLIDAY",
-              exceptionDate: dateStr,
-              isHolidayOnly: true,
-              exception: {
-                type: "HOLIDAY",
-                reason: holidayException?.reason || "Holiday",
-                approvedBy: holidayException?.approvedBy,
-                approvedAt: holidayException?.approvedAt,
-              },
-            },
-          ],
-          holidayReason: holidayException?.reason,
+          isFullDayHoliday: true,
+          holidayExceptionId: fullDayHolidayException._id,
+          holidayReason: fullDayHolidayException?.reason || "Holiday",
+          slots: [syntheticHolidaySlot, ...regularSlotsForHoliday],
         });
         continue;
       }

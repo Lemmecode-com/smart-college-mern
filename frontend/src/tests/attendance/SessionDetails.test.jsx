@@ -212,7 +212,17 @@ describe("SessionDetails Component - Attendance Edit & Mark (Bug #556)", () => {
     });
   };
 
-  it("Saved Present/Absent statuses are preloaded into the dropdowns", async () => {
+  const getPresentButtons = () =>
+    Array.from(
+      container.querySelectorAll('.attendance-toggle button[aria-label$=" present"]'),
+    );
+
+  const getAbsentButtons = () =>
+    Array.from(
+      container.querySelectorAll('.attendance-toggle button[aria-label$=" absent"]'),
+    );
+
+  it("Saved Present/Absent statuses are preloaded into the Present/Absent toggle buttons", async () => {
     setupMockApi();
 
     await act(async () => {
@@ -220,14 +230,18 @@ describe("SessionDetails Component - Attendance Edit & Mark (Bug #556)", () => {
     });
     await flushPromises();
 
-    const selects = container.querySelectorAll("select");
-    expect(selects.length).toBe(2);
-    expect(selects[0].value).toBe("PRESENT");
-    expect(selects[1].value).toBe("ABSENT");
+    const presentBtns = getPresentButtons();
+    const absentBtns = getAbsentButtons();
+    expect(presentBtns.length).toBe(2);
+    expect(absentBtns.length).toBe(2);
+    expect(presentBtns[0].getAttribute("aria-pressed")).toBe("true");
+    expect(absentBtns[0].getAttribute("aria-pressed")).toBe("false");
+    expect(presentBtns[1].getAttribute("aria-pressed")).toBe("false");
+    expect(absentBtns[1].getAttribute("aria-pressed")).toBe("true");
     expect(container.textContent).toContain("Attendance saved (2 students)");
   });
 
-  it("The 'Edit Attendance' button shows when records exist and the session is OPEN; dropdowns are disabled until it is clicked", async () => {
+  it("The 'Edit Attendance' button shows when records exist and the session is OPEN; toggle buttons are disabled until it is clicked", async () => {
     setupMockApi();
 
     await act(async () => {
@@ -235,10 +249,13 @@ describe("SessionDetails Component - Attendance Edit & Mark (Bug #556)", () => {
     });
     await flushPromises();
 
-    // 1. Dropdowns disabled
-    const selects = container.querySelectorAll("select");
-    expect(selects[0].disabled).toBe(true);
-    expect(selects[1].disabled).toBe(true);
+    // 1. Toggle buttons disabled
+    const presentBtns = getPresentButtons();
+    const absentBtns = getAbsentButtons();
+    expect(presentBtns[0].disabled).toBe(true);
+    expect(absentBtns[0].disabled).toBe(true);
+    expect(presentBtns[1].disabled).toBe(true);
+    expect(absentBtns[1].disabled).toBe(true);
 
     // 2. Edit Attendance button is shown, Save Attendance is NOT shown
     const buttons = Array.from(container.querySelectorAll("button"));
@@ -254,9 +271,11 @@ describe("SessionDetails Component - Attendance Edit & Mark (Bug #556)", () => {
     });
     await flushPromises();
 
-    // 4. Dropdowns become enabled, Save Changes and Cancel buttons appear
-    expect(selects[0].disabled).toBe(false);
-    expect(selects[1].disabled).toBe(false);
+    // 4. Toggle buttons become enabled, Save Changes and Cancel buttons appear
+    expect(presentBtns[0].disabled).toBe(false);
+    expect(absentBtns[0].disabled).toBe(false);
+    expect(presentBtns[1].disabled).toBe(false);
+    expect(absentBtns[1].disabled).toBe(false);
 
     const updatedButtons = Array.from(container.querySelectorAll("button"));
     const saveChangesBtn = updatedButtons.find((b) =>
@@ -306,11 +325,10 @@ describe("SessionDetails Component - Attendance Edit & Mark (Bug #556)", () => {
     });
     await flushPromises();
 
-    // Change student 1 from PRESENT to ABSENT
-    const selects = container.querySelectorAll("select");
+    // Change student 1 from PRESENT to ABSENT using Absent toggle button
+    const absentBtns = getAbsentButtons();
     await act(async () => {
-      selects[0].value = "ABSENT";
-      selects[0].dispatchEvent(new Event("change", { bubbles: true }));
+      absentBtns[0].dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     await flushPromises();
 
@@ -356,7 +374,7 @@ describe("SessionDetails Component - Attendance Edit & Mark (Bug #556)", () => {
       b.textContent.includes("Edit Attendance"),
     );
     expect(reEditBtn).not.toBeUndefined();
-    expect(selects[0].disabled).toBe(true);
+    expect(getPresentButtons()[0].disabled).toBe(true);
   });
 
   it("Cancel restores the saved statuses", async () => {
@@ -376,15 +394,15 @@ describe("SessionDetails Component - Attendance Edit & Mark (Bug #556)", () => {
     await flushPromises();
 
     // Change student 1 from PRESENT to ABSENT
-    const selects = container.querySelectorAll("select");
-    expect(selects[0].value).toBe("PRESENT");
+    let presentBtns = getPresentButtons();
+    let absentBtns = getAbsentButtons();
+    expect(presentBtns[0].getAttribute("aria-pressed")).toBe("true");
 
     await act(async () => {
-      selects[0].value = "ABSENT";
-      selects[0].dispatchEvent(new Event("change", { bubbles: true }));
+      absentBtns[0].dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     await flushPromises();
-    expect(selects[0].value).toBe("ABSENT");
+    expect(absentBtns[0].getAttribute("aria-pressed")).toBe("true");
 
     // Click Cancel
     const cancelButtons = Array.from(container.querySelectorAll("button"));
@@ -395,10 +413,12 @@ describe("SessionDetails Component - Attendance Edit & Mark (Bug #556)", () => {
     await flushPromises();
 
     // Verify restored to saved status and disabled
-    expect(selects[0].value).toBe("PRESENT");
-    expect(selects[1].value).toBe("ABSENT");
-    expect(selects[0].disabled).toBe(true);
-    expect(selects[1].disabled).toBe(true);
+    presentBtns = getPresentButtons();
+    absentBtns = getAbsentButtons();
+    expect(presentBtns[0].getAttribute("aria-pressed")).toBe("true");
+    expect(absentBtns[1].getAttribute("aria-pressed")).toBe("true");
+    expect(presentBtns[0].disabled).toBe(true);
+    expect(absentBtns[1].disabled).toBe(true);
   });
 
   it("A closed session shows the read-only message and no Edit button", async () => {
@@ -447,19 +467,26 @@ describe("SessionDetails Component - Attendance Edit & Mark (Bug #556)", () => {
     });
     await flushPromises();
 
-    // Dropdowns enabled by default in new session
-    const selects = container.querySelectorAll("select");
-    expect(selects[0].disabled).toBe(false);
-    expect(selects[1].disabled).toBe(false);
-    expect(selects[0].value).toBe("PRESENT");
-    expect(selects[1].value).toBe("PRESENT");
+    // Toggle buttons enabled and defaulted to PRESENT in new session
+    const presentBtns = getPresentButtons();
+    const absentBtns = getAbsentButtons();
+    expect(presentBtns[0].disabled).toBe(false);
+    expect(presentBtns[1].disabled).toBe(false);
+    expect(presentBtns[0].getAttribute("aria-pressed")).toBe("true");
+    expect(presentBtns[1].getAttribute("aria-pressed")).toBe("true");
 
-    // Change student 2 to ABSENT
+    // Live counters reflect default PRESENT
+    expect(container.textContent).toContain("Present: 2");
+    expect(container.textContent).toContain("Absent: 0");
+
+    // Change student 2 to ABSENT using toggle button
     await act(async () => {
-      selects[1].value = "ABSENT";
-      selects[1].dispatchEvent(new Event("change", { bubbles: true }));
+      absentBtns[1].dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     await flushPromises();
+
+    expect(container.textContent).toContain("Present: 1");
+    expect(container.textContent).toContain("Absent: 1");
 
     // Find Save Attendance button
     const buttons = Array.from(container.querySelectorAll("button"));
@@ -576,16 +603,16 @@ describe("SessionDetails Component - Attendance Edit & Mark (Bug #556)", () => {
     });
     await flushPromises();
 
-    const selects = container.querySelectorAll("select");
-    expect(selects[1].value).toBe("PRESENT");
+    const presentBtns = getPresentButtons();
+    const absentBtns = getAbsentButtons();
+    expect(presentBtns[1].getAttribute("aria-pressed")).toBe("true");
 
     // Change student 2 to ABSENT
     await act(async () => {
-      selects[1].value = "ABSENT";
-      selects[1].dispatchEvent(new Event("change", { bubbles: true }));
+      absentBtns[1].dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     await flushPromises();
-    expect(selects[1].value).toBe("ABSENT");
+    expect(getAbsentButtons()[1].getAttribute("aria-pressed")).toBe("true");
 
     // Simulate background refetch of records or re-render
     recordList = [];
@@ -595,7 +622,44 @@ describe("SessionDetails Component - Attendance Edit & Mark (Bug #556)", () => {
     await flushPromises();
 
     // Unsaved selection on student 2 MUST still be ABSENT
-    const selectsAfterRefetch = container.querySelectorAll("select");
-    expect(selectsAfterRefetch[1].value).toBe("ABSENT");
+    expect(getAbsentButtons()[1].getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("Quick toggle buttons (All Absent / All Present) update all students and live counts", async () => {
+    setupMockApi({ records: [] });
+
+    await act(async () => {
+      root.render(<SessionDetails />);
+    });
+    await flushPromises();
+
+    const buttons = Array.from(container.querySelectorAll("button"));
+    const allAbsentBtn = buttons.find((b) => b.textContent.includes("All Absent"));
+    const allPresentBtn = buttons.find((b) => b.textContent.includes("All Present"));
+    expect(allAbsentBtn).not.toBeUndefined();
+    expect(allPresentBtn).not.toBeUndefined();
+    expect(allPresentBtn.disabled).toBe(true);
+
+    await act(async () => {
+      allAbsentBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await flushPromises();
+
+    expect(getAbsentButtons()[0].getAttribute("aria-pressed")).toBe("true");
+    expect(getAbsentButtons()[1].getAttribute("aria-pressed")).toBe("true");
+    expect(container.textContent).toContain("Present: 0");
+    expect(container.textContent).toContain("Absent: 2");
+    expect(allPresentBtn.disabled).toBe(false);
+    expect(allAbsentBtn.disabled).toBe(true);
+
+    await act(async () => {
+      allPresentBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await flushPromises();
+
+    expect(getPresentButtons()[0].getAttribute("aria-pressed")).toBe("true");
+    expect(getPresentButtons()[1].getAttribute("aria-pressed")).toBe("true");
+    expect(container.textContent).toContain("Present: 2");
+    expect(container.textContent).toContain("Absent: 0");
   });
 });

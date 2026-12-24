@@ -36,6 +36,7 @@ const {
 const {
   createException,
   createBulkExceptions,
+  createHolidayException,
   getExceptions,
   getMyExceptions,
   getMyScheduledSlotsForException,
@@ -66,7 +67,7 @@ router.get(
 router.get(
   "/",
   auth,
-  role(ROLE.TEACHER, ROLE.PRINCIPAL, ROLE.EXAM_COORDINATOR, ROLE.HOD),
+  role(ROLE.TEACHER, ROLE.PRINCIPAL, ROLE.EXAM_COORDINATOR, ROLE.HOD, ROLE.COLLEGE_ADMIN),
   collegeMiddleware,
   getTimetables
 );
@@ -232,11 +233,20 @@ router.get(
   getPendingApprovals
 );
 
+// Declare full-day or slot-level holiday across college/department/timetables (HOD, Principal, College Admin)
+router.post(
+  "/exceptions/holiday",
+  auth,
+  role(ROLE.HOD, ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL),
+  collegeMiddleware,
+  createHolidayException
+);
+
 // Get teacher's own requests
 router.get(
   "/exceptions/my",
   auth,
-  role(ROLE.TEACHER, ROLE.HOD),
+  role(ROLE.TEACHER, ROLE.HOD, ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL),
   collegeMiddleware,
   getMyExceptions
 );
@@ -254,7 +264,7 @@ router.get(
 router.post(
   "/:id/exceptions",
   auth,
-  role(ROLE.TEACHER, ROLE.HOD),
+  role(ROLE.TEACHER, ROLE.HOD, ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL),
   collegeMiddleware,
   createException
 );
@@ -263,7 +273,7 @@ router.post(
 router.post(
   "/:id/exceptions/bulk",
   auth,
-  role(ROLE.TEACHER, ROLE.HOD),
+  role(ROLE.TEACHER, ROLE.HOD, ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL),
   collegeMiddleware,
   createBulkExceptions
 );
@@ -272,7 +282,7 @@ router.post(
 router.get(
   "/:id/exceptions",
   auth,
-  role(ROLE.TEACHER, ROLE.HOD, ROLE.STUDENT, ROLE.PRINCIPAL, ROLE.EXAM_COORDINATOR),
+  role(ROLE.TEACHER, ROLE.HOD, ROLE.STUDENT, ROLE.PRINCIPAL, ROLE.EXAM_COORDINATOR, ROLE.COLLEGE_ADMIN),
   collegeMiddleware,
   getExceptions
 );
@@ -299,7 +309,7 @@ router.delete(
 router.put(
   "/exceptions/:exceptionId/withdraw",
   auth,
-  role(ROLE.TEACHER, ROLE.HOD),
+  role(ROLE.TEACHER, ROLE.HOD, ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL),
   collegeMiddleware,
   withdrawException
 );

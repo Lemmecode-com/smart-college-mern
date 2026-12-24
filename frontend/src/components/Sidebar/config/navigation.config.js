@@ -453,6 +453,12 @@ export const navigationConfig = {
             exact: true,
           },
           {
+            path: "/timetable/create/exceptions",
+            icon: FaCalendarAlt,
+            label: "Declare Holidays",
+            exact: true,
+          },
+          {
             path: "/system-settings/promotion",
             icon: FaGraduationCap,
             label: "Promotion Settings",
@@ -1442,6 +1448,18 @@ export const navigationConfig = {
             path: "/hod/exception-approvals",
             icon: FaExclamationTriangle,
             label: "Exception Approvals",
+            exact: true,
+          },
+          {
+            path: "/timetable/create/exceptions",
+            icon: FaPlus,
+            label: "Holidays & Exceptions",
+            exact: true,
+          },
+          {
+            path: "/timetable/exceptions",
+            icon: FaListOl,
+            label: "My Exceptions",
             exact: true,
           },
         ],

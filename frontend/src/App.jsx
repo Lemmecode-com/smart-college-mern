@@ -2274,7 +2274,7 @@ function AppContent({
               <Route
                 path="/timetable/create/exceptions"
                 element={
-                  <ProtectedRoute allowedRoles={["TEACHER", "HOD"]}>
+                  <ProtectedRoute allowedRoles={["TEACHER", "HOD", "COLLEGE_ADMIN", "PRINCIPAL"]}>
                     <CreateException />
                   </ProtectedRoute>
                 }
@@ -2282,7 +2282,7 @@ function AppContent({
               <Route
                 path="/timetable/exceptions"
                 element={
-                  <ProtectedRoute allowedRoles={["TEACHER", "HOD"]}>
+                  <ProtectedRoute allowedRoles={["TEACHER", "HOD", "COLLEGE_ADMIN", "PRINCIPAL"]}>
                     <ExceptionManagement />
                   </ProtectedRoute>
                 }

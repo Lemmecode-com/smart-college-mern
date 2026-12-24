@@ -24,12 +24,111 @@ const {
 } = require("../utils/date.utils");
 const { assertTimetableMutable } = require("../utils/timetableLifecycle.util");
 
+const AUTHORITY_ONLY_EXCEPTION_TYPES = new Set([
+  "HOLIDAY",
+  "EXAM",
+  "SPECIAL_EVENT",
+]);
+
 const SLOT_SCOPED_TEACHER_EXCEPTION_TYPES = new Set([
   "CANCELLED",
   "ROOM_CHANGE",
   "TEACHER_CHANGE",
   "RESCHEDULED",
 ]);
+
+async function resolveExceptionActor(req, timetable = null) {
+  if (!["TEACHER", "HOD", "COLLEGE_ADMIN", "PRINCIPAL"].includes(req.user.role)) {
+    throw new AppError(
+      "Only teachers, HOD, Principal, or College Admin can create exceptions",
+      403,
+      "UNAUTHORIZED_ROLE",
+    );
+  }
+
+  if (["COLLEGE_ADMIN", "PRINCIPAL"].includes(req.user.role)) {
+    return {
+      teacher: null,
+      isHOD: false,
+      isAuthority: true,
+    };
+  }
+
+  const teacher = await teacherService.getTeacherWithValidation(
+    req.user.id,
+    req.college_id,
+    true,
+  );
+  const { isHOD = false } =
+    (await teacherService.getHODStatus(teacher, req.college_id)) || {};
+
+  if (
+    timetable &&
+    teacher.department_id.toString() !== timetable.department_id.toString()
+  ) {
+    throw new AppError(
+      "Access denied: You can only create exceptions for timetables in your department",
+      403,
+      "DEPARTMENT_MISMATCH",
+    );
+  }
+
+  return {
+    teacher,
+    isHOD,
+    isAuthority: Boolean(isHOD || req.user.role === "HOD"),
+  };
+}
+
+async function enforceExceptionCreationPolicy({
+  type,
+  slot_id,
+  extraSlot,
+  timetableId,
+  collegeId,
+  actor,
+}) {
+  if (!actor.isAuthority && AUTHORITY_ONLY_EXCEPTION_TYPES.has(type)) {
+    throw new AppError(
+      "Only HOD, Principal, or College Admin can declare HOLIDAY, EXAM, or SPECIAL_EVENT exceptions",
+      403,
+      "AUTHORITY_REQUIRED_FOR_EXCEPTION_TYPE",
+    );
+  }
+
+  if (SLOT_SCOPED_TEACHER_EXCEPTION_TYPES.has(type)) {
+    if (!slot_id) {
+      throw new AppError(
+        "Please select a specific class slot for this exception",
+        400,
+        "SLOT_REQUIRED",
+      );
+    }
+    await assertTeacherOwnsSlot(
+      slot_id,
+      timetableId,
+      actor.teacher?._id,
+      collegeId,
+      actor.isAuthority,
+    );
+  }
+
+  if (!actor.isAuthority && type === "EXTRA" && extraSlot) {
+    if (
+      extraSlot.teacher_id &&
+      String(extraSlot.teacher_id) !== String(actor.teacher?._id)
+    ) {
+      throw new AppError(
+        "Teachers can only request extra classes assigned to themselves",
+        403,
+        "EXTRA_TEACHER_MISMATCH",
+      );
+    }
+    if (!extraSlot.teacher_id && actor.teacher?._id) {
+      extraSlot.teacher_id = actor.teacher._id;
+    }
+  }
+}
 
 async function buildApprovalSearchFilter({
   collegeId,
@@ -210,31 +309,9 @@ exports.createException = async (req, res, next) => {
 
     assertTimetableMutable(timetable, "exception");
 
-    // 2️⃣ Verify user is TEACHER or HOD of this department
-    if (!["TEACHER", "HOD"].includes(req.user.role)) {
-      throw new AppError(
-        "Only teachers or HOD can create exceptions",
-        403,
-        "UNAUTHORIZED_ROLE",
-      );
-    }
-
-    const teacher = await teacherService.getTeacherWithValidation(
-      req.user.id,
-      req.college_id,
-      true,
-    );
-    const { isHOD = false } =
-      (await teacherService.getHODStatus(teacher, req.college_id)) || {};
-
-    // 🔒 SECURITY: Teacher must belong to the timetable's department
-    if (teacher.department_id.toString() !== timetable.department_id.toString()) {
-      throw new AppError(
-        "Access denied: You can only create exceptions for timetables in your department",
-        403,
-        "DEPARTMENT_MISMATCH",
-      );
-    }
+    // 2️⃣ Resolve actor and enforce role/department permissions
+    const actor = await resolveExceptionActor(req, timetable);
+    const { teacher } = actor;
 
     // 3️⃣ Extract exception data from request
     const {
@@ -261,22 +338,14 @@ exports.createException = async (req, res, next) => {
       );
     }
 
-    if (SLOT_SCOPED_TEACHER_EXCEPTION_TYPES.has(type)) {
-      if (!slot_id) {
-        throw new AppError(
-          "Please select a specific class slot for this exception",
-          400,
-          "SLOT_REQUIRED",
-        );
-      }
-      await assertTeacherOwnsSlot(
-        slot_id,
-        timetableId,
-        teacher._id,
-        req.college_id,
-        isHOD || req.user.role === "HOD",
-      );
-    }
+    await enforceExceptionCreationPolicy({
+      type,
+      slot_id,
+      extraSlot,
+      timetableId,
+      collegeId: req.college_id,
+      actor,
+    });
 
     // 5️⃣ Validate type-specific requirements
     if (type === "EXTRA" && !extraSlot) {
@@ -378,7 +447,8 @@ exports.createException = async (req, res, next) => {
       );
     }
 
-    // 9️⃣ Create exception
+    // 9️⃣ Create exception (authority-created exceptions apply directly as APPROVED)
+    const initialStatus = actor.isAuthority ? "APPROVED" : "PENDING";
     let exception;
     try {
       exception = await TimetableException.create({
@@ -387,7 +457,11 @@ exports.createException = async (req, res, next) => {
         slot_id: slot_id || null,
         exceptionDate: parseLocalDateSafe(exceptionDate),
         type,
-        status: "PENDING",
+        status: initialStatus,
+        ...(actor.isAuthority && {
+          approvedBy: req.user.id,
+          approvedAt: new Date(),
+        }),
         reason,
         rescheduledTo: rescheduledTo ? parseLocalDateSafe(rescheduledTo) : null,
         rescheduledSlotId: rescheduledSlotId || null,
@@ -424,42 +498,44 @@ exports.createException = async (req, res, next) => {
     // 🗑️ Invalidate cache for this timetable
     scheduleCache.invalidateTimetable(timetableId);
 
-    // 🔔 NOTIFICATION: Notify HOD of the department
-    (async () => {
-      try {
-        const Department = require("../models/department.model");
-        const hodDepartment = await Department.findOne({
-          _id: timetable.department_id,
-          college_id: req.college_id,
-        });
-        if (hodDepartment && hodDepartment.hod_id) {
-          const hodUser = await Teacher.findOne({
-            _id: hodDepartment.hod_id,
-          }).populate("user_id", "_id");
-          if (hodUser && hodUser.user_id) {
-            const teacherName = (teacher?.name || req.user.name || "A teacher").trim();
-            const exceptionType = exception.type || type || "TIMETABLE";
-            const dateObj = exception.exceptionDate ? new Date(exception.exceptionDate) : (exceptionDate ? new Date(exceptionDate) : null);
-            const formattedDate = dateObj && !isNaN(dateObj.getTime())
-              ? dateObj.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
-              : "the scheduled date";
-            await Notification.create({
-              college_id: req.college_id,
-              createdBy: req.user.id,
-              createdByRole: "TEACHER",
-              target: "INDIVIDUAL",
-              target_users: [hodUser.user_id._id],
-              title: "New Timetable Exception Request",
-              message: `${teacherName} has requested a ${exceptionType} exception for ${formattedDate}. Approval required.`,
-              type: "ACADEMIC",
-              actionUrl: "/hod/exception-approvals",
-            });
+    // 🔔 NOTIFICATION: Notify HOD only when a teacher submits a PENDING request
+    if (!actor.isAuthority) {
+      (async () => {
+        try {
+          const Department = require("../models/department.model");
+          const hodDepartment = await Department.findOne({
+            _id: timetable.department_id,
+            college_id: req.college_id,
+          });
+          if (hodDepartment && hodDepartment.hod_id) {
+            const hodUser = await Teacher.findOne({
+              _id: hodDepartment.hod_id,
+            }).populate("user_id", "_id");
+            if (hodUser && hodUser.user_id) {
+              const teacherName = (teacher?.name || req.user.name || "A teacher").trim();
+              const exceptionType = exception.type || type || "TIMETABLE";
+              const dateObj = exception.exceptionDate ? new Date(exception.exceptionDate) : (exceptionDate ? new Date(exceptionDate) : null);
+              const formattedDate = dateObj && !isNaN(dateObj.getTime())
+                ? dateObj.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+                : "the scheduled date";
+              await Notification.create({
+                college_id: req.college_id,
+                createdBy: req.user.id,
+                createdByRole: "TEACHER",
+                target: "INDIVIDUAL",
+                target_users: [hodUser.user_id._id],
+                title: "New Timetable Exception Request",
+                message: `${teacherName} has requested a ${exceptionType} exception for ${formattedDate}. Approval required.`,
+                type: "ACADEMIC",
+                actionUrl: "/hod/exception-approvals",
+              });
+            }
           }
+        } catch (notifErr) {
+          console.error("Failed to send HOD notification for exception:", notifErr.message);
         }
-      } catch (notifErr) {
-        console.error("Failed to send HOD notification for exception:", notifErr.message);
-      }
-    })();
+      })();
+    }
 
     // 📋 AUDIT LOG: Log exception creation
     (async () => {
@@ -480,7 +556,7 @@ exports.createException = async (req, res, next) => {
           newValues: {
             timetableId: timetableId,
             type: type,
-            status: "PENDING",
+            status: initialStatus,
             exceptionDate: exceptionDate,
           },
         });
@@ -492,7 +568,9 @@ exports.createException = async (req, res, next) => {
     ApiResponse.created(
       res,
       { exception: populatedException },
-      "Exception request submitted for HOD approval",
+      actor.isAuthority
+        ? "Exception approved and applied to timetable"
+        : "Exception request submitted for HOD approval",
     );
   } catch (error) {
     next(error);
@@ -520,31 +598,9 @@ exports.createBulkExceptions = async (req, res, next) => {
 
     assertTimetableMutable(timetable, "exception");
 
-    // 2️⃣ Verify TEACHER or HOD of this department
-    if (!["TEACHER", "HOD"].includes(req.user.role)) {
-      throw new AppError(
-        "Only teachers or HOD can create exceptions",
-        403,
-        "UNAUTHORIZED_ROLE",
-      );
-    }
-
-    const teacher = await teacherService.getTeacherWithValidation(
-      req.user.id,
-      req.college_id,
-      true,
-    );
-    const { isHOD = false } =
-      (await teacherService.getHODStatus(teacher, req.college_id)) || {};
-
-    // 🔒 SECURITY: Teacher must belong to the timetable's department
-    if (teacher.department_id.toString() !== timetable.department_id.toString()) {
-      throw new AppError(
-        "Access denied: You can only create exceptions for timetables in your department",
-        403,
-        "DEPARTMENT_MISMATCH",
-      );
-    }
+    // 2️⃣ Resolve actor and enforce role/department permissions
+    const actor = await resolveExceptionActor(req, timetable);
+    const { teacher } = actor;
 
     // 3️⃣ Validate input
     if (!Array.isArray(exceptions) || exceptions.length === 0) {
@@ -592,23 +648,14 @@ exports.createBulkExceptions = async (req, res, next) => {
           continue;
         }
 
-        if (SLOT_SCOPED_TEACHER_EXCEPTION_TYPES.has(type)) {
-          if (!slot_id) {
-            results.failed.push({
-              exception: exc,
-              error: "Please select a specific class slot for this exception",
-              code: "SLOT_REQUIRED",
-            });
-            continue;
-          }
-          await assertTeacherOwnsSlot(
-            slot_id,
-            timetableId,
-            teacher._id,
-            req.college_id,
-            isHOD || req.user.role === "HOD",
-          );
-        }
+        await enforceExceptionCreationPolicy({
+          type,
+          slot_id,
+          extraSlot,
+          timetableId,
+          collegeId: req.college_id,
+          actor,
+        });
 
         const existing = await TimetableException.findOne({
           college_id: req.college_id,
@@ -640,6 +687,7 @@ exports.createBulkExceptions = async (req, res, next) => {
           slotId: (exc.slot_id || null),
         });
 
+        const initialStatus = actor.isAuthority ? "APPROVED" : "PENDING";
         let exception;
         try {
           exception = await TimetableException.create({
@@ -648,7 +696,11 @@ exports.createBulkExceptions = async (req, res, next) => {
             slot_id: exc.slot_id || null,
             exceptionDate: parseLocalDateSafe(exc.exceptionDate),
             type: exc.type,
-            status: "PENDING",
+            status: initialStatus,
+            ...(actor.isAuthority && {
+              approvedBy: req.user.id,
+              approvedAt: new Date(),
+            }),
             reason: exc.reason,
             rescheduledTo: exc.rescheduledTo ? parseLocalDateSafe(exc.rescheduledTo) : null,
             extraSlot: exc.extraSlot || null,
@@ -670,44 +722,46 @@ exports.createBulkExceptions = async (req, res, next) => {
           throw error;
         }
 
-        // 🔔 NOTIFICATION: Notify HOD for each created exception (batch-friendly)
-        (async () => {
-          try {
-            const Department = require("../models/department.model");
-            for (const createdExc of [exception]) {
-              const hodDept = await Department.findOne({
-                _id: timetable.department_id,
-                college_id: req.college_id,
-              });
-              if (hodDept && hodDept.hod_id) {
-                const hodUser = await Teacher.findOne({
-                  _id: hodDept.hod_id,
-                }).populate("user_id", "_id");
-                if (hodUser && hodUser.user_id) {
-                  const teacherName = (teacher?.name || req.user.name || "A teacher").trim();
-                  const exceptionType = createdExc.type || "TIMETABLE";
-                  const dateObj = createdExc.exceptionDate ? new Date(createdExc.exceptionDate) : null;
-                  const formattedDate = dateObj && !isNaN(dateObj.getTime())
-                    ? dateObj.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
-                    : "the scheduled date";
-                  await Notification.create({
-                    college_id: req.college_id,
-                    createdBy: req.user.id,
-                    createdByRole: "TEACHER",
-                    target: "INDIVIDUAL",
-                    target_users: [hodUser.user_id._id],
-                    title: "New Timetable Exception Request",
-                    message: `${teacherName} has requested a ${exceptionType} exception for ${formattedDate}. Approval required.`,
-                    type: "ACADEMIC",
-                    actionUrl: "/hod/exception-approvals",
-                  });
+        // 🔔 NOTIFICATION: Notify HOD only for regular teacher PENDING requests
+        if (!actor.isAuthority) {
+          (async () => {
+            try {
+              const Department = require("../models/department.model");
+              for (const createdExc of [exception]) {
+                const hodDept = await Department.findOne({
+                  _id: timetable.department_id,
+                  college_id: req.college_id,
+                });
+                if (hodDept && hodDept.hod_id) {
+                  const hodUser = await Teacher.findOne({
+                    _id: hodDept.hod_id,
+                  }).populate("user_id", "_id");
+                  if (hodUser && hodUser.user_id) {
+                    const teacherName = (teacher?.name || req.user.name || "A teacher").trim();
+                    const exceptionType = createdExc.type || "TIMETABLE";
+                    const dateObj = createdExc.exceptionDate ? new Date(createdExc.exceptionDate) : null;
+                    const formattedDate = dateObj && !isNaN(dateObj.getTime())
+                      ? dateObj.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+                      : "the scheduled date";
+                    await Notification.create({
+                      college_id: req.college_id,
+                      createdBy: req.user.id,
+                      createdByRole: "TEACHER",
+                      target: "INDIVIDUAL",
+                      target_users: [hodUser.user_id._id],
+                      title: "New Timetable Exception Request",
+                      message: `${teacherName} has requested a ${exceptionType} exception for ${formattedDate}. Approval required.`,
+                      type: "ACADEMIC",
+                      actionUrl: "/hod/exception-approvals",
+                    });
+                  }
                 }
               }
+            } catch (notifErr) {
+              console.error("Bulk exception HOD notification failed:", notifErr.message);
             }
-          } catch (notifErr) {
-            console.error("Bulk exception HOD notification failed:", notifErr.message);
-          }
-        })();
+          })();
+        }
 
         // 📋 AUDIT LOG: Log exception creation
         (async () => {
@@ -728,7 +782,7 @@ exports.createBulkExceptions = async (req, res, next) => {
               newValues: {
                 timetableId: timetableId,
                 type: type,
-                status: "PENDING",
+                status: initialStatus,
                 exceptionDate: exceptionDate,
               },
             });
@@ -793,8 +847,15 @@ exports.getExceptions = async (req, res, next) => {
       throw new AppError("Timetable not found", 404, "TIMETABLE_NOT_FOUND");
     }
 
-    // 2️⃣ Check access (teacher, HOD, or student)
-    const allowedRoles = ["TEACHER", "HOD", "STUDENT"];
+    // 2️⃣ Check access (teacher, HOD, student, principal, exam coordinator, or college admin)
+    const allowedRoles = [
+      "TEACHER",
+      "HOD",
+      "STUDENT",
+      "PRINCIPAL",
+      "EXAM_COORDINATOR",
+      "COLLEGE_ADMIN",
+    ];
     if (!allowedRoles.includes(req.user.role)) {
       throw new AppError("Unauthorized access", 403, "UNAUTHORIZED");
     }
@@ -2553,6 +2614,190 @@ exports.assignSubstituteToCancelledException = async (req, res, next) => {
         substituteException: populatedSubstitute,
       },
       `Substitute teacher ${subTeacherDoc.name} assigned successfully`,
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+/* =========================================================
+   DECLARE HOLIDAY ACROSS TIMETABLE(S) / DEPARTMENT / COLLEGE
+   POST /api/timetable/exceptions/holiday
+========================================================= */
+exports.createHolidayException = async (req, res, next) => {
+  try {
+    const actor = await resolveExceptionActor(req, null);
+    if (!actor.isAuthority) {
+      throw new AppError(
+        "Only HOD, Principal, or College Admin can declare holidays",
+        403,
+        "AUTHORITY_REQUIRED_FOR_EXCEPTION_TYPE",
+      );
+    }
+
+    const {
+      exceptionDate,
+      endDate,
+      reason,
+      timetableId,
+      timetableIds,
+      slot_id = null,
+    } = req.body;
+
+    if (!exceptionDate || !reason || !String(reason).trim()) {
+      throw new AppError(
+        "Missing required fields: exceptionDate and reason",
+        400,
+        "MISSING_FIELDS",
+      );
+    }
+
+    const start = parseLocalDateSafe(exceptionDate);
+    const end = endDate ? parseLocalDateSafe(endDate) : new Date(start);
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+      throw new AppError("Invalid holiday date", 400, "INVALID_DATE");
+    }
+    if (end < start) {
+      throw new AppError(
+        "endDate cannot be before exceptionDate",
+        400,
+        "INVALID_DATE_RANGE",
+      );
+    }
+    const daySpan = Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1;
+    if (daySpan > 31) {
+      throw new AppError(
+        "Holiday range cannot exceed 31 days",
+        400,
+        "DATE_RANGE_TOO_LARGE",
+      );
+    }
+
+    const requestedIds = Array.isArray(timetableIds) && timetableIds.length > 0
+      ? timetableIds
+      : timetableId
+        ? [timetableId]
+        : null;
+
+    if (slot_id && (!requestedIds || requestedIds.length !== 1)) {
+      throw new AppError(
+        "Single-slot holidays require a single target timetable",
+        400,
+        "INVALID_HOLIDAY_SCOPE",
+      );
+    }
+
+    const ttQuery = {
+      college_id: req.college_id,
+      status: requestedIds ? { $ne: "ARCHIVED" } : "PUBLISHED",
+    };
+
+    if (requestedIds) {
+      ttQuery._id = { $in: requestedIds };
+    }
+    if (!["COLLEGE_ADMIN", "PRINCIPAL"].includes(req.user.role) && actor.teacher) {
+      ttQuery.department_id = actor.teacher.department_id;
+    }
+
+    const targetTimetables = await Timetable.find(ttQuery).select(
+      "_id name department_id status",
+    );
+
+    if (targetTimetables.length === 0) {
+      throw new AppError(
+        "No active timetables found for the requested holiday scope",
+        404,
+        "TIMETABLE_NOT_FOUND",
+      );
+    }
+
+    if (slot_id) {
+      await assertTeacherOwnsSlot(
+        slot_id,
+        targetTimetables[0]._id,
+        actor.teacher?._id,
+        req.college_id,
+        true,
+      );
+    }
+
+    const createdIds = [];
+    const skipped = [];
+    const now = new Date();
+    const trimmedReason = String(reason).trim();
+    const affectedTimetableIds = new Set();
+
+    const cursor = new Date(start);
+    while (cursor <= end) {
+      const dateForDay = new Date(cursor);
+      const dateStr = formatDate(dateForDay);
+
+      for (const tt of targetTimetables) {
+        const existing = await TimetableException.findOne({
+          college_id: req.college_id,
+          timetable_id: tt._id,
+          slot_id: slot_id || null,
+          exceptionDate: dateForDay,
+          type: "HOLIDAY",
+          status: { $in: ["PENDING", "APPROVED"] },
+          isActive: true,
+        });
+
+        if (existing) {
+          skipped.push({
+            timetableId: tt._id,
+            timetableName: tt.name,
+            date: dateStr,
+            reason: "Holiday already exists",
+          });
+          continue;
+        }
+
+        try {
+          const created = await TimetableException.create({
+            college_id: req.college_id,
+            timetable_id: tt._id,
+            slot_id: slot_id || null,
+            exceptionDate: dateForDay,
+            type: "HOLIDAY",
+            status: "APPROVED",
+            approvedBy: req.user.id,
+            approvedAt: now,
+            reason: trimmedReason,
+            createdBy: req.user.id,
+            notifyAffected: true,
+          });
+          createdIds.push(created._id);
+          affectedTimetableIds.add(tt._id.toString());
+        } catch (err) {
+          if (isTimetableExceptionDuplicateError(err)) {
+            skipped.push({
+              timetableId: tt._id,
+              timetableName: tt.name,
+              date: dateStr,
+              reason: "Holiday already exists",
+            });
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
+    affectedTimetableIds.forEach((ttId) => scheduleCache.invalidateTimetable(ttId));
+
+    ApiResponse.created(
+      res,
+      {
+        createdCount: createdIds.length,
+        skippedCount: skipped.length,
+        timetableCount: targetTimetables.length,
+        exceptionIds: createdIds,
+        skipped,
+      },
+      `Holiday applied (${createdIds.length} created, ${skipped.length} skipped)`,
     );
   } catch (error) {
     next(error);

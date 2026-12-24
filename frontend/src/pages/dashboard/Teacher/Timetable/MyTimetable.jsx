@@ -166,7 +166,9 @@ export default function MyTimetable() {
 
   /* ================= SECURITY ================= */
   if (!user) return <Navigate to="/login" />;
-  if (user.role !== "TEACHER") return <Navigate to="/teacher/dashboard" />;
+  if (user.role !== "TEACHER" && user.role !== "HOD") {
+    return <Navigate to="/login" />;
+  }
 
   /* ================= CURRENT TIME UPDATER ================= */
   useEffect(() => {
@@ -177,37 +179,48 @@ export default function MyTimetable() {
   }, []);
 
   /* ================= LOAD ATTENDANCE SESSIONS ================= */
-  useEffect(() => {
-    const loadAttendanceSessions = async () => {
-      if (!timetableId) return;
-      try {
-        const todayStr = toLocalDateStr(new Date());
-        const res = await api.get("/attendance/sessions", {
-          params: { date: todayStr, limit: 100 },
-        });
-        const openMap = {};
-        const closedMap = {};
-        if (res.data.sessions) {
-          res.data.sessions.forEach((session) => {
-            const slotId =
-              typeof session.slot_id === "object"
-                ? session.slot_id._id
-                : session.slot_id;
-            if (session.status === "CLOSED") {
-              closedMap[slotId] = session;
-            } else {
-              openMap[slotId] = session;
+  const loadAttendanceSessions = async () => {
+    if (!timetableId) return;
+    try {
+      const todayStr = toLocalDateStr(new Date());
+      const res = await api.get("/attendance/sessions", {
+        params: { date: todayStr, limit: 100 },
+      });
+      const sessionList = Array.isArray(res.data)
+        ? res.data
+        : res.data?.sessions || [];
+      const openMap = {};
+      const closedMap = {};
+      sessionList.forEach((session) => {
+        if (!session) return;
+        if (session.lectureDate) {
+          const parsedDate = new Date(session.lectureDate);
+          if (!Number.isNaN(parsedDate.getTime())) {
+            const localDate = toLocalDateStr(parsedDate);
+            const utcDate = parsedDate.toISOString().slice(0, 10);
+            if (localDate !== todayStr && utcDate !== todayStr) {
+              return;
             }
-          });
+          }
         }
-        setOpenSessions(openMap);
-        setClosedSessions(closedMap);
-      } catch (err) {
-        // Silently fail - use empty state
-      }
-    };
+        const rawSlotId = session.slot_id?._id || session.slot_id;
+        if (!rawSlotId) return;
+        const slotId = String(rawSlotId);
+        if (session.status === "CLOSED") {
+          closedMap[slotId] = session;
+        } else {
+          openMap[slotId] = session;
+        }
+      });
+      setOpenSessions(openMap);
+      setClosedSessions(closedMap);
+    } catch (err) {
+      // Silently fail - use empty state
+    }
+  };
 
-    if (user?.role === "TEACHER" && timetableId) {
+  useEffect(() => {
+    if ((user?.role === "TEACHER" || user?.role === "HOD") && timetableId) {
       loadAttendanceSessions();
     }
   }, [timetableId, user?.role]);
@@ -256,12 +269,12 @@ export default function MyTimetable() {
 
     if (!isTimeWithinSlot(slot)) return "upcoming";
 
-    const slotId = slot._id;
+    const slotId = String(slot._id);
     const hasOpenSession = !!openSessions[slotId] || slot.hasOpenSession;
     const hasClosedSession = !!closedSessions[slotId] || slot.hasClosedSession;
 
     if (hasOpenSession) return "completed";
-    if (hasClosedSession) return "ended";
+    if (hasClosedSession) return "completed";
 
     return "start";
   };
@@ -537,15 +550,7 @@ export default function MyTimetable() {
         message.toLowerCase().includes("exists") ||
         message.toLowerCase().includes("duplicate")
       ) {
-        const slotId = slot._id;
-        setOpenSessions((prev) => ({
-          ...prev,
-          [slotId]: { _id: "existing", status: "active" },
-        }));
-        setClosedSessions((prev) => ({
-          ...prev,
-          [slotId]: { _id: "existing", status: "active" },
-        }));
+        loadAttendanceSessions();
       }
 
       setAttendanceConfirmModal({ isOpen: false, slot: null, timeSlot: null });
@@ -1585,7 +1590,9 @@ if (loading) {
                                 }
 
                                 if (btnState === "completed") {
-                                  const session = openSessions[slot._id];
+                                  const session =
+                                    openSessions[slot._id] ||
+                                    closedSessions[slot._id];
                                   const sessionId = session?._id;
                                   return (
                                     <motion.div
@@ -1616,7 +1623,9 @@ if (loading) {
                                 }
 
                                 if (btnState === "ended") {
-                                  const session = closedSessions[slot._id];
+                                  const session =
+                                    closedSessions[slot._id] ||
+                                    openSessions[slot._id];
                                   const sessionId = session?._id;
                                   return (
                                     <motion.div

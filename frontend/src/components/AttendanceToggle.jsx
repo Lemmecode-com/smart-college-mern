@@ -3,12 +3,14 @@ import { FaCheck, FaTimes } from "react-icons/fa";
 
 export default function AttendanceToggle({
   studentId,
+  studentName = "",
   status,
   onStatusChange,
   disabled = false
 }) {
-  const isPresent = status === "PRESENT";
-  const isAbsent = status === "ABSENT";
+  const effectiveStatus = status === undefined ? "PRESENT" : status;
+  const isPresent = effectiveStatus === "PRESENT";
+  const isAbsent = effectiveStatus === "ABSENT";
 
   const handlePresentClick = () => {
     if (!disabled) {
@@ -39,7 +41,7 @@ export default function AttendanceToggle({
         alignItems: "center"
       }}
       role="group"
-      aria-label={`Attendance status for student ${studentId}`}
+      aria-label={`Attendance status for ${studentName || `student ${studentId}`}`}
     >
       {/* Present Button */}
       <motion.button
@@ -48,11 +50,11 @@ export default function AttendanceToggle({
         onKeyDown={(e) => handleKeyDown(e, handlePresentClick)}
         disabled={disabled}
         aria-pressed={isPresent}
-        aria-label="Mark present"
+        aria-label={studentName ? `Mark ${studentName} present` : "Mark present"}
         whileHover={{ scale: disabled ? 1 : 1.05 }}
         whileTap={{ scale: disabled ? 1 : 0.95 }}
         style={{
-          padding: "0.625rem 1.25rem",
+          padding: "0.5rem 1rem",
           border: isPresent ? "2px solid #28a745" : "2px solid #e2e8f0",
           borderRadius: "10px",
           background: isPresent
@@ -60,31 +62,31 @@ export default function AttendanceToggle({
             : "white",
           color: isPresent ? "white" : "#64748b",
           fontWeight: 600,
-          fontSize: "0.9rem",
+          fontSize: "0.875rem",
           cursor: disabled ? "not-allowed" : "pointer",
           transition: "all 0.2s ease",
           boxShadow: isPresent ? "0 4px 12px rgba(40, 167, 69, 0.3)" : "none",
-          minWidth: "90px",
+          minWidth: "92px",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           gap: "0.375rem",
-          opacity: disabled ? 0.5 : 1
+          opacity: disabled ? 0.6 : 1
         }}
         onMouseEnter={(e) => {
           if (!disabled && !isPresent) {
-            e.target.style.borderColor = "#28a745";
-            e.target.style.backgroundColor = "#f0fdf4";
+            e.currentTarget.style.borderColor = "#28a745";
+            e.currentTarget.style.background = "#f0fdf4";
           }
         }}
         onMouseLeave={(e) => {
           if (!disabled && !isPresent) {
-            e.target.style.borderColor = "#e2e8f0";
-            e.target.style.backgroundColor = "white";
+            e.currentTarget.style.borderColor = "#e2e8f0";
+            e.currentTarget.style.background = "white";
           }
         }}
       >
-        <FaCheck style={{ fontSize: "0.85rem" }} />
+        <FaCheck style={{ fontSize: "0.8rem" }} />
         <span>Present</span>
       </motion.button>
 
@@ -95,11 +97,11 @@ export default function AttendanceToggle({
         onKeyDown={(e) => handleKeyDown(e, handleAbsentClick)}
         disabled={disabled}
         aria-pressed={isAbsent}
-        aria-label="Mark absent"
+        aria-label={studentName ? `Mark ${studentName} absent` : "Mark absent"}
         whileHover={{ scale: disabled ? 1 : 1.05 }}
         whileTap={{ scale: disabled ? 1 : 0.95 }}
         style={{
-          padding: "0.625rem 1.25rem",
+          padding: "0.5rem 1rem",
           border: isAbsent ? "2px solid #dc3545" : "2px solid #e2e8f0",
           borderRadius: "10px",
           background: isAbsent
@@ -107,31 +109,31 @@ export default function AttendanceToggle({
             : "white",
           color: isAbsent ? "white" : "#64748b",
           fontWeight: 600,
-          fontSize: "0.9rem",
+          fontSize: "0.875rem",
           cursor: disabled ? "not-allowed" : "pointer",
           transition: "all 0.2s ease",
           boxShadow: isAbsent ? "0 4px 12px rgba(220, 53, 69, 0.3)" : "none",
-          minWidth: "90px",
+          minWidth: "92px",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           gap: "0.375rem",
-          opacity: disabled ? 0.5 : 1
+          opacity: disabled ? 0.6 : 1
         }}
         onMouseEnter={(e) => {
           if (!disabled && !isAbsent) {
-            e.target.style.borderColor = "#dc3545";
-            e.target.style.backgroundColor = "#fef2f2";
+            e.currentTarget.style.borderColor = "#dc3545";
+            e.currentTarget.style.background = "#fef2f2";
           }
         }}
         onMouseLeave={(e) => {
           if (!disabled && !isAbsent) {
-            e.target.style.borderColor = "#e2e8f0";
-            e.target.style.backgroundColor = "white";
+            e.currentTarget.style.borderColor = "#e2e8f0";
+            e.currentTarget.style.background = "white";
           }
         }}
       >
-        <FaTimes style={{ fontSize: "0.85rem" }} />
+        <FaTimes style={{ fontSize: "0.8rem" }} />
         <span>Absent</span>
       </motion.button>
     </div>

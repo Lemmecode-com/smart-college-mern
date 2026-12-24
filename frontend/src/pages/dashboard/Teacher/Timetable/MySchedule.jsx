@@ -1006,21 +1006,28 @@ export default function MySchedule() {
       const res = await api.get("/attendance/sessions", {
         params: { date: todayStr, status: "active" },
       });
+      const sessionsList = Array.isArray(res.data)
+        ? res.data
+        : res.data?.sessions || [];
       // Map sessions by slot_id
       const sessionsMap = {};
       const attendanceMap = {};
-      if (res.data.sessions) {
-        res.data.sessions.forEach((session) => {
-          if (session.slot_id && session.status === "OPEN") {
-            const slotId =
-              typeof session.slot_id === "object"
-                ? session.slot_id._id
-                : session.slot_id;
-            sessionsMap[slotId] = session;
-            attendanceMap[slotId] = session;
+      sessionsList.forEach((session) => {
+        if (!session || session.status !== "OPEN") return;
+        if (session.lectureDate) {
+          const parsedDate = new Date(session.lectureDate);
+          if (!Number.isNaN(parsedDate.getTime())) {
+            const utcDate = parsedDate.toISOString().slice(0, 10);
+            const localDate = `${parsedDate.getFullYear()}-${String(parsedDate.getMonth() + 1).padStart(2, "0")}-${String(parsedDate.getDate()).padStart(2, "0")}`;
+            if (utcDate !== todayStr && localDate !== todayStr) return;
           }
-        });
-      }
+        }
+        const rawSlotId = session.slot_id?._id || session.slot_id;
+        if (!rawSlotId) return;
+        const slotId = String(rawSlotId);
+        sessionsMap[slotId] = session;
+        attendanceMap[slotId] = session;
+      });
       setActiveSessions(sessionsMap);
       setAttendanceSessions(attendanceMap);
       // Store in localStorage (scoped to user)

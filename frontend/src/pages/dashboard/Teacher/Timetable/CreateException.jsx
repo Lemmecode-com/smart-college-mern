@@ -45,6 +45,9 @@ const EXCEPTION_TYPES = {
   EXAM: "Exam Schedule",
 };
 
+const AUTHORITY_ONLY_TYPES = new Set(["HOLIDAY", "EXAM", "SPECIAL_EVENT"]);
+const AUTHORITY_ROLES = new Set(["HOD", "COLLEGE_ADMIN", "PRINCIPAL"]);
+
 const MotionDiv = motion.div;
 const MotionButton = motion.button;
 
@@ -73,17 +76,28 @@ export default function CreateException() {
 
   // Slot / Day-range selection state for Teacher exceptions
   const [cancellationScope, setCancellationScope] = useState("SPECIFIC_CLASSES"); // SPECIFIC_CLASSES | ENTIRE_DAYS
+  const [holidayScope, setHolidayScope] = useState(() =>
+    ["COLLEGE_ADMIN", "PRINCIPAL"].includes(user?.role)
+      ? "ALL_TIMETABLES"
+      : "SINGLE_TIMETABLE",
+  ); // ALL_TIMETABLES | SINGLE_TIMETABLE
   const [endDate, setEndDate] = useState("");
   const [scheduledSlots, setScheduledSlots] = useState([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [selectedSlotKeys, setSelectedSlotKeys] = useState([]);
+  const [myTeacherProfile, setMyTeacherProfile] = useState(null);
 
   // Get timetableId from URL params
   const timetableIdParam = searchParams.get("timetableId");
 
-  const [formData, setFormData] = useState({
+  const isAuthority = AUTHORITY_ROLES.has(user?.role);
+  const isAdminOrPrincipal = ["COLLEGE_ADMIN", "PRINCIPAL"].includes(user?.role);
+
+  const [formData, setFormData] = useState(() => ({
     exceptionDate: "",
-    type: "CANCELLED",
+    type: ["COLLEGE_ADMIN", "PRINCIPAL"].includes(user?.role)
+      ? "HOLIDAY"
+      : "CANCELLED",
     reason: "",
     rescheduledTo: "",
     newRoom: "",
@@ -95,7 +109,7 @@ export default function CreateException() {
       teacher_id: "",
       room: "",
     },
-  });
+  }));
 
   const SLOT_SCOPED_TYPES = new Set([
     "CANCELLED",
@@ -105,6 +119,13 @@ export default function CreateException() {
   ]);
   const isSlotScopedType = SLOT_SCOPED_TYPES.has(formData.type);
   const isCancelledType = formData.type === "CANCELLED";
+  const isHolidayType = formData.type === "HOLIDAY";
+  const isHolidayAllTimetables =
+    isAuthority && isHolidayType && holidayScope === "ALL_TIMETABLES";
+
+  const availableExceptionTypes = Object.entries(EXCEPTION_TYPES).filter(
+    ([key]) => isAuthority || !AUTHORITY_ONLY_TYPES.has(key),
+  );
 
 // Fetch timetables
   const fetchTimetables = async () => {
@@ -151,10 +172,37 @@ export default function CreateException() {
     fetchTimetables();
   }, [timetableIdParam]);
 
+  useEffect(() => {
+    if (user?.role !== "TEACHER") return;
+    let active = true;
+    api
+      .get("/teachers/my-profile")
+      .then((res) => {
+        if (!active) return;
+        const profile = res.data?.teacher || res.data?.data?.teacher || res.data;
+        if (profile?._id) {
+          setMyTeacherProfile(profile);
+          setFormData((prev) => ({
+            ...prev,
+            extraSlot: {
+              ...prev.extraSlot,
+              teacher_id: profile._id,
+            },
+          }));
+        }
+      })
+      .catch(() => {
+        // Optional helper fetch; backend also enforces self-assignment for EXTRA
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.role]);
+
   // Fetch teacher's scheduled slots when date(s) or type change for slot-scoped types
   useEffect(() => {
     const startDate = formData.exceptionDate;
-    if (!isSlotScopedType || !startDate) {
+    if (!isSlotScopedType || !startDate || isAdminOrPrincipal) {
       setScheduledSlots([]);
       setSelectedSlotKeys([]);
       return;
@@ -289,13 +337,22 @@ const fetchTeachersForSearch = async (query) => {
       return;
     }
 
-    if (isCancelledType && cancellationScope === "ENTIRE_DAYS" && endDate && endDate < formData.exceptionDate) {
+    if (
+      (isHolidayAllTimetables || (isCancelledType && cancellationScope === "ENTIRE_DAYS")) &&
+      endDate &&
+      endDate < formData.exceptionDate
+    ) {
       toast.error("End date cannot be before start date");
       return;
     }
 
     if (!formData.reason.trim()) {
       toast.error("Please enter a reason");
+      return;
+    }
+
+    if (!isAuthority && AUTHORITY_ONLY_TYPES.has(formData.type)) {
+      toast.error("Only HOD, Principal, or College Admin can declare Holiday, Exam, or Special Event exceptions");
       return;
     }
 
@@ -308,18 +365,22 @@ const fetchTeachersForSearch = async (query) => {
         );
         return;
       }
-    } else if (!selectedTimetable) {
+    } else if (!isHolidayAllTimetables && !selectedTimetable) {
       toast.error("Please select a timetable");
       return;
     }
 
     // Validate type-specific fields
     if (formData.type === "EXTRA") {
+      const effectiveExtraTeacherId =
+        !isAuthority && myTeacherProfile?._id
+          ? myTeacherProfile._id
+          : formData.extraSlot.teacher_id;
       if (
         !formData.extraSlot.startTime ||
         !formData.extraSlot.endTime ||
         !formData.extraSlot.subject_id ||
-        !formData.extraSlot.teacher_id
+        (!effectiveExtraTeacherId && isAuthority)
       ) {
         toast.error("Please fill in all extra slot details");
         return;
@@ -420,6 +481,12 @@ const fetchTeachersForSearch = async (query) => {
             );
           }
         }
+      } else if (isHolidayAllTimetables) {
+        await api.post("/timetable/exceptions/holiday", {
+          exceptionDate: formData.exceptionDate,
+          ...(endDate ? { endDate } : {}),
+          reason: formData.reason,
+        });
       } else {
         const payload = {
           exceptionDate: formData.exceptionDate,
@@ -428,7 +495,12 @@ const fetchTeachersForSearch = async (query) => {
         };
 
         if (formData.type === "EXTRA") {
-          payload.extraSlot = formData.extraSlot;
+          payload.extraSlot = {
+            ...formData.extraSlot,
+            ...(!isAuthority && myTeacherProfile?._id
+              ? { teacher_id: myTeacherProfile._id }
+              : {}),
+          };
         }
 
         await api.post(
@@ -437,10 +509,15 @@ const fetchTeachersForSearch = async (query) => {
         );
       }
 
-      toast.success("Exception request submitted for approval", {
-        position: "top-right",
-        autoClose: 3000,
-      });
+      toast.success(
+        isAuthority
+          ? "Exception approved and applied to timetable"
+          : "Exception request submitted for approval",
+        {
+          position: "top-right",
+          autoClose: 3000,
+        },
+      );
 
       // Navigate back to exception management
       setTimeout(() => {
@@ -507,9 +584,18 @@ const fetchTeachersForSearch = async (query) => {
   };
 
   if (!user) return <Navigate to="/login" />;
-  if (!["TEACHER", "HOD"].includes(user.role)) {
+  if (!["TEACHER", "HOD", "COLLEGE_ADMIN", "PRINCIPAL"].includes(user.role)) {
     return <Navigate to="/dashboard" />;
   }
+
+  const dashboardPath =
+    user.role === "HOD"
+      ? "/hod/dashboard"
+      : user.role === "COLLEGE_ADMIN"
+        ? "/dashboard"
+        : user.role === "PRINCIPAL"
+          ? "/dashboard/principal"
+          : "/teacher/dashboard";
 
 if (loading) {
   return (
@@ -570,8 +656,8 @@ if (loading) {
                   <div style={{ width: "100%" }}>
                     <Breadcrumb
                       items={[
-                        { label: "Dashboard", path: "/teacher/dashboard" },
-                        { label: "My Exceptions", path: "/timetable/exceptions"},
+                        { label: "Dashboard", path: dashboardPath },
+                        { label: "Exceptions", path: "/timetable/exceptions"},
                         { label: "Create Exceptions"}
                       ]}
                     />
@@ -709,8 +795,93 @@ if (loading) {
                 )}
 
                 <form onSubmit={handleSubmit}>
-                  {/* Timetable Selection (hidden/optional for CANCELLED which loads all teacher's classes across timetables) */}
-                  {!isCancelledType && (
+                  {/* Exception Type */}
+                  <div className="mb-4">
+                    <label className="form-label fw-bold text-dark mb-2">
+                      Exception Type <span className="text-danger">*</span>
+                    </label>
+                    <div className="position-relative">
+                      <select
+                        className="form-select border-0"
+                        name="type"
+                        value={formData.type}
+                        onChange={handleChange}
+                        required
+                        style={{
+                          background: "#f8fafc",
+                          borderRadius: "12px",
+                          padding: "0.85rem 3rem 0.85rem 1rem",
+                          boxShadow: "0 1px 3px rgba(0, 0, 0, 0.05)",
+                          border: "1px solid #e2e8f0",
+                          appearance: "none",
+                          WebkitAppearance: "none",
+                          MozAppearance: "none",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {availableExceptionTypes.map(([key, label]) => (
+                          <option key={key} value={key}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                      <div
+                        className="position-absolute top-50 end-0 translate-middle-y me-3 pointer-events-none"
+                        style={{ color: "#64748b" }}
+                      >
+                        <FaChevronDown size={12} />
+                      </div>
+                    </div>
+                    {!isAuthority && (
+                      <small className="text-muted d-block mt-1">
+                        To take a leave or cancel classes, use Cancelled Class (specific classes or entire day). Full-day Holidays, Exams, and Special Events are managed by HOD/Administration.
+                      </small>
+                    )}
+                  </div>
+
+                  {/* Holiday Scope Toggle (Authority only) */}
+                  {isAuthority && isHolidayType && (
+                    <div className="mb-4">
+                      <label className="form-label fw-bold text-dark mb-2">
+                        Holiday Scope <span className="text-danger">*</span>
+                      </label>
+                      <div className="d-flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setHolidayScope("ALL_TIMETABLES")}
+                          className={`btn px-3 py-2 fw-semibold ${
+                            holidayScope === "ALL_TIMETABLES"
+                              ? "btn-primary"
+                              : "btn-outline-secondary"
+                          }`}
+                          style={{ borderRadius: "10px" }}
+                        >
+                          All Published Timetables ({user?.role === "HOD" ? "Department-wide" : "College-wide"})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHolidayScope("SINGLE_TIMETABLE");
+                            setEndDate("");
+                          }}
+                          className={`btn px-3 py-2 fw-semibold ${
+                            holidayScope === "SINGLE_TIMETABLE"
+                              ? "btn-primary"
+                              : "btn-outline-secondary"
+                          }`}
+                          style={{ borderRadius: "10px" }}
+                        >
+                          Single Timetable Only
+                        </button>
+                      </div>
+                      <small className="text-muted d-block mt-1">
+                        Full-day holidays mark all classes in the selected scope as Holiday and block attendance on that date.
+                      </small>
+                    </div>
+                  )}
+
+                  {/* Timetable Selection (hidden for CANCELLED which loads all classes, and for All-Timetable Holiday scope) */}
+                  {!isCancelledType && !isHolidayAllTimetables && (
                     <div className="mb-4">
                       <label className="form-label fw-bold text-dark mb-2">
                         Timetable <span className="text-danger">*</span>
@@ -754,45 +925,6 @@ if (loading) {
                       </div>
                     </div>
                   )}
-
-                  {/* Exception Type */}
-                  <div className="mb-4">
-                    <label className="form-label fw-bold text-dark mb-2">
-                      Exception Type <span className="text-danger">*</span>
-                    </label>
-                    <div className="position-relative">
-                      <select
-                        className="form-select border-0"
-                        name="type"
-                        value={formData.type}
-                        onChange={handleChange}
-                        required
-                        style={{
-                          background: "#f8fafc",
-                          borderRadius: "12px",
-                          padding: "0.85rem 3rem 0.85rem 1rem",
-                          boxShadow: "0 1px 3px rgba(0, 0, 0, 0.05)",
-                          border: "1px solid #e2e8f0",
-                          appearance: "none",
-                          WebkitAppearance: "none",
-                          MozAppearance: "none",
-                          cursor: "pointer",
-                        }}
-                      >
-                        {Object.entries(EXCEPTION_TYPES).map(([key, label]) => (
-                          <option key={key} value={key}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                      <div
-                        className="position-absolute top-50 end-0 translate-middle-y me-3 pointer-events-none"
-                        style={{ color: "#64748b" }}
-                      >
-                        <FaChevronDown size={12} />
-                      </div>
-                    </div>
-                  </div>
 
                   {/* Cancellation Scope Toggle (Specific Class(es) vs Entire Day(s)) */}
                   {isCancelledType && (
@@ -839,9 +971,9 @@ if (loading) {
 
                   {/* Exception Date / Date Range */}
                   <div className="row g-3 mb-4">
-                    <div className={isCancelledType ? "col-md-6" : "col-12"}>
+                    <div className={isCancelledType || isHolidayAllTimetables ? "col-md-6" : "col-12"}>
                       <label className="form-label fw-bold text-dark mb-2">
-                        {isCancelledType && cancellationScope === "ENTIRE_DAYS"
+                        {(isCancelledType && cancellationScope === "ENTIRE_DAYS") || isHolidayAllTimetables
                           ? "From Date"
                           : isCancelledType
                             ? "Start Date"
@@ -865,10 +997,10 @@ if (loading) {
                         }}
                       />
                     </div>
-                    {isCancelledType && (
+                    {(isCancelledType || isHolidayAllTimetables) && (
                       <div className="col-md-6">
                         <label className="form-label fw-bold text-dark mb-2">
-                          {cancellationScope === "ENTIRE_DAYS"
+                          {(isCancelledType && cancellationScope === "ENTIRE_DAYS") || isHolidayAllTimetables
                             ? "To Date (Optional, for multi-day)"
                             : "End Date (Optional)"}
                         </label>
@@ -1196,15 +1328,36 @@ if (loading) {
                            <label className="form-label fw-medium text-dark mb-2">
                              Teacher <span className="text-danger">*</span>
                            </label>
-<SearchableSelect
-                              value={formData.extraSlot.teacher_id}
-                              onChange={handleExtraSlotChange}
-                              fetchOptions={fetchTeachersForSearch}
-                              placeholder="Search teacher..."
-                              aria-label="Select teacher"
-                              name="teacher_id"
-                              style={{ minHeight: "44px" }}
-                            />
+                           {!isAuthority ? (
+                             <input
+                               type="text"
+                               className="form-control border-0"
+                               value={
+                                 myTeacherProfile?.name ||
+                                 user?.name ||
+                                 "Current Teacher (Self)"
+                               }
+                               readOnly
+                               disabled
+                               style={{
+                                 background: "#f1f5f9",
+                                 borderRadius: "10px",
+                                 padding: "0.75rem 0.85rem",
+                                 border: "1px solid #e2e8f0",
+                                 color: "#334155",
+                               }}
+                             />
+                           ) : (
+                             <SearchableSelect
+                               value={formData.extraSlot.teacher_id}
+                               onChange={handleExtraSlotChange}
+                               fetchOptions={fetchTeachersForSearch}
+                               placeholder="Search teacher..."
+                               aria-label="Select teacher"
+                               name="teacher_id"
+                               style={{ minHeight: "44px" }}
+                             />
+                           )}
                          </div>
                          <div className="col-12">
                            <label className="form-label fw-medium text-dark mb-2">
@@ -1266,7 +1419,11 @@ if (loading) {
                       }}
                     >
                       <FaSave className="me-1" />
-                      {submitting ? "Submitting..." : "Submit Exception Request"}
+                      {submitting
+                        ? "Submitting..."
+                        : isAuthority
+                          ? "Save & Apply Exception"
+                          : "Submit Exception Request"}
                     </MotionButton>
                   </div>
                 </form>

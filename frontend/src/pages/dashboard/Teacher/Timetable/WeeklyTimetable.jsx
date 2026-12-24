@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useContext, useMemo } from "react";
+import React, { useEffect, useLayoutEffect, useState, useContext, useMemo, useRef, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import api from "../../../../api/axios";
 import { AuthContext } from "../../../../auth/AuthContext";
@@ -190,6 +190,7 @@ export default function WeeklyTimetable() {
 
   const [timetable, setTimetable] = useState(null);
   const [weekly, setWeekly] = useState({});
+  const [holidays, setHolidays] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [modalError, setModalError] = useState("");
@@ -227,6 +228,15 @@ export default function WeeklyTimetable() {
   const [timetableIdForSchedule, setTimetableIdForSchedule] = useState(null);
   const [isNavigating, setIsNavigating] = useState(false);
   const [hasNavigatedWeek, setHasNavigatedWeek] = useState(false);
+  const [navbarOffset, setNavbarOffset] = useState(null);
+  const [isStickyHeaderVisible, setIsStickyHeaderVisible] = useState(false);
+  const [colWidths, setColWidths] = useState([]);
+
+  const toolbarChromeRef = useRef(null);
+  const tableScrollRef = useRef(null);
+  const stickyHeaderScrollRef = useRef(null);
+  const tableRef = useRef(null);
+  const theadRef = useRef(null);
   const [substituteModal, setSubstituteModal] = useState({
     isOpen: false,
     slot: null,
@@ -300,6 +310,119 @@ export default function WeeklyTimetable() {
     );
   }, [customTimeRows, removedDefaultRows, weekly]);
 
+  // Measure fixed navbar height so sticky toolbar & day header sit directly below it without clipping
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const measureNavbar = () => {
+      const navEl = document.querySelector(".layout-main .navbar, .navbar");
+      if (navEl && typeof navEl.getBoundingClientRect === "function") {
+        const rect = navEl.getBoundingClientRect();
+        if (rect.height > 0) {
+          setNavbarOffset(Math.round(Math.max(0, rect.bottom)));
+        }
+      }
+    };
+
+    measureNavbar();
+    window.addEventListener("resize", measureNavbar);
+
+    let ro;
+    const navEl = document.querySelector(".layout-main .navbar, .navbar");
+    if (navEl && typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(measureNavbar);
+      ro.observe(navEl);
+    }
+
+    return () => {
+      window.removeEventListener("resize", measureNavbar);
+      if (ro) ro.disconnect();
+    };
+  }, []);
+
+  // Keep sticky day header column widths & visibility synced with real table & single vertical page scroll
+  const syncStickyHeader = useCallback(() => {
+    const theadEl = theadRef.current;
+    const tableEl = tableRef.current;
+    const toolbarEl = toolbarChromeRef.current;
+    if (!theadEl || !tableEl || !toolbarEl) {
+      setIsStickyHeaderVisible(false);
+      return;
+    }
+
+    const thEls = Array.from(theadEl.querySelectorAll("th"));
+    if (thEls.length > 0) {
+      const measured = thEls.map((th) => th.getBoundingClientRect().width);
+      if (measured.some((w) => w > 0)) {
+        setColWidths((prev) =>
+          prev.length === measured.length &&
+          prev.every((val, idx) => Math.abs(val - measured[idx]) < 0.5)
+            ? prev
+            : measured,
+        );
+      }
+    }
+
+    const theadRect = theadEl.getBoundingClientRect();
+    const tableRect = tableEl.getBoundingClientRect();
+    const toolbarRect = toolbarEl.getBoundingClientRect();
+    const shouldShow =
+      theadRect.height > 0 &&
+      theadRect.top < toolbarRect.bottom - 1 &&
+      tableRect.bottom > toolbarRect.bottom + theadRect.height;
+
+    setIsStickyHeaderVisible((prev) => (prev === shouldShow ? prev : shouldShow));
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || loading || error) return undefined;
+
+    let rafId = null;
+    const scheduleSync = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        syncStickyHeader();
+      });
+    };
+
+    syncStickyHeader();
+    window.addEventListener("scroll", scheduleSync, { passive: true });
+    window.addEventListener("resize", scheduleSync);
+
+    let ro;
+    if (typeof ResizeObserver !== "undefined" && tableRef.current) {
+      ro = new ResizeObserver(scheduleSync);
+      ro.observe(tableRef.current);
+      if (toolbarChromeRef.current) {
+        ro.observe(toolbarChromeRef.current);
+      }
+    }
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", scheduleSync);
+      window.removeEventListener("resize", scheduleSync);
+      if (ro) ro.disconnect();
+    };
+  }, [loading, error, syncStickyHeader, weekly, holidays, timeRows]);
+
+  useLayoutEffect(() => {
+    if (
+      isStickyHeaderVisible &&
+      stickyHeaderScrollRef.current &&
+      tableScrollRef.current
+    ) {
+      stickyHeaderScrollRef.current.scrollLeft =
+        tableScrollRef.current.scrollLeft;
+    }
+  }, [isStickyHeaderVisible]);
+
+  const handleTableHorizontalScroll = useCallback((e) => {
+    if (stickyHeaderScrollRef.current) {
+      stickyHeaderScrollRef.current.scrollLeft = e.currentTarget.scrollLeft;
+    }
+  }, []);
+
   /* ================= LOAD WEEKLY ================= */
   useEffect(() => {
      if (!timetableId) {
@@ -309,6 +432,7 @@ export default function WeeklyTimetable() {
            setError(null);
            const res = await api.get("/timetable/weekly");
            setWeekly(res.data.weekly || {});
+           setHolidays(res.data?.holidays || {});
          } catch (err) {
            const errorMessage = err.response?.data?.message || "Failed to load weekly timetable. Please try again.";
            const statusCode = err.response?.status;
@@ -331,6 +455,7 @@ export default function WeeklyTimetable() {
           const res = await api.get(url);
           setTimetable(res.data?.timetable);
           setWeekly(res.data?.weekly || {});
+          setHolidays(res.data?.holidays || {});
 
             if (res.data?.timetable) {
             setForm((f) => ({ ...f, timetable_id: res.data.timetable._id }));
@@ -378,11 +503,13 @@ export default function WeeklyTimetable() {
        if (!timetableId) {
          const res = await api.get("/timetable/weekly");
          setWeekly(res.data.weekly || {});
+         setHolidays(res.data?.holidays || {});
         } else {
           const url = `/timetable/${timetableId}/weekly${includeArchived ? "?includeArchived=true" : ""}`;
           const res = await api.get(url);
           setTimetable(res.data?.timetable || null);
           setWeekly(res.data?.weekly || {});
+          setHolidays(res.data?.holidays || {});
 
           if (res.data?.timetable && !isReadOnly) {
             setForm((f) => ({ ...f, timetable_id: res.data.timetable._id }));
@@ -426,6 +553,7 @@ export default function WeeklyTimetable() {
       if (!timetableId) {
         const res = await api.get("/timetable/weekly");
         setWeekly(res.data.weekly || {});
+        setHolidays(res.data?.holidays || {});
       } else {
         const res = await api.get(
           `/timetable/${timetableId}/weekly${
@@ -434,6 +562,7 @@ export default function WeeklyTimetable() {
         );
         setTimetable(res.data?.timetable || null);
         setWeekly(res.data?.weekly || {});
+        setHolidays(res.data?.holidays || {});
 
         if (res.data?.timetable && canManageTimetable) {
           try {
@@ -468,13 +597,13 @@ export default function WeeklyTimetable() {
     try {
       setHasNavigatedWeek(true);
       setIsNavigating(true);
-      setLoading(true);
       setError(null);
 
       const res = await api.get(`/timetable/${effectiveTimetableId}/schedule`, {
         params: {
           startDate,
           endDate,
+          includeTemplateSlots: true,
           ...(includeArchived ? { includeArchived: true } : {}),
         },
       });
@@ -495,32 +624,54 @@ export default function WeeklyTimetable() {
 
       if (schedule && schedule.length > 0) {
         const weeklyData = { MON: [], TUE: [], WED: [], THU: [], FRI: [], SAT: [] };
+        const holidayMap = {};
 
         schedule.forEach((daySchedule) => {
-          if (daySchedule.slots && daySchedule.slots.length > 0) {
-            const date = parseLocalDate(daySchedule.date);
-            const dayName = DAY_MAP[date.getDay()];
+          const date = parseLocalDate(daySchedule.date);
+          const dayName = DAY_MAP[date.getDay()];
 
-            if (weeklyData[dayName]) {
-              const slotsWithContext = daySchedule.slots.map((slot) => ({
-                ...slot,
-                exceptionDate: daySchedule.date,
-                isHolidayOnly: daySchedule.isHoliday || false,
-              }));
-              weeklyData[dayName].push(...slotsWithContext);
-            }
+          if (!weeklyData[dayName]) return;
+
+          const daySlots = Array.isArray(daySchedule.slots) ? daySchedule.slots : [];
+          const holidayMarkerSlot = daySlots.find((s) => s?.isHolidayOnly);
+          const isFullDayHoliday =
+            Boolean(daySchedule.isFullDayHoliday) ||
+            (Boolean(daySchedule.isHoliday) && Boolean(holidayMarkerSlot));
+
+          if (isFullDayHoliday) {
+            holidayMap[dayName] = {
+              exceptionId: daySchedule.holidayExceptionId || holidayMarkerSlot?.exception?.exceptionId || null,
+              date: daySchedule.date,
+              reason:
+                daySchedule.holidayReason ||
+                holidayMarkerSlot?.exception?.reason ||
+                "Holiday",
+              isFullDay: true,
+            };
+          }
+
+          const visibleSlots = daySlots
+            .filter((slot) => !slot?.isHolidayOnly)
+            .map((slot) => ({
+              ...slot,
+              exceptionDate: daySchedule.date,
+            }));
+
+          if (visibleSlots.length > 0) {
+            weeklyData[dayName].push(...visibleSlots);
           }
         });
 
         setWeekly(weeklyData);
+        setHolidays(holidayMap);
       } else {
         setWeekly({ MON: [], TUE: [], WED: [], THU: [], FRI: [], SAT: [] });
+        setHolidays({});
       }
     } catch (err) {
       logger.error("Schedule fetch error:", err.response?.status, err.response?.data?.code);
       await refreshWeekly();
     } finally {
-      setLoading(false);
       setIsNavigating(false);
     }
   };
@@ -565,8 +716,8 @@ export default function WeeklyTimetable() {
   };
 
   const formatDateRange = () => {
-    const start = new Date(dateRange.startDate);
-    const end = new Date(dateRange.endDate);
+    const start = parseLocalDate(dateRange.startDate);
+    const end = parseLocalDate(dateRange.endDate);
     const startMonth = start.toLocaleDateString("en-US", { month: "short" });
     const endMonth = end.toLocaleDateString("en-US", { month: "short" });
     const endYear = end.toLocaleDateString("en-US", { year: "numeric" });
@@ -888,6 +1039,71 @@ export default function WeeklyTimetable() {
     setShowInfoModal(true);
   };
 
+  const renderHeaderRow = (isStickyClone = false) => (
+    <tr style={{ margin: 0 }}>
+      <th className="py-3 px-2 fw-semibold text-center erp-timetable-time" style={headerCellStyle}>
+        Time
+      </th>
+      {DAYS.map((day, idx) => {
+        const dayHoliday = holidays[day];
+        return (
+          <th
+            key={day}
+            className="py-3 px-2 fw-semibold text-center position-relative erp-timetable-day"
+            style={{
+              ...headerCellStyle,
+              overflow: "hidden",
+              backgroundColor: dayHoliday ? "#fef2f2" : headerCellStyle.backgroundColor,
+              color: dayHoliday ? "#991b1b" : headerCellStyle.color,
+            }}
+          >
+            <div>
+              <div className="d-flex align-items-center justify-content-center gap-2">
+                {day}
+                {!isStickyClone && (
+                  <motion.span
+                    whileHover={{ scale: 1.2 }}
+                    className="text-info"
+                    style={{ cursor: "pointer", fontSize: "0.85rem" }}
+                    onMouseEnter={(e) =>
+                      handleTooltip(
+                        e,
+                        `${DAY_NAMES[idx]} is day ${idx + 1} of the academic week.`,
+                      )
+                    }
+                    onMouseLeave={handleTooltipLeave}
+                  >
+                    <FaInfoCircle />
+                  </motion.span>
+                )}
+              </div>
+              {dayHoliday && (
+                <div
+                  className="mt-1 d-inline-flex align-items-center gap-1 px-2 py-0 rounded-pill"
+                  style={{
+                    backgroundColor: "#fee2e2",
+                    border: "1px solid #fecaca",
+                    color: "#b91c1c",
+                    fontSize: "0.68rem",
+                    fontWeight: 700,
+                    textTransform: "none",
+                    whiteSpace: "normal",
+                    lineHeight: 1.3,
+                    paddingTop: "2px",
+                    paddingBottom: "2px",
+                  }}
+                >
+                  <FaCalendarAlt size={9} />
+                  <span>Holiday: {dayHoliday.reason}</span>
+                </div>
+              )}
+            </div>
+          </th>
+        );
+      })}
+    </tr>
+  );
+
   if (loading) {
     return <Loading fullScreen size="lg" text="Loading Timetable..." />;
   }
@@ -919,12 +1135,16 @@ export default function WeeklyTimetable() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             style={{
-              minHeight: "100vh",
+              minHeight: "100%",
               background: "linear-gradient(135deg, #f8fafc 0%, #e0f2fe 100%)",
-              paddingTop: "1.5rem",
-              paddingBottom: "2rem",
-              paddingLeft: "1rem",
-              paddingRight: "1rem",
+              paddingTop: "0.75rem",
+              paddingBottom: "1.5rem",
+              paddingLeft: "0.5rem",
+              paddingRight: "0.5rem",
+              "--wt-navbar-offset":
+                navbarOffset !== null
+                  ? `${navbarOffset}px`
+                  : "var(--erp-navbar-height, 60px)",
             }}
           >
         <div style={{ width: "100%", maxWidth: "none", margin: "0 auto" }}>
@@ -1072,6 +1292,96 @@ export default function WeeklyTimetable() {
           <style>
 
             {`
+          /* =========================================================
+            STICKY TOOLBAR, STICKY HEADERS & SINGLE-PAGE VERTICAL SCROLL
+            ========================================================= */
+
+          .weekly-timetable-page .wt-sticky-chrome {
+            position: sticky;
+            top: var(--wt-navbar-offset, var(--erp-navbar-height, 60px));
+            z-index: 25;
+            background-color: rgba(255, 255, 255, 0.98);
+            backdrop-filter: blur(8px);
+            border-top-left-radius: 1.5rem;
+            border-top-right-radius: 1.5rem;
+            box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+          }
+
+          .weekly-timetable-page .wt-sticky-day-header {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            z-index: 24;
+            overflow: hidden;
+            background-color: #f1f5f9;
+            box-shadow: 0 6px 14px rgba(15, 23, 42, 0.1);
+            pointer-events: none;
+          }
+
+          .weekly-timetable-page .wt-sticky-day-header th.erp-timetable-time {
+            position: sticky !important;
+            left: 0;
+            z-index: 30 !important;
+            background-color: #e2e8f0 !important;
+            box-shadow: 2px 0 6px rgba(15, 23, 42, 0.08), inset 0 -2px 0 #cbd5e1;
+          }
+
+          .weekly-timetable-page .erp-timetable-responsive {
+            width: 100%;
+            overflow-x: auto;
+            overflow-y: visible;
+            -webkit-overflow-scrolling: touch;
+            border-bottom-left-radius: 1.5rem;
+            border-bottom-right-radius: 1.5rem;
+          }
+
+          .weekly-timetable-page .erp-timetable-responsive table.wt-grid-table {
+            width: 100%;
+            min-width: 1017px;
+            table-layout: fixed;
+          }
+
+          .weekly-timetable-page .erp-timetable-responsive thead th.erp-timetable-time {
+            position: sticky !important;
+            left: 0;
+            z-index: 20 !important;
+            background-color: #e2e8f0 !important;
+            box-shadow: 2px 0 6px rgba(15, 23, 42, 0.08), inset 0 -2px 0 #cbd5e1;
+          }
+
+          .weekly-timetable-page .erp-timetable-responsive tbody td.erp-timetable-time {
+            position: sticky;
+            left: 0;
+            z-index: 15;
+            background-color: #ffffff;
+            box-shadow: 2px 0 6px rgba(15, 23, 42, 0.08);
+          }
+
+          .weekly-timetable-page .wt-navigating-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(2px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.75rem;
+            z-index: 35;
+            border-radius: 1.5rem;
+            color: #1a4b6d;
+            font-weight: 600;
+            font-size: 0.95rem;
+          }
+          .weekly-timetable-page .wt-navigating-spinner {
+            animation: wt-spin 1s linear infinite;
+            font-size: 1.25rem;
+          }
+          @keyframes wt-spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+          }
+
             /* =========================================================
             WEEKLY TIMETABLE RESPONSIVE
             Mobile + Tablet only
@@ -1081,8 +1391,8 @@ export default function WeeklyTimetable() {
           @media (max-width: 991.98px) {
 
             .weekly-timetable-page {
-              padding-left: 0.75rem !important;
-              padding-right: 0.75rem !important;
+              padding-left: 0.5rem !important;
+              padding-right: 0.5rem !important;
             }
 
             /* Main timetable header */
@@ -1129,15 +1439,9 @@ export default function WeeklyTimetable() {
             }
 
             /* Timetable table */
-            .weekly-timetable-page .erp-timetable-responsive {
-              width: 100%;
-              overflow-x: auto !important;
-              overflow-y: hidden !important;
-              -webkit-overflow-scrolling: touch;
-            }
-
-            .weekly-timetable-page .erp-timetable-responsive table {
-              min-width: 1100px !important;
+            .weekly-timetable-page .erp-timetable-responsive table.wt-grid-table,
+            .weekly-timetable-page .wt-sticky-day-header table.wt-grid-table {
+              min-width: 960px !important;
             }
           }
 
@@ -1149,7 +1453,15 @@ export default function WeeklyTimetable() {
           @media (max-width: 767.98px) {
 
             .weekly-timetable-page {
-              padding: 0.6rem !important;
+              padding: 0.5rem !important;
+            }
+
+            .weekly-timetable-page .wt-sticky-chrome {
+              top: var(--wt-navbar-offset, var(--erp-navbar-height-mobile, 56px)) !important;
+            }
+
+            .weekly-timetable-page .weekly-schedule-toolbar {
+              padding: 0.85rem 1rem !important;
             }
 
             .weekly-timetable-page .weekly-timetable-hero-row {
@@ -1337,44 +1649,33 @@ export default function WeeklyTimetable() {
               border-radius: 0;
             }
 
-            .weekly-timetable-page
-              .erp-timetable-responsive
-              table {
-
-              min-width: 1050px !important;
+            .weekly-timetable-page .erp-timetable-responsive table.wt-grid-table,
+            .weekly-timetable-page .wt-sticky-day-header table.wt-grid-table {
+              min-width: 960px !important;
             }
 
-            .weekly-timetable-page
-              .erp-timetable-responsive
-              th {
-
+            .weekly-timetable-page .erp-timetable-responsive th,
+            .weekly-timetable-page .wt-sticky-day-header th {
               font-size: 0.75rem !important;
-              padding: 0.65rem 0.5rem !important;
+              padding: 0.65rem 0.4rem !important;
             }
 
-            .weekly-timetable-page
-              .erp-timetable-responsive
-              td {
-
+            .weekly-timetable-page .erp-timetable-responsive td {
               font-size: 0.75rem !important;
-              padding: 0.5rem !important;
+              padding: 0.45rem !important;
             }
 
             /* Time column */
-            .weekly-timetable-page
-              .erp-timetable-responsive
-              .erp-timetable-time {
-
-              min-width: 105px !important;
-              width: 105px !important;
+            .weekly-timetable-page .erp-timetable-responsive .erp-timetable-time,
+            .weekly-timetable-page .wt-sticky-day-header .erp-timetable-time {
+              min-width: 96px !important;
+              width: 96px !important;
             }
 
             /* Day columns */
-            .weekly-timetable-page
-              .erp-timetable-responsive
-              .erp-timetable-day {
-
-              min-width: 155px !important;
+            .weekly-timetable-page .erp-timetable-responsive .erp-timetable-day,
+            .weekly-timetable-page .wt-sticky-day-header .erp-timetable-day {
+              min-width: 144px !important;
             }
 
 
@@ -1431,18 +1732,14 @@ export default function WeeklyTimetable() {
               gap: 0.7rem !important;
             }
 
-            .weekly-timetable-page
-              .erp-timetable-responsive
-              table {
-
-              min-width: 1000px !important;
+            .weekly-timetable-page .erp-timetable-responsive table.wt-grid-table,
+            .weekly-timetable-page .wt-sticky-day-header table.wt-grid-table {
+              min-width: 930px !important;
             }
 
-            .weekly-timetable-page
-              .erp-timetable-responsive
-              .erp-timetable-day {
-
-              min-width: 145px !important;
+            .weekly-timetable-page .erp-timetable-responsive .erp-timetable-day,
+            .weekly-timetable-page .wt-sticky-day-header .erp-timetable-day {
+              min-width: 139px !important;
             }
           }
             `}
@@ -1607,7 +1904,7 @@ export default function WeeklyTimetable() {
             variants={fadeInVariants} custom={0} initial="hidden" animate="visible"
             style={{
               backgroundColor: "white", borderRadius: "1.5rem", boxShadow: "0 10px 40px rgba(0, 0, 0, 0.08)",
-              overflow: "hidden", position: "relative",
+              overflow: "clip", position: "relative",
             }}
           >
             {isNavigating && (
@@ -1616,66 +1913,111 @@ export default function WeeklyTimetable() {
                 <span>Loading timetable...</span>
               </div>
             )}
-            <div
-              style={{
-                padding: "1.5rem", borderBottom: "1px solid #e2e8f0", display: "flex",
-                justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem",
-              }}
-            >
-              <h2 style={{ margin: 0, fontSize: "1.5rem", fontWeight: 700, color: "#1e293b", display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                <FaCalendarAlt style={{ color: BRAND_COLORS.primary.main }} /> Weekly Schedule
-              </h2>
-              <div className="d-flex align-items-center gap-2">
-                <button onClick={goToPreviousWeek} className="btn btn-sm btn-outline-secondary" title="Previous Week">
-                  <FaArrowLeft size={12} />
-                </button>
-                <button onClick={goToCurrentWeek} className="btn btn-sm btn-primary">
-                  <FaCalendarAlt size={12} /> Current Week
-                </button>
-                <button onClick={goToNextWeek} className="btn btn-sm btn-outline-secondary" title="Next Week">
-                  <FaArrowLeft size={12} style={{ transform: "rotate(180deg)" }} />
-                </button>
-                <span className="text-muted fw-medium small ms-2" style={{ fontSize: "0.85rem" }}>
-                  {formatDateRange()}
-                </span>
-              </div>
+            <div ref={toolbarChromeRef} className="wt-sticky-chrome">
               <div
+                className="weekly-schedule-toolbar"
                 style={{
-                  display: "flex", alignItems: "center", gap: "0.5rem", backgroundColor: "#dbeafe",
-                  color: BRAND_COLORS.primary.main, padding: "0.5rem 1rem", borderRadius: "20px", fontSize: "0.9rem", fontWeight: 500,
+                  padding: "1.1rem 1.5rem", borderBottom: "1px solid #e2e8f0", display: "flex",
+                  justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem",
                 }}
               >
-                <FaInfoCircle /> {Object.values(weekly).flat().length} slots scheduled
+                <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
+                  <h2 style={{ margin: 0, fontSize: "1.4rem", fontWeight: 700, color: "#1e293b", display: "flex", alignItems: "center", gap: "0.65rem" }}>
+                    <FaCalendarAlt style={{ color: BRAND_COLORS.primary.main }} /> Weekly Schedule
+                  </h2>
+                  {timetable?.name && (
+                    <span
+                      className="badge"
+                      style={{
+                        backgroundColor: "#f1f5f9",
+                        color: "#334155",
+                        border: "1px solid #cbd5e1",
+                        fontSize: "0.8rem",
+                        fontWeight: 600,
+                        padding: "0.4rem 0.7rem",
+                        borderRadius: "999px",
+                      }}
+                    >
+                      {timetable.name}
+                    </span>
+                  )}
+                </div>
+                <div className="d-flex align-items-center gap-2">
+                  <button onClick={goToPreviousWeek} className="btn btn-sm btn-outline-secondary" title="Previous Week">
+                    <FaArrowLeft size={12} />
+                  </button>
+                  <button onClick={goToCurrentWeek} className="btn btn-sm btn-primary">
+                    <FaCalendarAlt size={12} /> Current Week
+                  </button>
+                  <button onClick={goToNextWeek} className="btn btn-sm btn-outline-secondary" title="Next Week">
+                    <FaArrowLeft size={12} style={{ transform: "rotate(180deg)" }} />
+                  </button>
+                  <span className="text-muted fw-medium small ms-2" style={{ fontSize: "0.85rem" }}>
+                    {formatDateRange()}
+                  </span>
+                </div>
+                <div
+                  style={{
+                    display: "flex", alignItems: "center", gap: "0.5rem", backgroundColor: "#dbeafe",
+                    color: BRAND_COLORS.primary.main, padding: "0.5rem 1rem", borderRadius: "20px", fontSize: "0.9rem", fontWeight: 500,
+                  }}
+                >
+                  <FaInfoCircle /> {Object.values(weekly).flat().length} slots scheduled
+                </div>
               </div>
+              {isStickyHeaderVisible && (
+                <div
+                  ref={stickyHeaderScrollRef}
+                  className="wt-sticky-day-header"
+                  aria-hidden="true"
+                >
+                  <table
+                    className="table table-bordered align-middle mb-0 wt-grid-table"
+                    style={{
+                      width:
+                        colWidths.length === DAYS.length + 1
+                          ? `${colWidths.reduce((sum, w) => sum + w, 0)}px`
+                          : "100%",
+                      minWidth: "1017px",
+                      tableLayout: "fixed",
+                    }}
+                  >
+                    <colgroup>
+                      <col
+                        className="wt-col-time"
+                        style={{ width: colWidths[0] ? `${colWidths[0]}px` : "105px" }}
+                      />
+                      {DAYS.map((day, idx) => (
+                        <col
+                          key={day}
+                          className="wt-col-day"
+                          style={colWidths[idx + 1] ? { width: `${colWidths[idx + 1]}px` } : undefined}
+                        />
+                      ))}
+                    </colgroup>
+                    <thead className="table-light">{renderHeaderRow(true)}</thead>
+                  </table>
+                </div>
+              )}
             </div>
-            <div className="table-responsive erp-timetable-responsive">
-              <table className="table table-bordered align-middle mb-0" style={{ minWidth: "1520px", tableLayout: "fixed" }}>
+            <div
+              ref={tableScrollRef}
+              onScroll={handleTableHorizontalScroll}
+              className="table-responsive erp-timetable-responsive"
+            >
+              <table
+                ref={tableRef}
+                className="table table-bordered align-middle mb-0 wt-grid-table"
+                style={{ width: "100%", minWidth: "1017px", tableLayout: "fixed" }}
+              >
                 <colgroup>
-                  <col style={{ width: "140px" }} />
+                  <col className="wt-col-time" style={{ width: "105px" }} />
                   {DAYS.map((day) => (
-                    <col key={day} style={{ width: "230px" }} />
+                    <col key={day} className="wt-col-day" />
                   ))}
                 </colgroup>
-                <thead className="table-light">
-                  <tr>
-                    <th className="py-3 px-3 fw-semibold text-center erp-timetable-time" style={headerCellStyle}>Time</th>
-                    {DAYS.map((day, idx) => (
-                      <th key={day} className="py-3 px-3 fw-semibold text-center position-relative erp-timetable-day" style={{ ...headerCellStyle, overflow: "hidden" }}>
-                        <div>
-                          <div className="d-flex align-items-center justify-content-center gap-2">
-                            {day}
-                            <motion.span
-                              whileHover={{ scale: 1.2 }} className="text-info" style={{ cursor: "pointer", fontSize: "0.85rem" }}
-                              onMouseEnter={(e) => handleTooltip(e, `${DAY_NAMES[idx]} is day ${idx + 1} of the academic week.`)}
-                              onMouseLeave={handleTooltipLeave}
-                            >
-                              <FaInfoCircle />
-                            </motion.span>
-                          </div>
-                        </div>
-                      </th>
-                    ))}
-                  </tr>
+                <thead ref={theadRef} className="table-light">
+                  {renderHeaderRow(false)}
                 </thead>
                 <tbody>
                   {timeRows.map((timeSlot, timeIdx) => {
@@ -1698,12 +2040,13 @@ export default function WeeklyTimetable() {
                         className="bg-white"
                       >
                         <td
-                          className="py-3 px-2 fw-semibold border-end erp-timetable-time"
+                          className="py-3 px-1 fw-semibold border-end erp-timetable-time"
                           style={{
                             color: "#1e293b",
-                            fontSize: "0.9rem",
+                            fontSize: "0.85rem",
                             whiteSpace: "nowrap",
-                            minWidth: "150px",
+                            width: "105px",
+                            minWidth: "105px",
                           }}
                         >
                           {isEditingThisRow ? (
@@ -1799,11 +2142,24 @@ export default function WeeklyTimetable() {
                         </td>
                         {DAYS.map((day) => {
                           const slots = weekly[day] || [];
+                          const dayHoliday = holidays[day];
                           const slot = slots.find(
                             (s) =>
                               s.startTime === timeSlot.start &&
                               s.endTime === timeSlot.end,
                           );
+                          const displaySlot =
+                            slot && dayHoliday && slot.status !== "HOLIDAY" && slot.exception?.type !== "HOLIDAY"
+                              ? {
+                                  ...slot,
+                                  status: "HOLIDAY",
+                                  exception: {
+                                    exceptionId: dayHoliday.exceptionId,
+                                    type: "HOLIDAY",
+                                    reason: dayHoliday.reason,
+                                  },
+                                }
+                              : slot;
                           return (
                             <td
                               key={`${day}-${rowKey}`}
@@ -1811,25 +2167,29 @@ export default function WeeklyTimetable() {
                               style={{
                                 ...cellStyle,
                                 padding: "0.5rem",
-                                backgroundColor: slot ? "white" : "#f8fafc",
-                                borderLeft: slot
-                                  ? `3px solid ${BRAND_COLORS.primary.main}`
+                                backgroundColor: dayHoliday
+                                  ? "#fff5f5"
+                                  : displaySlot
+                                    ? "white"
+                                    : "#f8fafc",
+                                borderLeft: displaySlot
+                                  ? `3px solid ${dayHoliday ? "#dc2626" : BRAND_COLORS.primary.main}`
                                   : "1px solid #e2e8f0",
                               }}
                             >
-                              {slot ? (
+                              {displaySlot ? (
                                 <TimetableSlot
-                                  slot={slot}
+                                  slot={displaySlot}
                                   canManageTimetable={canManageTimetable}
                                   canAssignSubstitute={
                                     canManageTimetable && user?.role === "HOD"
                                   }
-                                  onEdit={() => openEdit(slot, day)}
-                                  onDelete={() => showDeleteConfirm(slot._id)}
+                                  onEdit={() => openEdit(displaySlot, day)}
+                                  onDelete={() => showDeleteConfirm(displaySlot._id)}
                                   onAssignSubstitute={() =>
                                     setSubstituteModal({
                                       isOpen: true,
-                                      slot,
+                                      slot: displaySlot,
                                       substituteTeacher: "",
                                       reason: "",
                                     })
@@ -1837,6 +2197,32 @@ export default function WeeklyTimetable() {
                                   handleTooltip={handleTooltip}
                                   handleTooltipLeave={handleTooltipLeave}
                                 />
+                              ) : dayHoliday ? (
+                                <div
+                                  className="erp-holiday-cell"
+                                  style={{
+                                    width: "100%",
+                                    minHeight: "62px",
+                                    border: "1px dashed #fca5a5",
+                                    borderRadius: "10px",
+                                    backgroundColor: "#fef2f2",
+                                    color: "#b91c1c",
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    gap: "2px",
+                                    padding: "8px",
+                                    textAlign: "center",
+                                  }}
+                                >
+                                  <span style={{ fontSize: "0.72rem", fontWeight: 700, textTransform: "uppercase" }}>
+                                    Holiday
+                                  </span>
+                                  <span style={{ fontSize: "0.72rem", color: "#991b1b" }}>
+                                    {dayHoliday.reason}
+                                  </span>
+                                </div>
                               ) : canManageTimetable ? (
                                 <AddSlotButton
                                   onClick={() => openCreate(day, timeSlot)}
@@ -2354,16 +2740,6 @@ export default function WeeklyTimetable() {
         isLoading={submitting || publishing}
       />
 
-      {/* ================= NAVIGATION LOADING OVERLAY CSS ================= */}
-      <style>{`
-        .wt-navigating-overlay {
-          position: absolute; inset: 0; background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(2px);
-          display: flex; align-items: center; justify-content: center; gap: 0.75rem; z-index: 10;
-          border-radius: 1.5rem; color: #1a4b6d; font-weight: 600; font-size: 0.95rem;
-        }
-        .wt-navigating-spinner { animation: wt-spin 1s linear infinite; font-size: 1.25rem; }
-        @keyframes wt-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-      `}</style>
     </>
   );
 }
@@ -2407,8 +2783,8 @@ function TimetableSlot({ slot, canManageTimetable, canAssignSubstitute, onEdit, 
       whileHover={{ y: -2, boxShadow: "0 8px 20px rgba(0, 0, 0, 0.1)", scale: 1.02 }}
       style={{
         backgroundColor: adjustedBg, border: `1px solid ${adjustedBorder}`, borderLeft: `3px solid ${borderColor}`,
-        borderRadius: "12px", padding: "0.875rem", height: "100%", display: "flex", flexDirection: "column",
-        gap: "0.5rem", transition: "all 0.3s ease", position: "relative", overflow: "visible",
+        borderRadius: "12px", padding: "0.75rem 0.65rem", height: "100%", display: "flex", flexDirection: "column",
+        gap: "0.45rem", transition: "all 0.3s ease", position: "relative", overflow: "visible", minWidth: 0,
         opacity: isCancelled || isHoliday ? 0.7 : 1, textDecoration: isCancelled ? "line-through" : "none",
       }}
     >
@@ -2478,12 +2854,12 @@ function TimetableSlot({ slot, canManageTimetable, canAssignSubstitute, onEdit, 
               <FaUserPlus size={12} /> Assign Substitute
             </button>
           )}
-          <div style={{ display: "flex", gap: "0.5rem" }}>
-            <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={(e) => { e.stopPropagation(); onEdit(); }} style={{ flex: 1, flexShrink: 0, padding: "0.5rem", borderRadius: "8px", border: "1px solid #cbd5e1", backgroundColor: "white", color: BRAND_COLORS.primary.main, fontSize: "0.85rem", fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.375rem", transition: "all 0.2s ease", whiteSpace: "nowrap" }}>
-              <FaEdit size={14} /> Edit
+          <div style={{ display: "flex", gap: "0.375rem", flexWrap: "wrap" }}>
+            <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={(e) => { e.stopPropagation(); onEdit(); }} style={{ flex: 1, flexShrink: 0, padding: "0.375rem 0.45rem", borderRadius: "8px", border: "1px solid #cbd5e1", backgroundColor: "white", color: BRAND_COLORS.primary.main, fontSize: "0.78rem", fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.25rem", transition: "all 0.2s ease", whiteSpace: "nowrap" }}>
+              <FaEdit size={13} /> Edit
             </motion.button>
-            <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={(e) => { e.stopPropagation(); onDelete(); }} style={{ flex: 1, flexShrink: 0, padding: "0.5rem", borderRadius: "8px", border: "1px solid #fecaca", backgroundColor: "#fee2e2", color: BRAND_COLORS.danger.main, fontSize: "0.85rem", fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.375rem", transition: "all 0.2s ease", whiteSpace: "nowrap" }}>
-              <FaTrash size={14} /> Delete
+            <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={(e) => { e.stopPropagation(); onDelete(); }} style={{ flex: 1, flexShrink: 0, padding: "0.375rem 0.45rem", borderRadius: "8px", border: "1px solid #fecaca", backgroundColor: "#fee2e2", color: BRAND_COLORS.danger.main, fontSize: "0.78rem", fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.25rem", transition: "all 0.2s ease", whiteSpace: "nowrap" }}>
+              <FaTrash size={13} /> Delete
             </motion.button>
           </div>
         </div>
@@ -2535,28 +2911,26 @@ function AddSlotButton({ onClick, time, day, handleTooltip, handleTooltipLeave }
 
 /* ================= STYLES ================= */
 const headerCellStyle = {
-  padding: "1rem",
+  padding: "0.85rem 0.5rem",
   textAlign: "center",
   fontWeight: 700,
   color: "#1e293b",
-  fontSize: "0.9rem",
+  fontSize: "0.85rem",
   textTransform: "uppercase",
   letterSpacing: "0.5px",
-  position: "sticky",
-  top: 0,
-  zIndex: 10,
   backgroundColor: "#f1f5f9",
-  minWidth: "230px",
+  boxShadow: "inset 0 -2px 0 #e2e8f0",
+  minWidth: "152px",
   whiteSpace: "nowrap",
 };
 
 const cellStyle = {
-  padding: "0.75rem",
-  fontSize: "0.95rem",
+  padding: "0.5rem",
+  fontSize: "0.9rem",
   color: "#1e293b",
   borderBottom: "1px solid #e2e8f0",
   verticalAlign: "middle",
-  minWidth: "230px",
+  minWidth: "152px",
 };
 
 const inputStyle = {
