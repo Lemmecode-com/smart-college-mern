@@ -8,6 +8,20 @@ import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
 import { formatSubjectType } from "../../../utils/resultFormatters.util";
 import { getEligibleBacklogSubjects } from "../../../api/exam";
+import {
+  createExamSchedule,
+  getExamSchedule,
+  updateExamSchedule,
+} from "../../../api/examSchedule";
+import ExamTimetableTable from "../../../components/ExamTimetableTable";
+import {
+  findOverlappingSchedules,
+  conflictingSubjectKeys,
+  clearRowAndOverlapErrors,
+  dateKey,
+  toMinutes,
+} from "../../../utils/examScheduleOverlap";
+import "./CreateExam.css";
 
 import {
   FaBookOpen,
@@ -21,6 +35,7 @@ import {
   FaChalkboardTeacher,
   FaUsers,
   FaClock,
+  FaCalendarAlt,
   FaBook,
   FaTrash,
   FaUniversity,
@@ -370,6 +385,105 @@ const formStyles = `
 }
 `;
 
+const computeRowStatus = (entry) => {
+  if (!entry) return;
+  const hasDate = Boolean(entry.examDate);
+  const hasStart = Boolean(entry.startTime);
+  const hasEnd = Boolean(entry.endTime);
+
+  if (!hasDate) return "MISSING_DATE";
+  if (!hasStart || !hasEnd) return "MISSING_TIME";
+
+  const startMin = toMinutes(entry.startTime);
+  const endMin = toMinutes(entry.endTime);
+  if (startMin === null || endMin === null) return "MISSING_TIME";
+  if (startMin >= endMin) return "INVALID_RANGE";
+
+  return "SCHEDULED";
+};
+
+const validateRowsForSave = (rows) => {
+  const errors = [];
+  const rowErrors = new Map();
+
+  rows.forEach((row) => {
+    const hasStart = Boolean(row.startTime);
+    const hasEnd = Boolean(row.endTime);
+
+    if ((hasStart && !hasEnd) || (!hasStart && hasEnd)) {
+      rowErrors.set(String(row.subject), {
+        startTime: hasStart && !hasEnd ? "End time is required." : undefined,
+        endTime: hasEnd && !hasStart ? "Start time is required." : undefined,
+        message: "Start and end time are both required.",
+      });
+      return;
+    }
+
+    if (hasStart && hasEnd) {
+      const startMin = toMinutes(row.startTime);
+      const endMin = toMinutes(row.endTime);
+      if (startMin !== null && endMin !== null && startMin >= endMin) {
+        rowErrors.set(String(row.subject), {
+          startTime: "Start time must be earlier than end time.",
+          endTime: "End time must be later than start time.",
+          message: "Start time must be earlier than end time.",
+        });
+      }
+    }
+  });
+
+  const conflicts = findOverlappingSchedules(rows);
+  if (conflicts.length > 0) {
+    const conflictKeys = conflictingSubjectKeys(rows);
+    for (const key of conflictKeys) {
+      rowErrors.set(key, {
+        startTime: "Time slot overlaps with another exam on the same date.",
+        endTime: "Time slot overlaps with another exam on the same date.",
+        message: "Time slot overlaps with another exam on the same date.",
+        isOverlap: true,
+      });
+    }
+    const first = conflicts[0];
+    const aName = first.a.subjectName || String(first.a.subject);
+    const bName = first.b.subjectName || String(first.b.subject);
+    errors.push({
+      title: "Overlapping exam times",
+      message: `"${aName}" and "${bName}" overlap on the same date.`,
+      rowErrors,
+    });
+  }
+
+  if (rowErrors.size > 0 && errors.length === 0) {
+    const list = Array.from(rowErrors.values());
+    const first = list[0];
+    errors.push({
+      title:
+        list.length === 1
+          ? "One row has an issue"
+          : `${list.length} rows have issues`,
+      message: first?.message || "Please fix the highlighted time fields.",
+      rowErrors,
+    });
+  }
+
+  return errors;
+};
+
+const buildSchedulePayload = (examId, rows) => ({
+  exam_id: examId,
+  subjects: rows.map((row) => ({
+    subject: row.subject,
+    category: row.category || undefined,
+    originalSemester:
+      row.originalSemester !== undefined ? row.originalSemester : undefined,
+    examDate: row.examDate || undefined,
+    startTime: row.startTime || undefined,
+    endTime: row.endTime || undefined,
+    session: row.session || undefined,
+    room: row.room || undefined,
+  })),
+});
+
 export default function EditExam() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -389,6 +503,10 @@ export default function EditExam() {
   const [courses, setCourses] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [backlogSubjects, setBacklogSubjects] = useState([]);
+  const [scheduleRows, setScheduleRows] = useState([]);
+  const [scheduleExists, setScheduleExists] = useState(false);
+  const [scheduleStatus, setScheduleStatus] = useState("NONE");
+  const [rowValidationErrors, setRowValidationErrors] = useState(new Map());
   const [loadingDepartments, setLoadingDepartments] = useState(true);
   const [loadingCourses, setLoadingCourses] = useState(false);
   const [loadingSubjects, setLoadingSubjects] = useState(false);
@@ -432,6 +550,69 @@ export default function EditExam() {
           academicYear: examData.academicYear || "",
           subjects: examData.subjects?.map((s) => s.subject?._id || s.subject) || [],
         });
+        try {
+          const schedRes = await getExamSchedule(examData._id || id);
+          const schedData =
+            schedRes?.schedule ||
+            schedRes?.data?.schedule ||
+            schedRes?.data ||
+            schedRes;
+          const rows = Array.isArray(schedData?.subjects)
+            ? schedData.subjects
+            : [];
+          const examSubjectMeta = new Map(
+            (examData.subjects || []).map((es) => [
+              String(es.subject?._id || es.subject),
+              es,
+            ]),
+          );
+          setScheduleExists(Boolean(schedData && schedData._id));
+          setScheduleStatus(schedData?.status || "DRAFT");
+          setScheduleRows(
+            rows.map((r) => {
+              const subId = r.subject?._id || r.subject;
+              const esMeta = examSubjectMeta.get(String(subId));
+              return {
+                subject: subId,
+                subjectName:
+                  r.subjectName ||
+                  r.subject?.name ||
+                  esMeta?.subject?.name ||
+                  "Subject",
+                subjectCode:
+                  r.subjectCode ||
+                  r.subject?.code ||
+                  esMeta?.subject?.code ||
+                  "",
+                subjectType:
+                  r.subjectType ||
+                  r.subject?.subjectType ||
+                  esMeta?.subjectType ||
+                  esMeta?.subject?.subjectType ||
+                  "",
+                category: r.category || esMeta?.category || "REGULAR",
+                originalSemester:
+                  r.originalSemester !== undefined
+                    ? r.originalSemester
+                    : esMeta?.originalSemester,
+                examDate: dateKey(r.examDate) || "",
+                startTime: r.startTime || "",
+                endTime: r.endTime || "",
+                session: r.session || "",
+                room: r.room || "",
+              };
+            }),
+          );
+        } catch (schedErr) {
+          setScheduleExists(false);
+          setScheduleStatus("NONE");
+          setScheduleRows([]);
+          const status = schedErr?.response?.status;
+          const code = schedErr?.response?.data?.code;
+          if (status !== 404 && code !== "SCHEDULE_NOT_FOUND") {
+            logger.error("Error fetching exam schedule in EditExam:", status, code);
+          }
+        }
       } catch (err) {
         const statusCode = err.response?.status;
         const errorCode = err.response?.data?.code;
@@ -585,6 +766,19 @@ export default function EditExam() {
     }
   };
 
+  const isSchedulePublished = scheduleStatus === "PUBLISHED";
+
+  const handleRowChange = (subjectKey, field, value) => {
+    if (!subjectKey || isSchedulePublished) return;
+    setScheduleRows((prev) =>
+      prev.map((row) =>
+        String(row.subject) === String(subjectKey)
+          ? { ...row, [field]: value }
+          : row
+      )
+    );
+    setRowValidationErrors((prev) => clearRowAndOverlapErrors(prev, subjectKey));
+  };
   const toggleSubject = (subjectId) => {
     setFormData((prev) => {
       const exists = prev.subjects.includes(subjectId);
@@ -636,31 +830,42 @@ export default function EditExam() {
       return;
     }
 
+    if (!isSchedulePublished && scheduleRows.length > 0) {
+      const rowErrors = validateRowsForSave(scheduleRows);
+      if (rowErrors.length > 0) {
+        const first = rowErrors[0];
+        setRowValidationErrors(first.rowErrors);
+        toast.error(first.message);
+        return;
+      }
+    }
+    setRowValidationErrors(new Map());
+
     setLoading(true);
     setError("");
 
     try {
       // Prepare subjects payload with category & originalSemester
-      const payloadSubjects = formData.subjects.map((id) => {
-        const backlogSub = backlogSubjects.find((b) => String(b._id) === String(id));
+      const payloadSubjects = formData.subjects.map((subId) => {
+        const backlogSub = backlogSubjects.find((b) => String(b._id) === String(subId));
         if (backlogSub) {
           return {
-            subject: id,
+            subject: subId,
             category: "BACKLOG",
             originalSemester: backlogSub.originalSemester || backlogSub.semester,
           };
         }
-        const examSub = exam?.subjects?.find((s) => String(s.subject?._id || s.subject) === String(id));
+        const examSub = exam?.subjects?.find((s) => String(s.subject?._id || s.subject) === String(subId));
         if (examSub?.category === "BACKLOG") {
           return {
-            subject: id,
+            subject: subId,
             category: "BACKLOG",
             originalSemester: examSub.originalSemester || examSub.subject?.semester,
           };
         }
-        const regularSub = subjects.find((s) => String(s._id) === String(id));
+        const regularSub = subjects.find((s) => String(s._id) === String(subId));
         return {
-          subject: id,
+          subject: subId,
           category: "REGULAR",
           originalSemester: regularSub?.semester || Number(formData.semester),
         };
@@ -674,6 +879,37 @@ export default function EditExam() {
         subjects: payloadSubjects,
       });
 
+      if (!isSchedulePublished) {
+        const schedulePayload = buildSchedulePayload(id, scheduleRows);
+        if (scheduleExists) {
+          try {
+            await updateExamSchedule(id, schedulePayload);
+          } catch (schedErr) {
+            if (
+              schedErr?.response?.status === 404 ||
+              schedErr?.response?.data?.code === "SCHEDULE_NOT_FOUND"
+            ) {
+              await createExamSchedule(id, schedulePayload);
+              setScheduleExists(true);
+            } else {
+              throw schedErr;
+            }
+          }
+        } else {
+          try {
+            await createExamSchedule(id, schedulePayload);
+            setScheduleExists(true);
+          } catch (schedErr) {
+            if (schedErr?.response?.data?.code === "SCHEDULE_ALREADY_EXISTS") {
+              await updateExamSchedule(id, schedulePayload);
+              setScheduleExists(true);
+            } else {
+              throw schedErr;
+            }
+          }
+        }
+      }
+
       toast.success("Exam updated successfully!");
       setSuccess(true);
       setTimeout(() => {
@@ -686,15 +922,108 @@ export default function EditExam() {
 
       logger.error("Error updating exam:", statusCode, errorCode);
 
-      if (AUTH_ERROR_CODES.has(errorCode)) {
+      if (errorCode === "SCHEDULE_TIME_OVERLAP") {
+        toast.error(backendMessage || "Exam time slots overlap. Please fix the schedule.");
+        setError(backendMessage);
+      } else if (AUTH_ERROR_CODES.has(errorCode)) {
         setError({ message: backendMessage, statusCode, errorCode, isAuthError: true });
       } else {
-        setError(backendMessage || "Failed to update exam. Please try again.");
+        const msg = backendMessage || "Failed to update exam. Please try again.";
+        setError(msg);
+        toast.error(msg);
       }
     } finally {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (loadingExam || loadingSubjects || loadingBacklogs) return;
+
+    const availableById = new Map();
+    for (const s of subjects) {
+      availableById.set(String(s._id), { ...s, category: "REGULAR" });
+    }
+    for (const b of backlogSubjects) {
+      availableById.set(String(b._id), { ...b, category: "BACKLOG" });
+    }
+    for (const es of exam?.subjects || []) {
+      const subObj = es.subject && typeof es.subject === "object" ? es.subject : null;
+      const subId = String(es.subject?._id || es.subject);
+      if (!availableById.has(subId) && subObj) {
+        availableById.set(subId, {
+          _id: subId,
+          name: subObj.name || "Subject",
+          code: subObj.code || "",
+          subjectType: es.subjectType || subObj.subjectType || "",
+          category: es.category || "REGULAR",
+          originalSemester: es.originalSemester,
+          semester: subObj.semester,
+        });
+      }
+    }
+
+    setScheduleRows((prev) => {
+      const existingBySubject = new Map(prev.map((r) => [String(r.subject), r]));
+      return formData.subjects.map((subId) => {
+        const key = String(subId);
+        const existing = existingBySubject.get(key);
+        const subj = availableById.get(key);
+        if (existing) {
+          return {
+            ...existing,
+            subject: existing.subject || subId,
+            subjectName: subj?.name || existing.subjectName || "Subject",
+            subjectCode: subj?.code || existing.subjectCode || "",
+            subjectType: subj?.subjectType || existing.subjectType || "",
+            category: subj?.category || existing.category || "REGULAR",
+            originalSemester:
+              subj?.originalSemester !== undefined
+                ? subj.originalSemester
+                : existing.originalSemester !== undefined
+                  ? existing.originalSemester
+                  : subj?.semester,
+          };
+        }
+        return {
+          subject: subId,
+          subjectName: subj?.name || "Subject",
+          subjectCode: subj?.code || "",
+          subjectType: subj?.subjectType || "",
+          category: subj?.category || "REGULAR",
+          originalSemester:
+            subj?.originalSemester !== undefined
+              ? subj.originalSemester
+              : subj?.semester,
+          examDate: "",
+          startTime: "",
+          endTime: "",
+          session: "",
+          room: "",
+        };
+      });
+    });
+
+    setRowValidationErrors((prev) => {
+      if (!prev || prev.size === 0) return prev;
+      const selectedSet = new Set(formData.subjects.map(String));
+      const next = new Map();
+      for (const [k, v] of prev.entries()) {
+        if (k === "__overlap__" || selectedSet.has(String(k))) {
+          next.set(k, v);
+        }
+      }
+      return next;
+    });
+  }, [
+    formData.subjects,
+    subjects,
+    backlogSubjects,
+    exam,
+    loadingExam,
+    loadingSubjects,
+    loadingBacklogs,
+  ]);
 
   const selectedCourse = courses.find((c) => c._id === formData.course_id);
 
@@ -1066,6 +1395,34 @@ Academic Year <span className="required-asterisk">*</span>
                     <div className="field-feedback">{validationErrors.subjects}</div>
                   )}
                 </div>
+
+{/* Timetable */}
+                {formData.subjects.length > 0 && (
+                  <div className="field-group schedule-section">
+                    <label className="field-label">
+                      <FaCalendarAlt className="field-label-icon" />
+                      Subject-wise Schedule
+                    </label>
+                    <div className="schedule-info mb-2">
+                      <FaInfoCircle />
+                      {scheduleRows.filter((r) => computeRowStatus(r) === "SCHEDULED").length} of{" "}
+                      {scheduleRows.length} subjects scheduled.
+                    </div>
+                    {isSchedulePublished && (
+                      <div className="alert-edx alert-edx-info mb-2" role="status">
+                        <FaCheckCircle />
+                        Exam Timetable is already published and read-only.
+                      </div>
+                    )}
+                    <ExamTimetableTable
+                      rows={scheduleRows}
+                      readOnly={isSchedulePublished}
+                      onRowChange={handleRowChange}
+                      validationErrors={rowValidationErrors}
+                      statusAnnouncement=""
+                    />
+                  </div>
+                )}
 
                 {/* Actions */}
                 <div className="form-actions">
