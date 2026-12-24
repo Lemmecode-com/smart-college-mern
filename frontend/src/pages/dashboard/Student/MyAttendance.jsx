@@ -111,7 +111,7 @@ export default function StudentAttendanceReport() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [dateRangeError, setDateRangeError] = useState("");
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(true);
   const [filters, setFilters] = useState({
     subjectId: "",
     startDate: "",
@@ -792,7 +792,6 @@ addToast("Filters reset successfully!", "info");
               display: 'flex',
               flexDirection: 'column',
               gap: '1.5rem',
-              height: '90px',
             }}
           >
             <div className="student-attendance-report-hero-content" style={{
@@ -804,7 +803,7 @@ addToast("Filters reset successfully!", "info");
               alignItems: 'center',
               flexWrap: 'wrap',
               gap: '1.5rem',
-              height: '100px',
+              minHeight: '90px',
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
                 <motion.div
@@ -879,9 +878,9 @@ addToast("Filters reset successfully!", "info");
                 }}
 
                   aria-expanded={showFilters}
-                  aria-label={showFilters ? "Hide filters" : "Apply filters"}
+                  aria-label={showFilters ? "Hide filters" : "Show filters"}
                 >
-                  <FaFilter aria-hidden="true" /> {showFilters ? 'Hide Filters' : 'Apply Filters'}
+                  <FaFilter aria-hidden="true" /> {showFilters ? 'Hide Filters' : 'Show Filters'}
                 </motion.button>
                 <motion.button
                   whileHover={{ scale: 1.05 }}
