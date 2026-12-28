@@ -7,15 +7,105 @@ const Student = require("../models/student.model");
 const Teacher = require("../models/teacher.model");
 const Department = require("../models/department.model");
 const Backlog = require("../models/backlog.model");
+const StudentMarks = require("../models/studentMarks.model");
+const SemesterResult = require("../models/semesterResult.model");
 const AppError = require("../utils/AppError");
 const auditLogService = require("../services/auditLog.service");
 const teacherService = require("../services/teacher.service");
 const ApiResponse = require("../utils/ApiResponse");
-const { ROLE } = require("../utils/constants");
+const { ROLE, RESULT_STATUS } = require("../utils/constants");
+const {
+  SUBJECT_TYPES,
+  validateExamMarksConfig,
+  buildNormalizedExamFields,
+} = require("../utils/subjectExamConfig.util");
 const {
   filterPublishedExamAndScheduleForStudent,
   filterPublishedExamsListForStudent,
 } = require("../utils/examVisibility.util");
+
+const EXAM_TYPES = ["REGULAR", "SUPPLEMENTARY", "RE_EXAM"];
+const CREATABLE_EXAM_TYPES = ["REGULAR"];
+
+const normalizeExamType = (examType) => {
+  if (examType === undefined) return undefined;
+  if (examType === null || examType === "") {
+    throw new AppError(
+      "exam_type must be one of REGULAR, SUPPLEMENTARY, or RE_EXAM",
+      400,
+      "INVALID_EXAM_TYPE",
+    );
+  }
+  const normalized = String(examType).trim().toUpperCase();
+  if (!EXAM_TYPES.includes(normalized)) {
+    throw new AppError(
+      "exam_type must be one of REGULAR, SUPPLEMENTARY, or RE_EXAM",
+      400,
+      "INVALID_EXAM_TYPE",
+    );
+  }
+  return normalized;
+};
+
+const ensureNoPublishedTimetableConflict = async ({
+  collegeId,
+  courseId,
+  semester,
+  academicYear,
+  examType,
+  excludeExamId,
+}) => {
+  const existingPublishedExams = await Exam.find({
+    college_id: collegeId,
+    course_id: courseId,
+    semester: Number(semester),
+    academicYear: String(academicYear).trim(),
+    status: "PUBLISHED",
+    ...(excludeExamId ? { _id: { $ne: excludeExamId } } : {}),
+    ...(examType === "REGULAR"
+      ? {
+          $or: [
+            { exam_type: "REGULAR" },
+            { exam_type: { $exists: false } },
+            { exam_type: null },
+          ],
+        }
+      : { exam_type: examType }),
+  })
+    .select("_id")
+    .lean();
+
+  if (existingPublishedExams.length === 0) return;
+
+  const publishedSchedule = await ExamSchedule.exists({
+    exam_id: { $in: existingPublishedExams.map((e) => e._id) },
+    college_id: collegeId,
+    status: "PUBLISHED",
+  });
+  if (publishedSchedule) {
+    throw new AppError(
+      "Exam Timetable is already published",
+      400,
+      "TIMETABLE_ALREADY_PUBLISHED",
+    );
+  }
+};
+
+const getExamTypeLockState = async (examId, collegeId) => {
+  const [hasEnteredMarks, hasPublishedResults] = await Promise.all([
+    StudentMarks.exists({ college_id: collegeId, exam_id: examId }),
+    SemesterResult.exists({
+      college_id: collegeId,
+      exam_id: examId,
+      status: RESULT_STATUS.PUBLISHED,
+    }),
+  ]);
+  return {
+    hasEnteredMarks: Boolean(hasEnteredMarks),
+    hasPublishedResults: Boolean(hasPublishedResults),
+    isTypeConfigLocked: Boolean(hasEnteredMarks || hasPublishedResults),
+  };
+};
 
 /**
  * Normalize incoming subjects payload. Supports:
@@ -57,9 +147,42 @@ const normalizeIncomingSubjects = (subjects) => {
           "INVALID_SUBJECT_CATEGORY",
         );
       }
+      let subjectType;
+      if (s.subjectType !== undefined && s.subjectType !== null && s.subjectType !== "") {
+        subjectType = String(s.subjectType).trim().toUpperCase();
+        if (!SUBJECT_TYPES.includes(subjectType)) {
+          throw new AppError(
+            "subjectType must be one of THEORY, PRACTICAL, or COMPOSITE",
+            400,
+            "INVALID_SUBJECT_TYPE",
+          );
+        }
+      } else if (s.subjectType === null) {
+        throw new AppError(
+          "subjectType must be one of THEORY, PRACTICAL, or COMPOSITE",
+          400,
+          "INVALID_SUBJECT_TYPE",
+        );
+      }
+      const marksKeys = [
+        "internalMaxMarks",
+        "externalMaxMarks",
+        "internalPassMarks",
+        "externalPassMarks",
+        "passMarks",
+        "markComponents",
+      ];
+      const hasMarksPayload = marksKeys.some((k) => s[k] !== undefined);
+      const rawMarks = {};
+      for (const k of marksKeys) {
+        if (s[k] !== undefined) rawMarks[k] = s[k];
+      }
       return {
         subject: subjectId,
         category,
+        subjectType,
+        rawMarks,
+        hasMarksPayload,
       };
     }
     throw new AppError(
@@ -82,6 +205,7 @@ const resolveExamSubjects = async (
   collegeId,
   courseId,
   semester,
+  existingExamSubjects = [],
 ) => {
   const normalized = normalizeIncomingSubjects(incomingSubjects);
   const subjectIds = normalized.map((s) => s.subject);
@@ -111,10 +235,18 @@ const resolveExamSubjects = async (
   }
 
   const subjectMap = new Map(subjectDocs.map((s) => [s._id.toString(), s]));
+  const existingMap = new Map(
+    (existingExamSubjects || []).map((es) => [
+      String(es.subject?._id || es.subject),
+      es,
+    ]),
+  );
 
   const resolved = [];
   for (const item of normalized) {
     const sub = subjectMap.get(item.subject);
+    const existing = existingMap.get(item.subject);
+    const baseSnapshot = existing || sub;
 
     if (String(sub.course_id) !== String(courseId)) {
       throw new AppError(
@@ -165,28 +297,79 @@ const resolveExamSubjects = async (
       }
     }
 
-    resolved.push({
-      subject: sub._id,
-      subjectType: sub.subjectType || undefined,
-      category: item.category,
-      originalSemester: sub.semester,
-      internalMaxMarks: sub.internalMaxMarks,
-      externalMaxMarks: sub.externalMaxMarks,
-      internalPassMarks: sub.internalPassMarks,
-      externalPassMarks: sub.externalPassMarks,
-      passMarks: sub.passMarks,
-      ...(Array.isArray(sub.markComponents) && sub.markComponents.length > 0
-        ? {
-            markComponents: sub.markComponents.map((c) => ({
-              key: c.key,
-              label: c.label,
-              bucket: c.bucket,
-              maxMarks: c.maxMarks,
-              passMarks: c.passMarks ?? null,
-            })),
-          }
-        : {}),
-    });
+    const baseSubjectType = baseSnapshot.subjectType || undefined;
+    const targetSubjectType =
+      item.subjectType !== undefined ? item.subjectType : baseSubjectType;
+    const isTypeOverridden =
+      item.subjectType !== undefined && item.subjectType !== baseSubjectType;
+
+    if (isTypeOverridden || item.hasMarksPayload) {
+      const configPayload = {
+        subjectType: targetSubjectType,
+        ...item.rawMarks,
+      };
+      validateExamMarksConfig(configPayload);
+      const normalizedConfig = buildNormalizedExamFields(configPayload);
+      const setFields = normalizedConfig.set || {};
+
+      resolved.push({
+        subject: sub._id,
+        subjectType: setFields.subjectType || targetSubjectType || undefined,
+        category: item.category,
+        originalSemester: sub.semester,
+        ...(setFields.internalMaxMarks !== undefined
+          ? { internalMaxMarks: Number(setFields.internalMaxMarks) }
+          : {}),
+        ...(setFields.externalMaxMarks !== undefined
+          ? { externalMaxMarks: Number(setFields.externalMaxMarks) }
+          : {}),
+        ...(setFields.internalPassMarks !== undefined
+          ? { internalPassMarks: Number(setFields.internalPassMarks) }
+          : {}),
+        ...(setFields.externalPassMarks !== undefined
+          ? { externalPassMarks: Number(setFields.externalPassMarks) }
+          : {}),
+        ...(setFields.passMarks !== undefined
+          ? { passMarks: Number(setFields.passMarks) }
+          : {}),
+        ...(Array.isArray(setFields.markComponents) &&
+        setFields.markComponents.length > 0
+          ? {
+              markComponents: setFields.markComponents.map((c) => ({
+                key: c.key,
+                label: c.label,
+                bucket: c.bucket,
+                maxMarks: c.maxMarks,
+                passMarks: c.passMarks ?? null,
+              })),
+            }
+          : {}),
+      });
+    } else {
+      resolved.push({
+        subject: sub._id,
+        subjectType: baseSnapshot.subjectType || undefined,
+        category: item.category,
+        originalSemester: sub.semester,
+        internalMaxMarks: baseSnapshot.internalMaxMarks,
+        externalMaxMarks: baseSnapshot.externalMaxMarks,
+        internalPassMarks: baseSnapshot.internalPassMarks,
+        externalPassMarks: baseSnapshot.externalPassMarks,
+        passMarks: baseSnapshot.passMarks,
+        ...(Array.isArray(baseSnapshot.markComponents) &&
+        baseSnapshot.markComponents.length > 0
+          ? {
+              markComponents: baseSnapshot.markComponents.map((c) => ({
+                key: c.key,
+                label: c.label,
+                bucket: c.bucket,
+                maxMarks: c.maxMarks,
+                passMarks: c.passMarks ?? null,
+              })),
+            }
+          : {}),
+      });
+    }
   }
 
   return resolved;
@@ -197,7 +380,8 @@ const resolveExamSubjects = async (
  */
 exports.createExam = async (req, res, next) => {
   try {
-    const { name, course_id, semester, academicYear, subjects } = req.body;
+    const { name, course_id, semester, academicYear, subjects, exam_type } =
+      req.body;
 
     if (!name || !String(name).trim()) {
       throw new AppError("Exam name is required", 400, "INVALID_EXAM_NAME");
@@ -213,6 +397,17 @@ exports.createExam = async (req, res, next) => {
         "Academic year is required",
         400,
         "ACADEMIC_YEAR_REQUIRED",
+      );
+    }
+
+    const resolvedExamType =
+      exam_type !== undefined ? normalizeExamType(exam_type) : "REGULAR";
+
+    if (!CREATABLE_EXAM_TYPES.includes(resolvedExamType)) {
+      throw new AppError(
+        "Only REGULAR exams can be created at this time",
+        400,
+        "EXAM_TYPE_NOT_ALLOWED",
       );
     }
 
@@ -252,28 +447,13 @@ exports.createExam = async (req, res, next) => {
       semNum,
     );
 
-    const existingPublishedExam = await Exam.findOne({
-      college_id: req.college_id,
-      course_id,
+    await ensureNoPublishedTimetableConflict({
+      collegeId: req.college_id,
+      courseId: course_id,
       semester: semNum,
-      academicYear: String(academicYear).trim(),
-      status: "PUBLISHED",
+      academicYear,
+      examType: resolvedExamType,
     });
-
-    if (existingPublishedExam) {
-      const publishedSchedule = await ExamSchedule.findOne({
-        exam_id: existingPublishedExam._id,
-        college_id: req.college_id,
-        status: "PUBLISHED",
-      });
-      if (publishedSchedule) {
-        throw new AppError(
-          "Exam Timetable is already published",
-          400,
-          "TIMETABLE_ALREADY_PUBLISHED",
-        );
-      }
-    }
 
     const exam = await Exam.create({
       college_id: req.college_id,
@@ -281,6 +461,7 @@ exports.createExam = async (req, res, next) => {
       course_id,
       semester: semNum,
       academicYear: String(academicYear).trim(),
+      exam_type: resolvedExamType,
       subjects: examSubjects,
       status: "DRAFT",
       createdBy: req.user.id,
@@ -305,6 +486,7 @@ exports.createExam = async (req, res, next) => {
           courseId: exam.course_id,
           semester: exam.semester,
           academicYear: exam.academicYear,
+          examType: exam.exam_type,
           subjectCount: exam.subjects.length,
         },
       })
@@ -551,7 +733,9 @@ exports.getExamById = async (req, res, next) => {
       return res.status(404).json({ message: "Exam not found" });
     }
 
-    res.json(exam);
+    const lockState = await getExamTypeLockState(exam._id, req.college_id);
+    const examObj = exam.toObject();
+    res.json({ ...examObj, ...lockState });
   } catch (error) {
     next(error);
   }
@@ -756,8 +940,9 @@ exports.publishExam = async (req, res, next) => {
 
 /**
  * UPDATE EXAM
- * Only name, course_id, semester, academicYear and subjects are editable.
+ * Only name, course_id, semester, academicYear, exam_type and subjects are editable.
  * All relationships are re-validated server-side.
+ * Changes to exam_type and subjectType are blocked once marks are entered or results published.
  */
 exports.updateExam = async (req, res, next) => {
   try {
@@ -770,11 +955,40 @@ exports.updateExam = async (req, res, next) => {
       throw new AppError("Exam not found", 404, "EXAM_NOT_FOUND");
     }
 
-    const { name, course_id, semester, academicYear, subjects } = req.body;
+    const { name, course_id, semester, academicYear, subjects, exam_type } =
+      req.body;
+
+    const currentExamType = exam.exam_type || "REGULAR";
+    const normalizedExamType = normalizeExamType(exam_type);
+    const lockState = await getExamTypeLockState(exam._id, req.college_id);
+
+    if (
+      normalizedExamType !== undefined &&
+      normalizedExamType !== currentExamType
+    ) {
+      if (lockState.isTypeConfigLocked) {
+        throw new AppError(
+          "Cannot change exam type after marks have been entered or results have been published",
+          409,
+          "EXAM_TYPE_LOCKED",
+        );
+      }
+      if (!CREATABLE_EXAM_TYPES.includes(normalizedExamType)) {
+        throw new AppError(
+          "Changing exam type to SUPPLEMENTARY or RE_EXAM is not allowed",
+          400,
+          "EXAM_TYPE_NOT_ALLOWED",
+        );
+      }
+    }
 
     const effectiveCourseId = course_id || exam.course_id;
     const effectiveSemester =
       semester !== undefined ? Number(semester) : exam.semester;
+    const effectiveAcademicYear =
+      academicYear !== undefined ? String(academicYear).trim() : exam.academicYear;
+    const effectiveExamType =
+      normalizedExamType !== undefined ? normalizedExamType : currentExamType;
 
     // Validate course (if changed)
     const course = await Course.findOne({
@@ -811,7 +1025,67 @@ exports.updateExam = async (req, res, next) => {
         req.college_id,
         effectiveCourseId,
         effectiveSemester,
+        exam.subjects,
       );
+
+      if (lockState.isTypeConfigLocked) {
+        const existingMap = new Map(
+          (exam.subjects || []).map((es) => [
+            String(es.subject?._id || es.subject),
+            es,
+          ]),
+        );
+        const subjectDocs = await Subject.find({
+          _id: { $in: examSubjects.map((es) => es.subject) },
+          college_id: req.college_id,
+        }).select("subjectType");
+        const subjectDocTypeMap = new Map(
+          subjectDocs.map((s) => [String(s._id), s.subjectType || null]),
+        );
+
+        for (const nextSub of examSubjects) {
+          const key = String(nextSub.subject);
+          const prevSub = existingMap.get(key);
+          const nextType = nextSub.subjectType || null;
+          if (prevSub) {
+            const prevType = prevSub.subjectType || null;
+            if (nextType !== prevType) {
+              throw new AppError(
+                "Cannot change subject type after marks have been entered or results have been published",
+                409,
+                "SUBJECT_TYPE_LOCKED",
+              );
+            }
+          } else {
+            const defaultType = subjectDocTypeMap.get(key) || null;
+            if (nextType !== defaultType) {
+              throw new AppError(
+                "Cannot change subject type after marks have been entered or results have been published",
+                409,
+                "SUBJECT_TYPE_LOCKED",
+              );
+            }
+          }
+        }
+      }
+    }
+
+    const termOrTypeChanged =
+      effectiveExamType !== currentExamType ||
+      String(effectiveCourseId) !== String(exam.course_id) ||
+      Number(effectiveSemester) !== Number(exam.semester) ||
+      String(effectiveAcademicYear).trim() !==
+        String(exam.academicYear || "").trim();
+
+    if (termOrTypeChanged) {
+      await ensureNoPublishedTimetableConflict({
+        collegeId: req.college_id,
+        courseId: effectiveCourseId,
+        semester: effectiveSemester,
+        academicYear: effectiveAcademicYear,
+        examType: effectiveExamType,
+        excludeExamId: exam._id,
+      });
     }
 
     if (name !== undefined) exam.name = String(name).trim();
@@ -819,6 +1093,7 @@ exports.updateExam = async (req, res, next) => {
     if (semester !== undefined) exam.semester = Number(semester);
     if (academicYear !== undefined)
       exam.academicYear = String(academicYear).trim();
+    if (normalizedExamType !== undefined) exam.exam_type = normalizedExamType;
     exam.subjects = examSubjects;
     exam.updatedBy = req.user.id;
 
@@ -849,7 +1124,10 @@ const loadPublishedSchedule = async (examId, collegeId) => {
     exam_id: examId,
     college_id: collegeId,
     status: "PUBLISHED",
-  }).populate("exam_id", "name course_id semester academicYear status subjects");
+  }).populate(
+    "exam_id",
+    "name course_id semester academicYear status exam_type subjects",
+  );
 
   if (!schedule) return null;
 
@@ -873,7 +1151,7 @@ const loadPublishedSchedule = async (examId, collegeId) => {
       subject: subject._id,
       subjectName: subject.name || "N/A",
       subjectCode: subject.code || "N/A",
-      subjectType: subject.subjectType || undefined,
+      subjectType: examSub?.subjectType || subject.subjectType || undefined,
       category: entry.category || examSub?.category || "REGULAR",
       originalSemester:
         entry.originalSemester !== undefined

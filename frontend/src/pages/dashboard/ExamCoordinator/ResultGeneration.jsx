@@ -15,6 +15,10 @@ import ConfirmModal from "../../../components/ConfirmModal";
 import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
 import {
+  formatExamType,
+  deriveExamSubjectTypeLabel,
+} from "../../../utils/examTimetable.util";
+import {
   FaClipboardList,
   FaArrowLeft,
   FaSpinner,
@@ -689,16 +693,19 @@ export default function ResultGeneration() {
 
       const courseName = ex.course_id?.name || "N/A";
       const courseCode = ex.course_id?.code ? ` (${ex.course_id.code})` : "";
-      const typeLabel = ex.exam_type || "REGULAR";
+      const typeLabel = formatExamType(ex.exam_type);
+      const subjectTypeLabel = deriveExamSubjectTypeLabel(ex.subjects);
 
       return {
         value: ex._id,
         label: ex.name,
         subLabel: `${courseName}${courseCode} · Sem ${ex.semester} · ${ex.academicYear}`,
-        badge: `${typeLabel} · ${ex.status}`,
+        badge: subjectTypeLabel
+          ? `${typeLabel} · ${subjectTypeLabel} · ${ex.status}`
+          : `${typeLabel} · ${ex.status}`,
         badgeBg: ex.status === "PUBLISHED" ? "#e5f6ee" : "#fdf1de",
         badgeColor: ex.status === "PUBLISHED" ? "#1f8a5f" : "#b6790d",
-        keywords: `${ex.name} ${courseName} ${ex.course_id?.code || ""} Sem ${ex.semester} ${ex.academicYear} ${typeLabel} ${ex.status} ${resultTag}`,
+        keywords: `${ex.name} ${courseName} ${ex.course_id?.code || ""} Sem ${ex.semester} ${ex.academicYear} ${typeLabel} ${subjectTypeLabel || ""} ${ex.status} ${resultTag}`,
       };
     });
   }, [filteredExams, resultMap]);
@@ -1286,7 +1293,12 @@ export default function ResultGeneration() {
                     </div>
                     <div className="detail-item">
                       <span className="detail-label">Exam Type</span>
-                      <span className="detail-value">{selectedExam.exam_type || "REGULAR"}</span>
+                      <span className="detail-value">
+                        {formatExamType(selectedExam.exam_type)}
+                        {deriveExamSubjectTypeLabel(selectedExam.subjects)
+                          ? ` (${deriveExamSubjectTypeLabel(selectedExam.subjects)})`
+                          : ""}
+                      </span>
                     </div>
                     <div className="detail-item">
                       <span className="detail-label">Subjects</span>

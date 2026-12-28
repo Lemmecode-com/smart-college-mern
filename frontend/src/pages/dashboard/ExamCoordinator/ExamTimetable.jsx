@@ -26,6 +26,10 @@ import ExamTimetableTable from "../../../components/ExamTimetableTable";
 import Loading from "../../../components/Loading";
 import { logger } from "../../../utils/logger";
 import {
+  formatExamType,
+  deriveExamSubjectTypeLabel,
+} from "../../../utils/examTimetable.util";
+import {
   findOverlappingSchedules,
   conflictingSubjectKeys,
   clearRowAndOverlapErrors,
@@ -610,42 +614,51 @@ export default function ExamTimetable() {
     }
   };
 
-  const examInfo = useMemo(
-  () => [
-    {
-      label: "Exam Name",
-      value: exam?.name,
-      icon: <FaFileAlt />,
-    },
-    {
-      label: "Department",
-      value: department?.name,
-      icon: <FaUsers />,
-    },
-    {
-      label: "Course",
-      value: course?.name,
-      icon: <FaBookOpen />,
-    },
-    {
-      label: "Semester",
-      value: exam?.semester,
-      icon: <FaLayerGroup />,
-    },
-    {
-      label: "Academic Year",
-      value: exam?.academicYear,
-      icon: <FaGraduationCap />,
-    },
-  ],
-    [
-      course?.name,
-      department?.name,
-      exam?.academicYear,
-      exam?.name,
-      exam?.semester,
-    ],
-  );
+  const examInfo = useMemo(() => {
+    const derivedSubjectType = deriveExamSubjectTypeLabel(exam?.subjects);
+    return [
+      {
+        label: "Exam Name",
+        value: exam?.name,
+        icon: <FaFileAlt />,
+      },
+      {
+        label: "Exam Type",
+        value: derivedSubjectType
+          ? `${formatExamType(exam?.exam_type)} (${derivedSubjectType})`
+          : formatExamType(exam?.exam_type),
+        icon: <FaLayerGroup />,
+      },
+      {
+        label: "Department",
+        value: department?.name,
+        icon: <FaUsers />,
+      },
+      {
+        label: "Course",
+        value: course?.name,
+        icon: <FaBookOpen />,
+      },
+      {
+        label: "Semester",
+        value: exam?.semester,
+        icon: <FaLayerGroup />,
+      },
+      {
+        label: "Academic Year",
+        value: exam?.academicYear,
+        icon: <FaGraduationCap />,
+      },
+    ];
+  }, [
+    course?.name,
+    department?.name,
+    exam?.academicYear,
+    exam?.exam_type,
+    exam?.name,
+    exam?.semester,
+    exam?.subjects,
+  ]);
 
   if (loading) return <Loading message="Loading exam timetable..." />;
 

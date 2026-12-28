@@ -26,10 +26,11 @@ export const getExamById = async (examId) => {
  * Create a new exam
  * @param {Object} data - Exam data
  * @param {string} data.name - Exam name
+ * @param {string} [data.exam_type="REGULAR"] - Exam type (REGULAR | SUPPLEMENTARY | RE_EXAM)
  * @param {string} data.course_id - Course ID
  * @param {number} data.semester - Semester number
  * @param {string} data.academicYear - Academic year
- * @param {string[]} data.subjects - Array of subject IDs
+ * @param {Array<string|Object>} data.subjects - Array of subject IDs or subject config objects
  * @returns {Promise}
  */
 export const createExam = async (data) => {

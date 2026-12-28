@@ -88,6 +88,8 @@ async function filterPublishedExamAndScheduleForStudent({
           const examSub = examSubMap.get(subjectId);
           return {
             ...entry,
+            subjectType:
+              examSub?.subjectType || entry.subject?.subjectType || undefined,
             category: entry.category || examSub?.category || "REGULAR",
             originalSemester:
               entry.originalSemester !== undefined

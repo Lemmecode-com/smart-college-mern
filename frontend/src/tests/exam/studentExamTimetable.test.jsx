@@ -14,6 +14,10 @@ import {
   getScheduleSummaryMetrics,
   getExamDateRange,
   getSubjectInfo,
+  formatExamType,
+  formatConfiguredSubjectType,
+  deriveExamSubjectTypeLabel,
+  normalizeExamItem,
 } from "../../utils/examTimetable.util";
 
 describe("Student Exam Timetable — Utilities & Components", () => {
@@ -462,6 +466,127 @@ describe("Student Exam Timetable — Utilities & Components", () => {
       });
 
       expect(container.textContent).toContain("All exams in this schedule have been completed");
+    });
+  });
+
+  /* =========================================================
+     16. Exam Type & Subject Type Badges
+     ========================================================= */
+  describe("16. Exam Type & Derived Subject Type Formatting & Display", () => {
+    it("formats exam_type into distinct labels and handles missing values", () => {
+      expect(formatExamType("REGULAR")).toBe("Regular Exam");
+      expect(formatExamType("SUPPLEMENTARY")).toBe("Supplementary Exam");
+      expect(formatExamType("RE_EXAM")).toBe("Re-exam");
+      expect(formatExamType(null)).toBe("Regular Exam");
+      expect(formatExamType(undefined)).toBe("Regular Exam");
+    });
+
+    it("derives Theory / Practical / Theory + Practical and returns null when unconfigured", () => {
+      expect(deriveExamSubjectTypeLabel([])).toBeNull();
+      expect(
+        deriveExamSubjectTypeLabel([{ subject: { name: "Legacy" } }]),
+      ).toBeNull();
+      expect(
+        deriveExamSubjectTypeLabel([{ subjectType: "THEORY" }]),
+      ).toBe("Theory");
+      expect(
+        deriveExamSubjectTypeLabel([{ subjectType: "PRACTICAL" }]),
+      ).toBe("Practical");
+      expect(
+        deriveExamSubjectTypeLabel([{ subjectType: "COMPOSITE" }]),
+      ).toBe("Theory + Practical");
+      expect(
+        deriveExamSubjectTypeLabel([
+          { subjectType: "THEORY" },
+          { subject: { subjectType: "PRACTICAL" } },
+        ]),
+      ).toBe("Theory + Practical");
+      expect(formatConfiguredSubjectType(null)).toBeNull();
+      expect(formatConfiguredSubjectType("COMPOSITE")).toBe(
+        "Theory & Practical",
+      );
+    });
+
+    it("preserves exam_type and exam-level subjectType in normalizeExamItem", () => {
+      const normalized = normalizeExamItem({
+        exam: {
+          _id: "e1",
+          name: "Mid-Term Examination",
+          exam_type: "SUPPLEMENTARY",
+          semester: 3,
+          academicYear: "2026-27",
+          subjects: [{ subject: "s1", subjectType: "COMPOSITE" }],
+        },
+        schedule: {
+          status: "PUBLISHED",
+          subjects: [{ subject: { _id: "s1", name: "Physics" } }],
+        },
+      });
+      expect(normalized.exam_type).toBe("SUPPLEMENTARY");
+      expect(normalized.subjects[0].subjectType).toBe("COMPOSITE");
+    });
+
+    it("renders Exam Type and Derived Subject Type badges without duplicating Regular or showing empty type badges", () => {
+      const mixedExam = {
+        _id: "exam-mix",
+        name: "Mid-Term Examination",
+        exam_type: "REGULAR",
+        course_id: { name: "B.Tech CSE", code: "CSE" },
+        semester: 3,
+        academicYear: "2026-27",
+        status: "PUBLISHED",
+        subjects: [
+          {
+            _id: "e1",
+            subject: { name: "Data Structures", code: "CS-301", subjectType: "THEORY" },
+            category: "REGULAR",
+            examDate: "2026-10-20T00:00:00.000Z",
+            startTime: "10:00",
+            endTime: "12:00",
+          },
+          {
+            _id: "e2",
+            subject: { name: "DS Lab", code: "CS-302", subjectType: "PRACTICAL" },
+            category: "REGULAR",
+            examDate: "2026-10-22T00:00:00.000Z",
+            startTime: "14:00",
+            endTime: "16:00",
+          },
+        ],
+      };
+
+      act(() => {
+        root.render(<PublishedExamTimetable exams={[mixedExam]} />);
+      });
+
+      expect(container.textContent).toContain("Regular Exam");
+      expect(container.textContent).toContain("Theory + Practical");
+      expect(container.textContent).toContain("REGULAR");
+
+      // Legacy exam with no subjectType configured shows NO subject type badge
+      const legacyExam = {
+        _id: "exam-leg",
+        name: "Legacy Exam",
+        course_id: { name: "B.Tech CSE", code: "CSE" },
+        semester: 3,
+        academicYear: "2026-27",
+        status: "PUBLISHED",
+        subjects: [
+          {
+            _id: "l1",
+            subject: { name: "Legacy Paper", code: "LEG-101" },
+            category: "REGULAR",
+          },
+        ],
+      };
+
+      act(() => {
+        root.render(<PublishedExamTimetable exams={[legacyExam]} />);
+      });
+
+      expect(container.textContent).toContain("Regular Exam");
+      expect(container.querySelector(".published-exam-subject-type-badge")).toBeNull();
+      expect(container.querySelector(".published-exam-paper-type-badge")).toBeNull();
     });
   });
 });

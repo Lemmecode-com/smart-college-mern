@@ -307,6 +307,66 @@ export const getExamDateRange = (subjects) => {
   return `${minStr} – ${maxStr}`;
 };
 
+export const formatExamType = (examType) => {
+  if (!examType) return "Regular Exam";
+  const normalized = String(examType).trim().toUpperCase();
+  switch (normalized) {
+    case "REGULAR":
+      return "Regular Exam";
+    case "SUPPLEMENTARY":
+      return "Supplementary Exam";
+    case "RE_EXAM":
+      return "Re-exam";
+    default:
+      return String(examType);
+  }
+};
+
+export const formatConfiguredSubjectType = (subjectType) => {
+  if (!subjectType) return null;
+  const normalized = String(subjectType).trim().toUpperCase();
+  switch (normalized) {
+    case "THEORY":
+      return "Theory";
+    case "PRACTICAL":
+      return "Practical";
+    case "COMPOSITE":
+      return "Theory & Practical";
+    default:
+      return null;
+  }
+};
+
+export const deriveExamSubjectTypeLabel = (subjects) => {
+  if (!Array.isArray(subjects) || subjects.length === 0) return null;
+
+  const configuredTypes = new Set();
+  for (const entry of subjects) {
+    if (!entry) continue;
+    const raw =
+      entry.subjectType ||
+      (entry.subject && typeof entry.subject === "object"
+        ? entry.subject.subjectType
+        : null);
+    if (!raw) continue;
+    const normalized = String(raw).trim().toUpperCase();
+    if (["THEORY", "PRACTICAL", "COMPOSITE"].includes(normalized)) {
+      configuredTypes.add(normalized);
+    }
+  }
+
+  if (configuredTypes.size === 0) return null;
+  if (
+    configuredTypes.has("COMPOSITE") ||
+    (configuredTypes.has("THEORY") && configuredTypes.has("PRACTICAL"))
+  ) {
+    return "Theory + Practical";
+  }
+  if (configuredTypes.has("THEORY")) return "Theory";
+  if (configuredTypes.has("PRACTICAL")) return "Practical";
+  return null;
+};
+
 export const normalizeExamItem = (item) => {
   if (!item || typeof item !== "object") return null;
 
@@ -314,14 +374,33 @@ export const normalizeExamItem = (item) => {
   if (item.exam && item.schedule) {
     const exam = item.exam;
     const sched = item.schedule;
+    const examSubTypeMap = new Map(
+      (Array.isArray(exam.subjects) ? exam.subjects : []).map((es) => [
+        String(es.subject?._id || es.subject),
+        es.subjectType || es.subject?.subjectType || undefined,
+      ]),
+    );
+    const mergedSubjects = (
+      Array.isArray(sched.subjects) ? sched.subjects : []
+    ).map((entry) => {
+      const subId = String(entry.subject?._id || entry.subject);
+      const resolvedType =
+        entry.subjectType ||
+        examSubTypeMap.get(subId) ||
+        (entry.subject && typeof entry.subject === "object"
+          ? entry.subject.subjectType
+          : undefined);
+      return resolvedType ? { ...entry, subjectType: resolvedType } : entry;
+    });
     return {
       _id: exam._id,
       name: exam.name,
+      exam_type: exam.exam_type || "REGULAR",
       course_id: exam.course_id,
       semester: exam.semester,
       academicYear: exam.academicYear,
       status: sched.status || exam.status || "PUBLISHED",
-      subjects: Array.isArray(sched.subjects) ? sched.subjects : [],
+      subjects: mergedSubjects,
     };
   }
 
@@ -330,7 +409,15 @@ export const normalizeExamItem = (item) => {
 };
 
 export const getSubjectInfo = (entry) => {
-  if (!entry) return { name: "N/A", code: "", category: "REGULAR", originalSemester: null };
+  if (!entry) {
+    return {
+      name: "N/A",
+      code: "",
+      category: "REGULAR",
+      originalSemester: null,
+      subjectType: null,
+    };
+  }
 
   const category =
     entry.category ||
@@ -343,6 +430,12 @@ export const getSubjectInfo = (entry) => {
         ? entry.subject.originalSemester
         : null;
   const originalSemester = rawOriginalSemester != null ? rawOriginalSemester : null;
+  const subjectType =
+    entry.subjectType ||
+    (entry.subject && typeof entry.subject === "object"
+      ? entry.subject.subjectType
+      : null) ||
+    null;
 
   // Flat shape (loadPublishedSchedule remaps)
   if (entry.subjectName || entry.subjectCode) {
@@ -351,6 +444,7 @@ export const getSubjectInfo = (entry) => {
       code: entry.subjectCode || "",
       category,
       originalSemester,
+      subjectType,
     };
   }
 
@@ -362,10 +456,11 @@ export const getSubjectInfo = (entry) => {
       code: sub.code || "",
       category,
       originalSemester,
+      subjectType,
     };
   }
 
-  return { name: "N/A", code: "", category, originalSemester };
+  return { name: "N/A", code: "", category, originalSemester, subjectType };
 };
 
 export const hasScheduleData = (subjects) =>

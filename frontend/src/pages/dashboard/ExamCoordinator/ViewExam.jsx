@@ -9,6 +9,11 @@ import ApiError from "../../../components/ApiError";
 import { publishExam } from "../../../api/exam";
 import { getExamSchedule } from "../../../api/examSchedule";
 import { logger } from "../../../utils/logger";
+import {
+  formatExamType,
+  formatConfiguredSubjectType,
+  deriveExamSubjectTypeLabel,
+} from "../../../utils/examTimetable.util";
 import ConfirmModal from "../../../components/ConfirmModal";
 
 import {
@@ -192,6 +197,23 @@ const viewStyles = `
 /* On the dark header, status pills need solid backgrounds to stay legible */
 .exam-view .exam-card-header .pill-success { background: #fff; }
 .exam-view .exam-card-header .pill-warning { background: #fff; }
+.exam-view .exam-header-meta-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin-top: 0.3rem;
+}
+.exam-view .exam-card-header .pill-header-type {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+.exam-view .exam-card-header .pill-header-subject-type {
+  background: rgba(23, 174, 203, 0.22);
+  color: #e7f7fa;
+  border: 1px solid rgba(23, 174, 203, 0.45);
+}
 
 /* ---------- Info grid ---------- */
 .exam-view .info-grid {
@@ -472,12 +494,17 @@ export default function ViewExam() {
   };
 
   const getSubjectTypeBadge = (type) => {
+    const label = formatConfiguredSubjectType(type);
+    if (!label) {
+      return <span className="teacher-empty">—</span>;
+    }
+    const normalized = String(type).trim().toUpperCase();
     const variants = {
       THEORY: "type-theory",
       PRACTICAL: "type-practical",
       COMPOSITE: "type-composite",
     };
-    return <span className={`pill pill-sm ${variants[type] || "type-default"}`}>{type || "N/A"}</span>;
+    return <span className={`pill pill-sm ${variants[normalized] || "type-default"}`}>{label}</span>;
   };
 
   const subjectColumns = [
@@ -539,7 +566,9 @@ export default function ViewExam() {
     sortable: false,
     width: "120px",
     render: (examSubject) =>
-      getSubjectTypeBadge(examSubject.subjectType),
+      getSubjectTypeBadge(
+        examSubject.subjectType || examSubject.subject?.subjectType,
+      ),
   },
 
   {
@@ -763,6 +792,9 @@ export default function ViewExam() {
     );
   }
 
+  const examTypeLabel = formatExamType(exam?.exam_type);
+  const derivedSubjectType = deriveExamSubjectTypeLabel(exam?.subjects);
+
   return (
     <div className="exam-view container-fluid px-4 pb-4 pt-2">
       <style>{viewStyles}</style>
@@ -799,13 +831,37 @@ export default function ViewExam() {
                 <div className="exam-card-header-icon">
                   <FaBookOpen />
                 </div>
-                <h4 className="exam-card-title">{exam.name}</h4>
+                <div>
+                  <h4 className="exam-card-title">{exam.name}</h4>
+                  <div className="exam-header-meta-badges">
+                    <span className="pill pill-sm pill-header-type">
+                      {examTypeLabel}
+                    </span>
+                    {derivedSubjectType && (
+                      <span className="pill pill-sm pill-header-subject-type">
+                        {derivedSubjectType}
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
               {getStatusBadge(exam.status)}
             </div>
             <div className="exam-card-body">
               {/* Exam Info */}
               <div className="info-grid">
+                <div className="info-item">
+                  <div className="info-icon info-icon-primary">
+                    <FaLayerGroup />
+                  </div>
+                  <div>
+                    <span className="info-label">Exam Type</span>
+                    <span className="info-value">{examTypeLabel}</span>
+                    {derivedSubjectType && (
+                      <span className="info-sub">{derivedSubjectType}</span>
+                    )}
+                  </div>
+                </div>
                 <div className="info-item">
                   <div className="info-icon info-icon-primary">
                     <FaLayerGroup />

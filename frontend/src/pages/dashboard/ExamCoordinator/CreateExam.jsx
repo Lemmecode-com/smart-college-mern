@@ -19,7 +19,13 @@ import ConfirmModal from "../../../components/ConfirmModal";
 import ExamTimetableTable from "../../../components/ExamTimetableTable";
 import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
-import { formatSubjectType } from "../../../utils/resultFormatters.util";
+import { formatConfiguredSubjectType } from "../../../utils/examTimetable.util";
+import ExamSubjectTypeConfig, {
+  EXAM_TYPE_OPTIONS,
+  createInitialSubjectConfig,
+  validateSubjectConfigs,
+  buildSubjectPayloadEntry,
+} from "../../../components/ExamSubjectTypeConfig";
 import {
   findOverlappingSchedules,
   conflictingSubjectKeys,
@@ -316,11 +322,14 @@ export default function CreateExam() {
   const [formData, setFormData] = useState({
     department_id: "",
     name: "",
+    exam_type: "REGULAR",
     course_id: "",
     semester: "",
     academicYear: "",
     subjects: [],
   });
+  const [subjectConfigs, setSubjectConfigs] = useState({});
+  const [subjectConfigErrors, setSubjectConfigErrors] = useState({});
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -372,9 +381,16 @@ export default function CreateExam() {
         Number(ex.semester) === Number(formData.semester) &&
         String(ex.academicYear).trim().toLowerCase() ===
           String(formData.academicYear).trim().toLowerCase() &&
+        (ex.exam_type || "REGULAR") === (formData.exam_type || "REGULAR") &&
         ex.status === "PUBLISHED",
     );
-  }, [existingExams, formData.course_id, formData.semester, formData.academicYear]);
+  }, [
+    existingExams,
+    formData.course_id,
+    formData.semester,
+    formData.academicYear,
+    formData.exam_type,
+  ]);
 
   /* ================= UNSAVED CHANGES TRACKING ================= */
   const [unsavedChanges, setUnsavedChanges] = useState(false);
@@ -389,6 +405,7 @@ export default function CreateExam() {
       initialStateRef.current = {
         formData: {
           name: formData.name,
+          exam_type: formData.exam_type,
           department_id: formData.department_id,
           course_id: formData.course_id,
           semester: formData.semester,
@@ -422,6 +439,7 @@ export default function CreateExam() {
     const currentState = {
       formData: {
         name: formData.name,
+        exam_type: formData.exam_type,
         department_id: formData.department_id,
         course_id: formData.course_id,
         semester: formData.semester,
@@ -564,13 +582,39 @@ export default function CreateExam() {
   /* ================= SYNC SCHEDULE ROWS WITH SELECTED SUBJECTS ================= */
   useEffect(() => {
     const allAvailableSubjects = [...subjects, ...backlogSubjects];
+    setSubjectConfigs((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const s of allAvailableSubjects) {
+        const key = String(s._id);
+        if (!next[key]) {
+          next[key] = createInitialSubjectConfig(s);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [subjects, backlogSubjects]);
+
+  useEffect(() => {
+    const allAvailableSubjects = [...subjects, ...backlogSubjects];
     const selectedSubjectObjs = formData.subjects
-      .map((id) => allAvailableSubjects.find((s) => String(s._id) === String(id)))
+      .map((id) => {
+        const found = allAvailableSubjects.find(
+          (s) => String(s._id) === String(id),
+        );
+        if (!found) return null;
+        const cfg = subjectConfigs[String(found._id)];
+        return {
+          ...found,
+          subjectType: cfg?.subjectType || "",
+        };
+      })
       .filter(Boolean);
     setScheduleRows((prev) =>
       buildRowsFromSelectedSubjects(selectedSubjectObjs, prev),
     );
-  }, [formData.subjects, subjects, backlogSubjects]);
+  }, [formData.subjects, subjects, backlogSubjects, subjectConfigs]);
 
   /* ================= HANDLERS ================= */
   const handleInputChange = (e) => {
@@ -588,6 +632,8 @@ export default function CreateExam() {
     if (resetsSubjects) {
       setSubjects([]);
       setBacklogSubjects([]);
+      setSubjectConfigs({});
+      setSubjectConfigErrors({});
     }
     if (validationErrors[name]) {
       setValidationErrors((prev) => ({ ...prev, [name]: "" }));
@@ -595,6 +641,51 @@ export default function CreateExam() {
     if (resetsSubjects && validationErrors.subjects) {
       setValidationErrors((prev) => ({ ...prev, subjects: "" }));
     }
+  };
+
+  const handleSubjectTypeChange = (subjectId, nextType) => {
+    const key = String(subjectId);
+    setSubjectConfigs((prev) => {
+      const current = prev[key] || createInitialSubjectConfig();
+      return {
+        ...prev,
+        [key]: {
+          ...current,
+          subjectType: nextType,
+        },
+      };
+    });
+    setSubjectConfigErrors((prev) => {
+      if (!prev[key]) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
+  };
+
+  const handleSubjectMarkChange = (subjectId, field, value) => {
+    const key = String(subjectId);
+    setSubjectConfigs((prev) => {
+      const current = prev[key] || createInitialSubjectConfig();
+      return {
+        ...prev,
+        [key]: {
+          ...current,
+          [field]: value,
+          marksEdited: true,
+        },
+      };
+    });
+    setSubjectConfigErrors((prev) => {
+      if (!prev[key]?.[field]) return prev;
+      return {
+        ...prev,
+        [key]: {
+          ...prev[key],
+          [field]: undefined,
+        },
+      };
+    });
   };
 
   const toggleSubject = (subjectId) => {
@@ -649,8 +740,12 @@ export default function CreateExam() {
       errors.subjects = "At least one subject must be selected";
     }
 
+    const { isValid: subjectConfigsValid, errors: cfgErrors } =
+      validateSubjectConfigs(formData.subjects, subjectConfigs);
+    setSubjectConfigErrors(cfgErrors);
+
     setValidationErrors(errors);
-    return Object.keys(errors).length === 0;
+    return Object.keys(errors).length === 0 && subjectConfigsValid;
   };
 
   const handleSubmit = async (mode) => {
@@ -707,22 +802,31 @@ export default function CreateExam() {
     setPublishError(null);
 
     try {
-      // Prepare subjects payload with category & originalSemester
+      // Prepare subjects payload with category, originalSemester, and any subjectType override
       const payloadSubjects = formData.subjects.map((id) => {
-        const backlogSub = backlogSubjects.find((b) => String(b._id) === String(id));
+        const key = String(id);
+        const cfg = subjectConfigs[key];
+        const backlogSub = backlogSubjects.find((b) => String(b._id) === key);
         if (backlogSub) {
-          return {
-            subject: id,
-            category: "BACKLOG",
-            originalSemester: backlogSub.originalSemester || backlogSub.semester,
-          };
+          return buildSubjectPayloadEntry(
+            id,
+            {
+              category: "BACKLOG",
+              originalSemester:
+                backlogSub.originalSemester || backlogSub.semester,
+            },
+            cfg,
+          );
         }
-        const regularSub = subjects.find((s) => String(s._id) === String(id));
-        return {
-          subject: id,
-          category: "REGULAR",
-          originalSemester: regularSub?.semester || Number(formData.semester),
-        };
+        const regularSub = subjects.find((s) => String(s._id) === key);
+        return buildSubjectPayloadEntry(
+          id,
+          {
+            category: "REGULAR",
+            originalSemester: regularSub?.semester || Number(formData.semester),
+          },
+          cfg,
+        );
       });
 
       // Step 1: Create or Update the Exam (avoid creating duplicates on retries)
@@ -730,6 +834,7 @@ export default function CreateExam() {
       if (!currentExamId) {
         const examRes = await createExam({
           name: formData.name.trim(),
+          exam_type: formData.exam_type || "REGULAR",
           course_id: formData.course_id,
           semester: Number(formData.semester),
           academicYear: formData.academicYear.trim(),
@@ -746,6 +851,7 @@ export default function CreateExam() {
       } else {
         await updateExam(currentExamId, {
           name: formData.name.trim(),
+          exam_type: formData.exam_type || "REGULAR",
           course_id: formData.course_id,
           semester: Number(formData.semester),
           academicYear: formData.academicYear.trim(),
@@ -799,6 +905,7 @@ export default function CreateExam() {
       initialStateRef.current = {
         formData: {
           name: formData.name,
+          exam_type: formData.exam_type,
           department_id: formData.department_id,
           course_id: formData.course_id,
           semester: formData.semester,
@@ -1121,6 +1228,41 @@ export default function CreateExam() {
                       )}
                     </motion.div>
 
+                    {/* Exam Type */}
+                    <motion.div
+                      custom={1}
+                      initial="hidden"
+                      animate="visible"
+                      variants={fadeInVariants}
+                      className="create-exam-field"
+                    >
+                      <label
+                        className="create-exam-field-label"
+                        htmlFor="create-exam-type"
+                      >
+                        <FaLayerGroup className="create-exam-field-label-icon" />
+                        Exam Type{" "}
+                        <span className="create-exam-required">*</span>
+                      </label>
+                      <select
+                        id="create-exam-type"
+                        className="create-exam-field-input"
+                        name="exam_type"
+                        value={formData.exam_type}
+                        onChange={handleInputChange}
+                        disabled={loading}
+                      >
+                        {EXAM_TYPE_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="create-exam-field-helper">
+                        Currently only Regular examinations can be created.
+                      </div>
+                    </motion.div>
+
                     {/* Department Selection */}
                     <motion.div
                       custom={1}
@@ -1351,6 +1493,13 @@ export default function CreateExam() {
                               const isSelected = formData.subjects.includes(
                                 subject._id,
                               );
+                              const subKey = String(subject._id);
+                              const activeType =
+                                subjectConfigs[subKey]?.subjectType ??
+                                subject.subjectType ??
+                                "";
+                              const activeTypeLabel =
+                                formatConfiguredSubjectType(activeType);
                               return (
                                 <div
                                   key={subject._id}
@@ -1379,9 +1528,11 @@ export default function CreateExam() {
                                         <span className="pill pill-cyan ms-1">
                                           REGULAR
                                         </span>
-                                        <span className="pill pill-slate ms-1">
-                                          {subject.subjectType ? formatSubjectType(subject.subjectType) : "N/A"}
-                                        </span>
+                                        {activeTypeLabel && (
+                                          <span className="pill pill-slate ms-1">
+                                            {activeTypeLabel}
+                                          </span>
+                                        )}
                                       </div>
                                       <span className="subject-credits">
                                         <FaAward />
@@ -1393,6 +1544,16 @@ export default function CreateExam() {
                                         <FaChalkboardTeacher />
                                         {subject.teacher_id.name}
                                       </div>
+                                    )}
+                                    {isSelected && (
+                                      <ExamSubjectTypeConfig
+                                        subjectId={subKey}
+                                        config={subjectConfigs[subKey]}
+                                        errors={subjectConfigErrors[subKey]}
+                                        disabled={loading}
+                                        onChangeType={handleSubjectTypeChange}
+                                        onChangeField={handleSubjectMarkChange}
+                                      />
                                     )}
                                   </div>
                                 </div>
@@ -1430,6 +1591,13 @@ export default function CreateExam() {
                                 const isSelected = formData.subjects.includes(
                                   subject._id,
                                 );
+                                const subKey = String(subject._id);
+                                const activeType =
+                                  subjectConfigs[subKey]?.subjectType ??
+                                  subject.subjectType ??
+                                  "";
+                                const activeTypeLabel =
+                                  formatConfiguredSubjectType(activeType);
                                 return (
                                   <div
                                     key={subject._id}
@@ -1461,9 +1629,11 @@ export default function CreateExam() {
                                           <span className="pill pill-warning ms-1">
                                             BACKLOG (Sem {subject.originalSemester || subject.semester})
                                           </span>
-                                          <span className="pill pill-slate ms-1">
-                                            {subject.subjectType ? formatSubjectType(subject.subjectType) : "N/A"}
-                                          </span>
+                                          {activeTypeLabel && (
+                                            <span className="pill pill-slate ms-1">
+                                              {activeTypeLabel}
+                                            </span>
+                                          )}
                                         </div>
                                         <div className="d-flex align-items-center gap-2">
                                           {subject.studentCount !== undefined && (
@@ -1478,6 +1648,16 @@ export default function CreateExam() {
                                           </span>
                                         </div>
                                       </div>
+                                      {isSelected && (
+                                        <ExamSubjectTypeConfig
+                                          subjectId={subKey}
+                                          config={subjectConfigs[subKey]}
+                                          errors={subjectConfigErrors[subKey]}
+                                          disabled={loading}
+                                          onChangeType={handleSubjectTypeChange}
+                                          onChangeField={handleSubjectMarkChange}
+                                        />
+                                      )}
                                     </div>
                                   </div>
                                 );

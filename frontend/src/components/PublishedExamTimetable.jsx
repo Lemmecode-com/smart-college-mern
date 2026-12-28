@@ -21,6 +21,9 @@ import {
   getSubjectInfo,
   hasScheduleData,
   formatDateWithWeekday,
+  formatExamType,
+  formatConfiguredSubjectType,
+  deriveExamSubjectTypeLabel,
 } from "../utils/examTimetable.util";
 import "./PublishedExamTimetable.css";
 
@@ -123,6 +126,8 @@ function ExamScheduleCard({ exam, onExamClick }) {
   const courseName = exam.course_id?.name || "—";
   const courseCode = exam.course_id?.code || "";
   const examName = exam.name || "Exam";
+  const examTypeLabel = formatExamType(exam.exam_type);
+  const derivedSubjectType = deriveExamSubjectTypeLabel(rawSubjects);
   const isPublished = exam.status === "PUBLISHED";
 
   return (
@@ -134,7 +139,19 @@ function ExamScheduleCard({ exam, onExamClick }) {
             <FaCalendarAlt />
           </div>
           <div>
-            <h4 className="published-exam-card-title">{examName}</h4>
+            <div className="published-exam-card-title-row">
+              <h4 className="published-exam-card-title">{examName}</h4>
+              <div className="published-exam-header-badges">
+                <span className="published-exam-type-badge">
+                  {examTypeLabel}
+                </span>
+                {derivedSubjectType && (
+                  <span className="published-exam-subject-type-badge">
+                    {derivedSubjectType}
+                  </span>
+                )}
+              </div>
+            </div>
             <p className="published-exam-card-subtitle">
               {courseName}
               {courseCode ? ` (${courseCode})` : ""} · Semester {exam.semester ?? "—"}
@@ -292,7 +309,15 @@ function ExamScheduleCard({ exam, onExamClick }) {
                     </thead>
                     <tbody>
                       {filteredSubjects.map((entry, idx) => {
-                        const { name, code, category, originalSemester } = getSubjectInfo(entry);
+                        const {
+                          name,
+                          code,
+                          category,
+                          originalSemester,
+                          subjectType,
+                        } = getSubjectInfo(entry);
+                        const subjectTypeLabel =
+                          formatConfiguredSubjectType(subjectType);
                         const { weekday, dateStr, isoDate } = formatDateWithWeekday(entry.examDate);
                         const duration = calculateDuration(entry.startTime, entry.endTime);
                         const statusInfo = getRelativeExamStatus(
@@ -314,6 +339,11 @@ function ExamScheduleCard({ exam, onExamClick }) {
                                     category={category}
                                     originalSemester={originalSemester}
                                   />
+                                  {subjectTypeLabel && (
+                                    <span className="published-exam-paper-type-badge">
+                                      {subjectTypeLabel}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             </td>
@@ -362,7 +392,15 @@ function ExamScheduleCard({ exam, onExamClick }) {
                 {/* Mobile Cards View */}
                 <div className="published-exam-mobile-list">
                   {filteredSubjects.map((entry, idx) => {
-                    const { name, code, category, originalSemester } = getSubjectInfo(entry);
+                    const {
+                      name,
+                      code,
+                      category,
+                      originalSemester,
+                      subjectType,
+                    } = getSubjectInfo(entry);
+                    const subjectTypeLabel =
+                      formatConfiguredSubjectType(subjectType);
                     const { weekday, dateStr, isoDate } = formatDateWithWeekday(entry.examDate);
                     const duration = calculateDuration(entry.startTime, entry.endTime);
                     const statusInfo = getRelativeExamStatus(
@@ -385,11 +423,18 @@ function ExamScheduleCard({ exam, onExamClick }) {
                         </div>
                         <div className="published-exam-mobile-card-body">
                           <div className="published-exam-mobile-row">
-                            <span className="published-exam-mobile-label">Type</span>
-                            <SubjectCategoryBadge
-                              category={category}
-                              originalSemester={originalSemester}
-                            />
+                            <span className="published-exam-mobile-label">Category</span>
+                            <div className="published-exam-badges-row">
+                              <SubjectCategoryBadge
+                                category={category}
+                                originalSemester={originalSemester}
+                              />
+                              {subjectTypeLabel && (
+                                <span className="published-exam-paper-type-badge">
+                                  {subjectTypeLabel}
+                                </span>
+                              )}
+                            </div>
                           </div>
                           <div className="published-exam-mobile-row">
                             <span className="published-exam-mobile-label">Date</span>
@@ -431,7 +476,15 @@ function ExamScheduleCard({ exam, onExamClick }) {
             </h6>
             <div className="published-exam-subject-tag-list">
               {sortedSubjects.map((entry, idx) => {
-                const { name, code, category, originalSemester } = getSubjectInfo(entry);
+                const {
+                  name,
+                  code,
+                  category,
+                  originalSemester,
+                  subjectType,
+                } = getSubjectInfo(entry);
+                const subjectTypeLabel =
+                  formatConfiguredSubjectType(subjectType);
                 return (
                   <span
                     key={entry._id || `${exam._id}-${idx}`}
@@ -445,6 +498,11 @@ function ExamScheduleCard({ exam, onExamClick }) {
                         ? ` [BACKLOG${originalSemester ? ` · Sem ${originalSemester}` : ""}]`
                         : " [REGULAR]"}
                     </span>
+                    {subjectTypeLabel && (
+                      <span className="tag-subject-type">
+                        {` · ${subjectTypeLabel}`}
+                      </span>
+                    )}
                   </span>
                 );
               })}

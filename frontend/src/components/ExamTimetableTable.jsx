@@ -11,6 +11,7 @@ import {
   dateKey,
   toMinutes,
 } from "../utils/examScheduleOverlap";
+import { formatConfiguredSubjectType } from "../utils/examTimetable.util";
 
 const STATUS = {
   SCHEDULED: "SCHEDULED",
@@ -90,14 +91,19 @@ function ExamTimetableTable({
 }) {
   const [searchTerm, setSearchTerm] = useState("");
   const subjectTypePill = (type) => {
+    const label = formatConfiguredSubjectType(type);
+    if (!label) {
+      return <span style={{ color: "var(--edx-slate-400)" }}>—</span>;
+    }
+    const normalized = String(type).trim().toUpperCase();
     const variants = {
       THEORY: "type-theory",
       PRACTICAL: "type-practical",
       COMPOSITE: "type-composite",
     };
-    const cls = variants[type] || "type-default";
+    const cls = variants[normalized] || "type-default";
     return (
-      <span className={`exam-schedule-pill type ${cls}`}>{type || "N/A"}</span>
+      <span className={`exam-schedule-pill type ${cls}`}>{label}</span>
     );
   };
 

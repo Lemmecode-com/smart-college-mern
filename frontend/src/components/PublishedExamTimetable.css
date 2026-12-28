@@ -113,6 +113,13 @@
   flex-shrink: 0;
 }
 
+.published-exam-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
 .published-exam-card-title {
   color: #fff;
   font-size: 1.18rem;
@@ -120,6 +127,58 @@
   margin: 0;
   overflow-wrap: anywhere;
   letter-spacing: -0.01em;
+}
+
+.published-exam-header-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.published-exam-type-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  white-space: nowrap;
+}
+
+.published-exam-subject-type-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(23, 174, 203, 0.22);
+  color: #e7f7fa;
+  border: 1px solid rgba(23, 174, 203, 0.45);
+  white-space: nowrap;
+}
+
+.published-exam-paper-type-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.55rem;
+  border-radius: 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: var(--edx-slate-100);
+  color: var(--edx-slate-700);
+  border: 1px solid var(--edx-slate-200);
+  white-space: nowrap;
+}
+
+.tag-subject-type {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--edx-cyan-600);
 }
 
 .published-exam-card-subtitle {

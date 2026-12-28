@@ -10,6 +10,11 @@ import PageHeader from "../../../components/PageHeader";
 import ApiError from "../../../components/ApiError";
 import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
+import {
+  formatExamType,
+  formatConfiguredSubjectType,
+  deriveExamSubjectTypeLabel,
+} from "../../../utils/examTimetable.util";
 
 import {
   FaBookOpen,
@@ -746,11 +751,18 @@ export default function MarksEntry() {
                   disabled={loadingExams}
                 >
                   <option value="">Select Exam</option>
-                  {exams.map((exam) => (
-                    <option key={exam._id} value={exam._id}>
-                      {exam.name} ({exam.academicYear})
-                    </option>
-                  ))}
+                  {exams.map((exam) => {
+                    const examTypeLabel = formatExamType(exam.exam_type);
+                    const subjectTypeLabel = deriveExamSubjectTypeLabel(
+                      exam.subjects,
+                    );
+                    return (
+                      <option key={exam._id} value={exam._id}>
+                        {exam.name} ({exam.academicYear}) [{examTypeLabel}]
+                        {subjectTypeLabel ? ` [${subjectTypeLabel}]` : ""}
+                      </option>
+                    );
+                  })}
                 </select>
                 <small className="selection-help">
                   Only published exams are available for marks entry.
@@ -778,12 +790,15 @@ export default function MarksEntry() {
                   {subjects.map((sub) => {
                     const subjectId = sub.subject?._id || sub.subject;
                     const subjectName = sub.subject?.name || sub.subject;
-                    const subjectType = sub.subjectType || "N/A";
+                    const subjectTypeLabel = formatConfiguredSubjectType(
+                      sub.subjectType || sub.subject?.subjectType,
+                    );
                     const isBacklog = sub.category === "BACKLOG";
                     const originalSem = sub.originalSemester;
                     return (
                       <option key={subjectId} value={subjectId}>
-                        {subjectName} [{subjectType}]
+                        {subjectName}
+                        {subjectTypeLabel ? ` [${subjectTypeLabel}]` : ""}
                         {isBacklog ? ` — BACKLOG (Sem ${originalSem})` : ""}
                       </option>
                     );
@@ -806,6 +821,14 @@ export default function MarksEntry() {
                 <FaGraduationCap />
                 Semester {selectedExam.semester}
               </span>
+              <span className="badge-me" style={{ background: "var(--me-slate-100)", color: "var(--me-navy-800)" }}>
+                {formatExamType(selectedExam.exam_type)}
+              </span>
+              {deriveExamSubjectTypeLabel(selectedExam.subjects) && (
+                <span className="badge-me" style={{ background: "var(--me-cyan-50)", color: "var(--me-cyan-600)" }}>
+                  {deriveExamSubjectTypeLabel(selectedExam.subjects)}
+                </span>
+              )}
               {(() => {
                 const activeSub = subjects.find(
                   (s) => String(s.subject?._id || s.subject) === String(selectedSubjectId),

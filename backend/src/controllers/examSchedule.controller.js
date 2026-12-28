@@ -309,7 +309,10 @@ const ensureSubjectsExistInCollege = async (subjectIds, collegeId) => {
  */
 const loadSchedule = async (examId, collegeId) =>
   ExamSchedule.findOne({ exam_id: examId, college_id: collegeId })
-    .populate("exam_id", "name course_id semester academicYear status subjects")
+    .populate(
+      "exam_id",
+      "name course_id semester academicYear status exam_type subjects",
+    )
     .populate("subjects.subject", "name code subjectType teacher_id");
 
 const respondWithSchedule = (schedule) => ({
@@ -664,7 +667,10 @@ const loadPublishedScheduleForVisibility = async (examId, collegeId) => {
     college_id: collegeId,
     status: "PUBLISHED",
   })
-    .populate("exam_id", "name course_id semester academicYear status subjects")
+    .populate(
+      "exam_id",
+      "name course_id semester academicYear status exam_type subjects",
+    )
     .populate(
       "subjects.subject",
       "name code subjectType teacher_id internalMaxMarks externalMaxMarks internalPassMarks externalPassMarks passMarks",

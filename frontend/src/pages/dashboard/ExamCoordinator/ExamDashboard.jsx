@@ -7,6 +7,10 @@ import PageHeader from "../../../components/PageHeader";
 import ApiError from "../../../components/ApiError";
 import { getExamResultSummaries } from "../../../api/results";
 import { logger } from "../../../utils/logger";
+import {
+  formatExamType,
+  deriveExamSubjectTypeLabel,
+} from "../../../utils/examTimetable.util";
 
 import {
   FaClock,
@@ -1621,12 +1625,35 @@ export default function ExamDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {recentExams.map((exam) => (
+                  {recentExams.map((exam) => {
+                    const examTypeLabel = formatExamType(exam.exam_type);
+                    const subjectTypeLabel = deriveExamSubjectTypeLabel(
+                      exam.subjects,
+                    );
+                    return (
                     <tr key={exam._id}>
                       <td>
                         <div className="d-flex align-items-center gap-2">
                           <div className="recent-row-icon"><FaClock /></div>
-                          <span className="recent-row-title">{exam.name}</span>
+                          <div>
+                            <span className="recent-row-title">{exam.name}</span>
+                            <div className="d-flex flex-wrap gap-1 mt-1">
+                              <span
+                                className="pill pill-slate"
+                                style={{ fontSize: "0.7rem", padding: "0.14rem 0.5rem" }}
+                              >
+                                {examTypeLabel}
+                              </span>
+                              {subjectTypeLabel && (
+                                <span
+                                  className="pill pill-cyan"
+                                  style={{ fontSize: "0.7rem", padding: "0.14rem 0.5rem" }}
+                                >
+                                  {subjectTypeLabel}
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td>
@@ -1676,19 +1703,41 @@ export default function ExamDashboard() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
             {/* Mobile card list (replaces table) */}
             <div className="recent-mobile-list">
-              {recentExams.map((exam) => (
+              {recentExams.map((exam) => {
+                const examTypeLabel = formatExamType(exam.exam_type);
+                const subjectTypeLabel = deriveExamSubjectTypeLabel(
+                  exam.subjects,
+                );
+                return (
                 <div key={exam._id} className="recent-mobile-item">
                   <div className="recent-mobile-head">
                     <div className="recent-row-icon"><FaClock /></div>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div className="recent-row-title">{exam.name}</div>
+                      <div className="d-flex flex-wrap gap-1 my-1">
+                        <span
+                          className="pill pill-slate"
+                          style={{ fontSize: "0.68rem", padding: "0.12rem 0.45rem" }}
+                        >
+                          {examTypeLabel}
+                        </span>
+                        {subjectTypeLabel && (
+                          <span
+                            className="pill pill-cyan"
+                            style={{ fontSize: "0.68rem", padding: "0.12rem 0.45rem" }}
+                          >
+                            {subjectTypeLabel}
+                          </span>
+                        )}
+                      </div>
                       <div className="recent-course-name" style={{ fontSize: "0.78rem" }}>
                         {exam.course_id?.name || "N/A"}
                         {exam.course_id?.code ? ` · ${exam.course_id.code}` : ""}
@@ -1727,7 +1776,8 @@ export default function ExamDashboard() {
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </>
         )}

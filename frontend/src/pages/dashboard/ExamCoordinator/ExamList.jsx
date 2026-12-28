@@ -12,6 +12,10 @@ import ConfirmModal from "../../../components/ConfirmModal";
 import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
 import {
+  formatExamType,
+  deriveExamSubjectTypeLabel,
+} from "../../../utils/examTimetable.util";
+import {
   FaClock,
   FaPlus,
   FaSearch,
@@ -1251,14 +1255,37 @@ export default function ExamList() {
                 </tr>
               </thead>
               <tbody>
-                {paginatedExams.map((exam) => (
+                {paginatedExams.map((exam) => {
+                  const examTypeLabel = formatExamType(exam.exam_type);
+                  const subjectTypeLabel = deriveExamSubjectTypeLabel(
+                    exam.subjects,
+                  );
+                  return (
                   <tr key={exam._id}>
                     <td>
                       <div className="d-flex align-items-center gap-2">
                         <div className="row-icon">
                           <FaClock />
                         </div>
-                        <span className="row-title">{exam.name}</span>
+                        <div>
+                          <span className="row-title">{exam.name}</span>
+                          <div className="d-flex flex-wrap gap-1 mt-1">
+                            <span
+                              className="pill pill-slate"
+                              style={{ fontSize: "0.7rem", padding: "0.15rem 0.5rem" }}
+                            >
+                              {examTypeLabel}
+                            </span>
+                            {subjectTypeLabel && (
+                              <span
+                                className="pill pill-cyan"
+                                style={{ fontSize: "0.7rem", padding: "0.15rem 0.5rem" }}
+                              >
+                                {subjectTypeLabel}
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td>
@@ -1347,7 +1374,8 @@ export default function ExamList() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

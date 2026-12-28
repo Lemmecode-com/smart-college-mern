@@ -6,7 +6,13 @@ import Breadcrumb from "../../../components/Breadcrumb";
 import ApiError from "../../../components/ApiError";
 import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
-import { formatSubjectType } from "../../../utils/resultFormatters.util";
+import { formatConfiguredSubjectType } from "../../../utils/examTimetable.util";
+import ExamSubjectTypeConfig, {
+  getEditableExamTypeOptions,
+  createInitialSubjectConfig,
+  validateSubjectConfigs,
+  buildSubjectPayloadEntry,
+} from "../../../components/ExamSubjectTypeConfig";
 import { getEligibleBacklogSubjects } from "../../../api/exam";
 import {
   createExamSchedule,
@@ -40,6 +46,7 @@ import {
   FaTrash,
   FaUniversity,
   FaInfoCircle,
+  FaLock,
 } from "react-icons/fa";
 import { motion } from "framer-motion";
 
@@ -517,11 +524,14 @@ export default function EditExam() {
   const [formData, setFormData] = useState({
     department_id: "",
     name: "",
+    exam_type: "REGULAR",
     course_id: "",
     semester: "",
     academicYear: "",
     subjects: [],
   });
+  const [subjectConfigs, setSubjectConfigs] = useState({});
+  const [subjectConfigErrors, setSubjectConfigErrors] = useState({});
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -545,11 +555,31 @@ export default function EditExam() {
         setFormData({
           department_id: courseDeptId,
           name: examData.name || "",
+          exam_type: examData.exam_type || "REGULAR",
           course_id: examData.course_id?._id || examData.course_id || "",
           semester: examData.semester || "",
           academicYear: examData.academicYear || "",
           subjects: examData.subjects?.map((s) => s.subject?._id || s.subject) || [],
         });
+
+        const initialConfigs = {};
+        for (const es of examData.subjects || []) {
+          const subObj = es.subject && typeof es.subject === "object" ? es.subject : {};
+          const subId = String(es.subject?._id || es.subject);
+          initialConfigs[subId] = createInitialSubjectConfig({
+            subjectType: es.subjectType || subObj.subjectType || "",
+            internalMaxMarks: es.internalMaxMarks ?? subObj.internalMaxMarks,
+            externalMaxMarks: es.externalMaxMarks ?? subObj.externalMaxMarks,
+            internalPassMarks: es.internalPassMarks ?? subObj.internalPassMarks,
+            externalPassMarks: es.externalPassMarks ?? subObj.externalPassMarks,
+            passMarks: es.passMarks ?? subObj.passMarks,
+            markComponents:
+              Array.isArray(es.markComponents) && es.markComponents.length > 0
+                ? es.markComponents
+                : subObj.markComponents,
+          });
+        }
+        setSubjectConfigs(initialConfigs);
         try {
           const schedRes = await getExamSchedule(examData._id || id);
           const schedData =
@@ -757,6 +787,8 @@ export default function EditExam() {
     if (resetsSubjects) {
       setSubjects([]);
       setBacklogSubjects([]);
+      setSubjectConfigs({});
+      setSubjectConfigErrors({});
     }
     if (validationErrors[name]) {
       setValidationErrors((prev) => ({ ...prev, [name]: "" }));
@@ -764,6 +796,57 @@ export default function EditExam() {
     if (resetsSubjects && validationErrors.subjects) {
       setValidationErrors((prev) => ({ ...prev, subjects: "" }));
     }
+  };
+
+  const isTypeConfigLocked = Boolean(
+    exam?.isTypeConfigLocked || exam?.hasEnteredMarks || exam?.hasPublishedResults,
+  );
+
+  const handleSubjectTypeChange = (subjectId, nextType) => {
+    if (isTypeConfigLocked) return;
+    const key = String(subjectId);
+    setSubjectConfigs((prev) => {
+      const current = prev[key] || createInitialSubjectConfig();
+      return {
+        ...prev,
+        [key]: {
+          ...current,
+          subjectType: nextType,
+        },
+      };
+    });
+    setSubjectConfigErrors((prev) => {
+      if (!prev[key]) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
+  };
+
+  const handleSubjectMarkChange = (subjectId, field, value) => {
+    if (isTypeConfigLocked) return;
+    const key = String(subjectId);
+    setSubjectConfigs((prev) => {
+      const current = prev[key] || createInitialSubjectConfig();
+      return {
+        ...prev,
+        [key]: {
+          ...current,
+          [field]: value,
+          marksEdited: true,
+        },
+      };
+    });
+    setSubjectConfigErrors((prev) => {
+      if (!prev[key]?.[field]) return prev;
+      return {
+        ...prev,
+        [key]: {
+          ...prev[key],
+          [field]: undefined,
+        },
+      };
+    });
   };
 
   const isSchedulePublished = scheduleStatus === "PUBLISHED";
@@ -818,8 +901,12 @@ export default function EditExam() {
       errors.subjects = "At least one subject must be selected";
     }
 
+    const { isValid: subjectConfigsValid, errors: cfgErrors } =
+      validateSubjectConfigs(formData.subjects, subjectConfigs);
+    setSubjectConfigErrors(cfgErrors);
+
     setValidationErrors(errors);
-    return Object.keys(errors).length === 0;
+    return Object.keys(errors).length === 0 && subjectConfigsValid;
   };
 
   const handleSubmit = async (e) => {
@@ -845,34 +932,53 @@ export default function EditExam() {
     setError("");
 
     try {
-      // Prepare subjects payload with category & originalSemester
+      // Prepare subjects payload with category, originalSemester, and any subjectType override
       const payloadSubjects = formData.subjects.map((subId) => {
-        const backlogSub = backlogSubjects.find((b) => String(b._id) === String(subId));
+        const key = String(subId);
+        const cfg = subjectConfigs[key];
+        const backlogSub = backlogSubjects.find((b) => String(b._id) === key);
         if (backlogSub) {
-          return {
-            subject: subId,
-            category: "BACKLOG",
-            originalSemester: backlogSub.originalSemester || backlogSub.semester,
-          };
+          return buildSubjectPayloadEntry(
+            subId,
+            {
+              category: "BACKLOG",
+              originalSemester:
+                backlogSub.originalSemester || backlogSub.semester,
+            },
+            cfg,
+          );
         }
-        const examSub = exam?.subjects?.find((s) => String(s.subject?._id || s.subject) === String(subId));
+        const examSub = exam?.subjects?.find(
+          (s) => String(s.subject?._id || s.subject) === key,
+        );
         if (examSub?.category === "BACKLOG") {
-          return {
-            subject: subId,
-            category: "BACKLOG",
-            originalSemester: examSub.originalSemester || examSub.subject?.semester,
-          };
+          return buildSubjectPayloadEntry(
+            subId,
+            {
+              category: "BACKLOG",
+              originalSemester:
+                examSub.originalSemester || examSub.subject?.semester,
+            },
+            cfg,
+          );
         }
-        const regularSub = subjects.find((s) => String(s._id) === String(subId));
-        return {
-          subject: subId,
-          category: "REGULAR",
-          originalSemester: regularSub?.semester || Number(formData.semester),
-        };
+        const regularSub = subjects.find((s) => String(s._id) === key);
+        return buildSubjectPayloadEntry(
+          subId,
+          {
+            category: "REGULAR",
+            originalSemester:
+              regularSub?.semester ||
+              examSub?.originalSemester ||
+              Number(formData.semester),
+          },
+          cfg,
+        );
       });
 
       await api.put(`/exam/${id}`, {
         name: formData.name.trim(),
+        exam_type: formData.exam_type || "REGULAR",
         course_id: formData.course_id,
         semester: Number(formData.semester),
         academicYear: formData.academicYear.trim(),
@@ -938,6 +1044,23 @@ export default function EditExam() {
   };
 
   useEffect(() => {
+    const allAvailable = [...subjects, ...backlogSubjects];
+    if (allAvailable.length === 0) return;
+    setSubjectConfigs((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const s of allAvailable) {
+        const key = String(s._id);
+        if (!next[key]) {
+          next[key] = createInitialSubjectConfig(s);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [subjects, backlogSubjects]);
+
+  useEffect(() => {
     if (loadingExam || loadingSubjects || loadingBacklogs) return;
 
     const availableById = new Map();
@@ -969,13 +1092,15 @@ export default function EditExam() {
         const key = String(subId);
         const existing = existingBySubject.get(key);
         const subj = availableById.get(key);
+        const configuredType =
+          subjectConfigs[key]?.subjectType ?? subj?.subjectType ?? "";
         if (existing) {
           return {
             ...existing,
             subject: existing.subject || subId,
             subjectName: subj?.name || existing.subjectName || "Subject",
             subjectCode: subj?.code || existing.subjectCode || "",
-            subjectType: subj?.subjectType || existing.subjectType || "",
+            subjectType: configuredType || existing.subjectType || "",
             category: subj?.category || existing.category || "REGULAR",
             originalSemester:
               subj?.originalSemester !== undefined
@@ -989,7 +1114,7 @@ export default function EditExam() {
           subject: subId,
           subjectName: subj?.name || "Subject",
           subjectCode: subj?.code || "",
-          subjectType: subj?.subjectType || "",
+          subjectType: configuredType,
           category: subj?.category || "REGULAR",
           originalSemester:
             subj?.originalSemester !== undefined
@@ -1019,6 +1144,7 @@ export default function EditExam() {
     formData.subjects,
     subjects,
     backlogSubjects,
+    subjectConfigs,
     exam,
     loadingExam,
     loadingSubjects,
@@ -1110,6 +1236,19 @@ export default function EditExam() {
                 </div>
               )}
 
+              {isTypeConfigLocked && (
+                <div className="alert-edx alert-edx-warning mb-3" role="status">
+                  <FaLock />
+                  <div>
+                    <strong>Type configuration locked:</strong>{" "}
+                    {exam?.hasPublishedResults
+                      ? "Results have been published for this exam."
+                      : "Marks have already been entered for this exam."}{" "}
+                    Exam Type and Subject Type changes are disabled.
+                  </div>
+                </div>
+              )}
+
               <form onSubmit={handleSubmit}>
                 {/* Exam Name */}
                 <div className="field-group">
@@ -1126,6 +1265,28 @@ export default function EditExam() {
                   {validationErrors.name && (
                     <div className="field-feedback">{validationErrors.name}</div>
                   )}
+                </div>
+
+                {/* Exam Type */}
+                <div className="field-group">
+                  <label className="field-label" htmlFor="edit-exam-type">
+                    <FaLayerGroup className="field-label-icon" />
+                    Exam Type <span className="required-asterisk">*</span>
+                  </label>
+                  <select
+                    id="edit-exam-type"
+                    className="field-input"
+                    name="exam_type"
+                    value={formData.exam_type}
+                    onChange={handleInputChange}
+                    disabled={loading || isTypeConfigLocked}
+                  >
+                    {getEditableExamTypeOptions(exam?.exam_type).map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 {/* Department Selection */}
@@ -1271,6 +1432,13 @@ Academic Year <span className="required-asterisk">*</span>
                           <div className="subject-list">
                             {subjects.map((subject) => {
                               const isSelected = formData.subjects.includes(subject._id);
+                              const subKey = String(subject._id);
+                              const activeType =
+                                subjectConfigs[subKey]?.subjectType ??
+                                subject.subjectType ??
+                                "";
+                              const activeTypeLabel =
+                                formatConfiguredSubjectType(activeType);
                               return (
                                 <div
                                   key={subject._id}
@@ -1293,9 +1461,11 @@ Academic Year <span className="required-asterisk">*</span>
                                         <span className="subject-name">{subject.name}</span>
                                         <span className="pill pill-slate ms-2">{subject.code}</span>
                                         <span className="pill pill-cyan ms-1">REGULAR</span>
-                                        <span className="pill pill-slate ms-1">
-                                          {subject.subjectType ? formatSubjectType(subject.subjectType) : "N/A"}
-                                        </span>
+                                        {activeTypeLabel && (
+                                          <span className="pill pill-slate ms-1">
+                                            {activeTypeLabel}
+                                          </span>
+                                        )}
                                       </div>
                                       <span className="subject-credits">
                                         Credits: {subject.credits}
@@ -1306,6 +1476,17 @@ Academic Year <span className="required-asterisk">*</span>
                                         <FaChalkboardTeacher />
                                         {subject.teacher_id.name}
                                       </div>
+                                    )}
+                                    {isSelected && (
+                                      <ExamSubjectTypeConfig
+                                        subjectId={subKey}
+                                        config={subjectConfigs[subKey]}
+                                        errors={subjectConfigErrors[subKey]}
+                                        disabled={loading}
+                                        locked={isTypeConfigLocked}
+                                        onChangeType={handleSubjectTypeChange}
+                                        onChangeField={handleSubjectMarkChange}
+                                      />
                                     )}
                                   </div>
                                 </div>
@@ -1338,6 +1519,13 @@ Academic Year <span className="required-asterisk">*</span>
                             <div className="subject-list">
                               {backlogSubjects.map((subject) => {
                                 const isSelected = formData.subjects.includes(subject._id);
+                                const subKey = String(subject._id);
+                                const activeType =
+                                  subjectConfigs[subKey]?.subjectType ??
+                                  subject.subjectType ??
+                                  "";
+                                const activeTypeLabel =
+                                  formatConfiguredSubjectType(activeType);
                                 return (
                                   <div
                                     key={subject._id}
@@ -1365,9 +1553,11 @@ Academic Year <span className="required-asterisk">*</span>
                                           <span className="pill pill-warning ms-1">
                                             BACKLOG (Sem {subject.originalSemester || subject.semester})
                                           </span>
-                                          <span className="pill pill-slate ms-1">
-                                          {subject.subjectType ? formatSubjectType(subject.subjectType) : "N/A"}
-                                        </span>
+                                          {activeTypeLabel && (
+                                            <span className="pill pill-slate ms-1">
+                                              {activeTypeLabel}
+                                            </span>
+                                          )}
                                         </div>
                                         <div className="d-flex align-items-center gap-2">
                                           {subject.studentCount !== undefined && (
@@ -1381,6 +1571,17 @@ Academic Year <span className="required-asterisk">*</span>
                                           </span>
                                         </div>
                                       </div>
+                                      {isSelected && (
+                                        <ExamSubjectTypeConfig
+                                          subjectId={subKey}
+                                          config={subjectConfigs[subKey]}
+                                          errors={subjectConfigErrors[subKey]}
+                                          disabled={loading}
+                                          locked={isTypeConfigLocked}
+                                          onChangeType={handleSubjectTypeChange}
+                                          onChangeField={handleSubjectMarkChange}
+                                        />
+                                      )}
                                     </div>
                                   </div>
                                 );
