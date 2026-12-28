@@ -5,7 +5,12 @@ import MockAdapter from "axios-mock-adapter";
 import api from "../../api/axios";
 import ApproveStudents from "../../pages/dashboard/College-Admin/ApproveStudents";
 import { AuthContext } from "../../auth/AuthContext";
-import { extractDivisionsList } from "../../utils/divisionParser";
+import {
+  extractDivisionsList,
+  extractDivisionMetadata,
+  isStudentDivisionMissingForEnrollment,
+  needsNoTimetableConfirmation,
+} from "../../utils/divisionParser";
 import { toast } from "react-toastify";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -51,7 +56,21 @@ vi.mock("../../components/ApiError", () => ({
 }));
 
 vi.mock("../../components/ConfirmModal", () => ({
-  default: () => null,
+  default: ({ isOpen, onConfirm, confirmDisabled, confirmText, title, children }) =>
+    isOpen ? (
+      <div data-testid="confirm-modal">
+        <h4>{title}</h4>
+        {children}
+        <button
+          type="button"
+          data-testid="confirm-modal-submit"
+          disabled={Boolean(confirmDisabled)}
+          onClick={onConfirm}
+        >
+          {confirmText}
+        </button>
+      </div>
+    ) : null,
 }));
 
 vi.mock("react-toastify", () => ({
@@ -278,5 +297,196 @@ describe("ApproveStudents — Single & Bulk Division Assignment Modals (#592)", 
       expect.stringContaining("Diya Patil (No timetable for course)"),
       expect.any(Object)
     );
+  });
+
+  it("does not fall back to hardcoded A-D options when /students/college-divisions returns empty", async () => {
+    mock.onGet("/students/college-divisions").reply(200, {
+      success: true,
+      data: { divisions: [] },
+    });
+
+    await renderPage();
+
+    await act(async () => {
+      container.querySelector('input[aria-label="Select all rows"]').click();
+    });
+    await act(async () => {
+      container.querySelector(".btn-bulk-division").click();
+      await flushPromises();
+    });
+
+    expect(container.querySelector(".modal-body select")).toBeNull();
+    expect(container.querySelector(".modal-body").textContent).toContain(
+      "No divisions are configured in active timetables for this college",
+    );
+  });
+
+  it("allows enrollment without division when common timetable exists, and requires explicit confirmation when no active timetable exists", async () => {
+    expect(
+      isStudentDivisionMissingForEnrollment({ division: null, divisionRequired: false }),
+    ).toBe(false);
+    expect(
+      isStudentDivisionMissingForEnrollment({ division: null, divisionRequired: true }),
+    ).toBe(true);
+    expect(
+      needsNoTimetableConfirmation({ division: "A", hasActiveTimetable: false }),
+    ).toBe(true);
+    expect(
+      needsNoTimetableConfirmation({ division: null, hasActiveTimetable: true }),
+    ).toBe(false);
+
+    const meta = extractDivisionMetadata({
+      success: true,
+      data: {
+        divisions: [],
+        divisionRequired: false,
+        hasCommonTimetable: true,
+        hasActiveTimetable: true,
+      },
+    });
+    expect(meta.divisionRequired).toBe(false);
+    expect(meta.hasCommonTimetable).toBe(true);
+    expect(meta.hasActiveTimetable).toBe(true);
+
+    let capturedConfirmBody = null;
+    mock.onGet("/students/approved-students?limit=10000").reply(200, {
+      success: true,
+      data: [
+        {
+          _id: "stu-nd",
+          fullName: "Neha Kulkarni",
+          email: "neha@test.com",
+          status: "APPROVED",
+          division: null,
+          divisionRequired: false,
+          hasActiveTimetable: false,
+          admissionYear: 2026,
+          department_id: { name: "PG CS" },
+          course_id: { name: "M.Tech AI" },
+        },
+        {
+          _id: "stu-div",
+          fullName: "Rohan Joshi",
+          email: "rohan@test.com",
+          status: "APPROVED",
+          division: null,
+          divisionRequired: true,
+          hasActiveTimetable: true,
+          admissionYear: 2026,
+          department_id: { name: "CS" },
+          course_id: { name: "B.Tech CS" },
+        },
+      ],
+    });
+    mock.onPut("/students/stu-nd/confirm-enrollment").reply((config) => {
+      capturedConfirmBody = JSON.parse(config.data || "{}");
+      return [200, { message: "Enrollment confirmed successfully", student: { id: "stu-nd", status: "ENROLLED" } }];
+    });
+
+    await renderPage();
+
+    const enrollBtns = container.querySelectorAll('button[aria-label="Confirm Enrollment"]');
+    expect(enrollBtns.length).toBe(2);
+    expect(enrollBtns[0].disabled).toBe(false);
+    expect(enrollBtns[1].disabled).toBe(true);
+
+    // Single enroll for student without active timetable requires checking explicit box
+    await act(async () => {
+      enrollBtns[0].click();
+      await flushPromises();
+    });
+
+    const modal = container.querySelector('[data-testid="confirm-modal"]');
+    expect(modal).not.toBeNull();
+    const submitBtn = modal.querySelector('[data-testid="confirm-modal-submit"]');
+    expect(submitBtn.disabled).toBe(true);
+
+    const checkbox = modal.querySelector('input[type="checkbox"]');
+    expect(checkbox).not.toBeNull();
+    await act(async () => {
+      checkbox.click();
+    });
+    expect(submitBtn.disabled).toBe(false);
+
+    await act(async () => {
+      submitBtn.click();
+      await flushPromises();
+    });
+    expect(capturedConfirmBody).toEqual({ confirmWithoutTimetable: true });
+
+    // Bulk confirm distinguishes no-timetable confirmation vs missing-division skip
+    await act(async () => {
+      container.querySelector('input[aria-label="Select all rows"]').click();
+    });
+
+    await act(async () => {
+      container.querySelector(".btn-bulk-enroll").click();
+      await flushPromises();
+    });
+
+    const bulkBody = container.querySelector(".modal-body").textContent;
+    expect(bulkBody).toContain("No Active Timetable (Confirmation Required)");
+    expect(bulkBody).toContain("Missing / Unlisted Division (Will be skipped)");
+  });
+
+  it("filters Without Division across all matching students without rendering a Division column", async () => {
+    const allStudents = [
+      ...Array.from({ length: 10 }, (_, idx) => ({
+        _id: `div-stu-${idx}`,
+        fullName: `Div Student ${idx}`,
+        email: `div${idx}@test.com`,
+        status: "ENROLLED",
+        division: "A",
+        divisionRequired: true,
+        hasActiveTimetable: true,
+        admissionYear: 2026,
+        department_id: { name: "CS" },
+        course_id: { name: "B.Tech CS" },
+      })),
+      {
+        _id: "enr-nodiv-11",
+        fullName: "Enrolled Without Div",
+        email: "enrolled.nodiv@test.com",
+        status: "ENROLLED",
+        division: null,
+        divisionRequired: false,
+        hasActiveTimetable: true,
+        hasCommonTimetable: true,
+        admissionYear: 2026,
+        department_id: { name: "PG CS" },
+        course_id: { name: "M.Tech AI" },
+      },
+    ];
+
+    mock.onGet("/students/approved-students?limit=10000").reply(200, {
+      success: true,
+      data: allStudents,
+    });
+    mock
+      .onGet("/students/approved-students?limit=10000&divisionFilter=WITHOUT_DIVISION")
+      .reply(200, {
+        success: true,
+        data: [allStudents[10]],
+      });
+
+    await renderPage();
+
+    const headerTexts = Array.from(container.querySelectorAll("th")).map((th) =>
+      th.textContent.trim(),
+    );
+    expect(headerTexts).not.toContain("Division");
+    expect(container.textContent).toContain("Div Student 0");
+    // Student #11 is on page 2 initially
+    expect(container.textContent).not.toContain("Enrolled Without Div");
+
+    const filterSelect = container.querySelector('select[aria-label="Filter by division"]');
+    expect(filterSelect).not.toBeNull();
+    await setSelectValue(filterSelect, "WITHOUT_DIVISION");
+    await act(async () => {
+      await flushPromises();
+    });
+
+    expect(container.textContent).toContain("Enrolled Without Div");
+    expect(container.textContent).not.toContain("Div Student 0");
   });
 });

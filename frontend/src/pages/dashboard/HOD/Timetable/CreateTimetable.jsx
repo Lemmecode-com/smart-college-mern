@@ -214,8 +214,9 @@ export default function CreateTimetable() {
     const course = courses.find((c) => c._id === form.course_id);
     if (!course) return;
 
+    const trimmedDivision = form.division?.trim();
     setPreviewName(
-      `${course.name} - Semester ${form.semester} (${form.academicYear})`
+      `${course.name} - Semester ${form.semester} (${form.academicYear})${trimmedDivision ? ` - Div ${trimmedDivision}` : ""}`
     );
   }, [form, courses]);
 
@@ -224,8 +225,8 @@ export default function CreateTimetable() {
       setError("");
       setSuccess("");
 
-      if (!form.course_id || !form.semester || !form.academicYear || !form.division) {
-        setError("All fields are required. Please fill in all the fields.");
+      if (!form.course_id || !form.semester || !form.academicYear) {
+        setError("Please select Course, Semester, and Academic Year.");
         setSubmitting(false);
         return;
       }
@@ -233,12 +234,13 @@ export default function CreateTimetable() {
       setSubmitting(true);
 
       try {
+       const normalizedDivision = form.division?.trim() || null;
        const response = await api.post("/timetable", {
          department_id: department._id,
          course_id: form.course_id,
          semester: Number(form.semester),
          academicYear: form.academicYear,
-         division: form.division,
+         division: normalizedDivision,
        });
 
        showSuccess("Timetable created successfully!");
@@ -264,7 +266,11 @@ export default function CreateTimetable() {
           setAuthError({ statusCode, errorCode });
           return;
         }
-        if (statusCode === 400 && message === "Timetable already exists") {
+        if (
+          statusCode === 400 &&
+          (message === "Timetable already exists" ||
+            message?.includes("active timetable already exists"))
+        ) {
           showError("A timetable for the selected course, semester, academic year, and division already exists. Please choose different values or view the existing timetable.");
         } else {
           setError(message || "Failed to create timetable. Please try again.");
@@ -719,56 +725,42 @@ fontSize: '0.9rem',
 
                      <FormField
                         icon={<FaLayerGroup />}
-                        label="Division"
-                        required
-                        helperText="e.g., A, B, C"
+                        label="Division (Optional)"
+                        helperText="Leave blank for a common timetable without divisions, or enter e.g. A, B, C"
                       >
                         <input
                           type="text"
                           value={form.division}
                           onChange={(e) => setForm({ ...form, division: e.target.value.toUpperCase() })}
-                          placeholder="e.g., A"
-                          required
+                          placeholder="e.g., A (leave blank if no divisions)"
                           style={{
                             ...inputStyle,
-                            borderColor: !form.division && error ? BRAND_COLORS.danger.main : '#e2e8f0'
+                            borderColor: '#e2e8f0'
                           }}
                         />
-                        {!form.division && error && (
-                          <div style={{ 
-                            marginTop: '0.5rem', 
-                            color: BRAND_COLORS.danger.main, 
-                            fontSize: '0.85rem',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '0.375rem'
-                          }}>
-                            <FaTimesCircle size={14} /> Please enter a division
-                          </div>
-                        )}
                       </FormField>
 
                      <motion.button
                       whileHover={{ scale: 1.02 }}
                       whileTap={{ scale: 0.98 }}
                       type="submit"
-                      disabled={submitting || !previewName || !form.division}
+                      disabled={submitting || !previewName}
                       style={{
                         width: '100%',
                         padding: '1.25rem',
                         borderRadius: '16px',
                         border: 'none',
-                        backgroundColor: (submitting || !previewName || !form.division) ? '#cbd5e1' : BRAND_COLORS.primary.main,
+                        backgroundColor: (submitting || !previewName) ? '#cbd5e1' : BRAND_COLORS.primary.main,
                         color: 'white',
                         fontSize: '1.15rem',
                         fontWeight: 700,
-                        cursor: (submitting || !previewName || !form.division) ? 'not-allowed' : 'pointer',
+                        cursor: (submitting || !previewName) ? 'not-allowed' : 'pointer',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: '0.75rem',
                         marginTop: '1rem',
-                        boxShadow: (submitting || !previewName || !form.division) ? 'none' : '0 6px 20px rgba(26, 75, 109, 0.35)',
+                        boxShadow: (submitting || !previewName) ? 'none' : '0 6px 20px rgba(26, 75, 109, 0.35)',
                         transition: 'all 0.3s ease',
                         position: 'relative',
                         overflow: 'hidden'
@@ -786,7 +778,7 @@ fontSize: '0.9rem',
                           <FaPlus size={20} /> Create Timetable
                         </>
                       )}
-                      {!submitting && !(!previewName || !form.division) && (
+                      {!submitting && Boolean(previewName) && (
                         <div style={{
                           position: 'absolute',
                           top: 0,

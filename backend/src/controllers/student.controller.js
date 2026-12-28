@@ -20,6 +20,11 @@ const {
   STUDENT_REGISTRATION_FEE_STATUS,
   WAIVER_STATUS,
 } = require("../utils/constants");
+const {
+  normalizeDivisionValue,
+  resolveStudentDivisionRequirement,
+  attachDivisionRequirementToStudents,
+} = require("../utils/divisionPolicy.util");
 const emailService = require("../services/email.service");
 const {
   generatePaymentTokenPair,
@@ -1308,12 +1313,13 @@ exports.updateStudentByAdmin = async (req, res, next) => {
       }
     }
 
-    // 🔐 WORKFLOW: Division can only be assigned/changed for APPROVED, OFFER_MADE, or SEAT_CONFIRMED students
+    // 🔐 WORKFLOW: Division can only be assigned/changed for APPROVED, OFFER_MADE, SEAT_CONFIRMED, or ENROLLED students
     if (req.body.division !== undefined) {
       const DIVISION_ASSIGNABLE_STATUSES = [
         STUDENT_STATUS.APPROVED,
         STUDENT_STATUS.OFFER_MADE,
         STUDENT_STATUS.SEAT_CONFIRMED,
+        STUDENT_STATUS.ENROLLED,
       ];
 
       if (!DIVISION_ASSIGNABLE_STATUSES.includes(student.status)) {
@@ -1326,20 +1332,18 @@ exports.updateStudentByAdmin = async (req, res, next) => {
 
     // 🔐 SCOPE: Validate division is valid for student's academic context
     if (req.body.division !== undefined) {
-      const divisionValue = req.body.division?.toString().trim().toUpperCase() || null;
+      const divisionValue = normalizeDivisionValue(req.body.division);
+      const effectiveDeptId = req.body.department_id || student.department_id;
+      const effectiveCourseId = req.body.course_id || student.course_id;
+      const effectiveSemester = req.body.currentSemester || student.currentSemester;
+      const effectiveAcademicYear =
+        req.body.currentAcademicYear || student.currentAcademicYear;
 
       if (divisionValue) {
         // Skip validation if division is not being changed (preserve existing assignments)
-        if (divisionValue === (student.division?.toString().trim().toUpperCase() || null)) {
+        if (divisionValue === normalizeDivisionValue(student.division)) {
           // No change — keep existing value, no validation needed
         } else {
-          // Use effective values (new or existing) for context lookup
-          const effectiveDeptId = req.body.department_id || student.department_id;
-          const effectiveCourseId = req.body.course_id || student.course_id;
-          const effectiveSemester = req.body.currentSemester || student.currentSemester;
-          const effectiveAcademicYear =
-            req.body.currentAcademicYear || student.currentAcademicYear;
-
           const validTimetable = await Timetable.findOne({
             college_id: student.college_id,
             department_id: effectiveDeptId,
@@ -1357,7 +1361,22 @@ exports.updateStudentByAdmin = async (req, res, next) => {
             });
           }
         }
+        req.body.division = divisionValue;
       } else {
+        const divMeta = await resolveStudentDivisionRequirement({
+          college_id: student.college_id,
+          department_id: effectiveDeptId,
+          course_id: effectiveCourseId,
+          currentSemester: effectiveSemester,
+          currentAcademicYear: effectiveAcademicYear,
+        });
+        if (divMeta.timetableDivisions.length > 0) {
+          return res.status(400).json({
+            message:
+              "Division cannot be cleared when named divisions exist for this course and semester.",
+            code: "DIVISION_CLEAR_NOT_ALLOWED",
+          });
+        }
         // Normalize empty string to null
         req.body.division = null;
       }
@@ -1415,6 +1434,7 @@ exports.getValidDivisionsForStudent = async (req, res, next) => {
       STUDENT_STATUS.APPROVED,
       STUDENT_STATUS.OFFER_MADE,
       STUDENT_STATUS.SEAT_CONFIRMED,
+      STUDENT_STATUS.ENROLLED,
     ];
 
     if (!DIVISION_ASSIGNABLE_STATUSES.includes(student.status)) {
@@ -1424,36 +1444,18 @@ exports.getValidDivisionsForStudent = async (req, res, next) => {
       });
     }
 
-    // Get distinct non-null, non-empty divisions from timetables
-    // matching the student's exact academic context
-    const rawDivisions = await Timetable.find({
-      college_id: student.college_id,
-      department_id: student.department_id,
-      course_id: student.course_id,
-      semester: student.currentSemester,
-      academicYear: student.currentAcademicYear,
-      division: { $nin: [null, ""] },
-      status: { $ne: "ARCHIVED" },
-    }).distinct("division");
-
-    const divisionSet = new Set(
-      rawDivisions
-        .filter((d) => typeof d === "string" && d.trim().length > 0)
-        .map((d) => d.trim().toUpperCase()),
-    );
-
-    // Include student's current division if set (even if no matching timetable exists)
-    // so the admin can preserve an existing assignment
-    const currentDivision = student.division?.toString().trim().toUpperCase() || null;
-    if (currentDivision) {
-      divisionSet.add(currentDivision);
-    }
-
-    const divisions = Array.from(divisionSet).sort();
+    const divPolicy = await resolveStudentDivisionRequirement(student, {
+      includeStudentDivision: true,
+    });
 
     ApiResponse.success(
       res,
-      { divisions },
+      {
+        divisions: divPolicy.divisions,
+        divisionRequired: divPolicy.divisionRequired,
+        hasCommonTimetable: divPolicy.hasCommonTimetable,
+        hasActiveTimetable: divPolicy.hasActiveTimetable,
+      },
       "Valid divisions fetched successfully",
     );
   } catch (error) {
@@ -1491,11 +1493,12 @@ exports.getApprovedStudents = async (req, res) => {
   try {
     // 📄 Pagination parameters
     const page = parseInt(req.query.page) || 1;
-    const limit = Math.min(Math.max(parseInt(req.query.limit) || 20, 1), 1000);
+    const limit = Math.min(Math.max(parseInt(req.query.limit) || 20, 1), 10000);
     const skip = (page - 1) * limit;
 
     // 🔍 Filter options
-    const { department_id, course_id, semester, search } = req.query;
+    const { department_id, course_id, semester, search, divisionFilter, withoutDivision } =
+      req.query;
 
     // Build filter
     const filter = {
@@ -1506,6 +1509,14 @@ exports.getApprovedStudents = async (req, res) => {
     if (department_id) filter.department_id = department_id;
     if (course_id) filter.course_id = course_id;
     if (semester) filter.currentSemester = parseInt(semester);
+    if (
+      withoutDivision === "true" ||
+      String(divisionFilter || "").toUpperCase() === "WITHOUT_DIVISION"
+    ) {
+      filter.division = { $in: [null, ""] };
+    } else if (String(divisionFilter || "").toUpperCase() === "WITH_DIVISION") {
+      filter.division = { $nin: [null, ""] };
+    }
     if (search) {
       filter.$or = [
         { fullName: { $regex: search, $options: "i" } },
@@ -1525,18 +1536,21 @@ exports.getApprovedStudents = async (req, res) => {
       .skip(skip)
       .sort({ createdAt: -1 });
 
-    // Attach fee info for each student (optimized)
+    // Attach fee info and division requirement metadata (optimized batch queries)
     const studentIds = students.map((s) => s._id);
-    const fees = await StudentFee.find({
-      student_id: { $in: studentIds },
-      college_id: req.college_id,
-    });
+    const [fees, studentsWithDiv] = await Promise.all([
+      StudentFee.find({
+        student_id: { $in: studentIds },
+        college_id: req.college_id,
+      }),
+      attachDivisionRequirementToStudents(students, req.college_id),
+    ]);
 
     const feeMap = mapAuthoritativeFeesByStudent(fees);
 
-    const studentsWithFee = students.map((student) => ({
-      ...student.toObject(),
-      fee: feeMap.get(student._id.toString()) || null,
+    const studentsWithFee = studentsWithDiv.map((studentObj) => ({
+      ...studentObj,
+      fee: feeMap.get(String(studentObj._id)) || null,
     }));
 
     ApiResponse.paginate(
@@ -1582,9 +1596,11 @@ exports.getStudentById = async (req, res, next) => {
       setTimeout(() => resolve(null), 5000);
     });
 
-    const fee = await Promise.race([feePromise, timeoutPromise]);
-
-    const resolvedDocuments = await resolveActiveStudentDocuments(student);
+    const [fee, resolvedDocuments, divPolicy] = await Promise.all([
+      Promise.race([feePromise, timeoutPromise]),
+      resolveActiveStudentDocuments(student),
+      resolveStudentDivisionRequirement(student, { includeStudentDivision: true }),
+    ]);
 
     ApiResponse.success(
       res,
@@ -1592,6 +1608,9 @@ exports.getStudentById = async (req, res, next) => {
         student: {
           ...student.toObject(),
           documents: resolvedDocuments,
+          divisionRequired: divPolicy.divisionRequired,
+          hasCommonTimetable: divPolicy.hasCommonTimetable,
+          hasActiveTimetable: divPolicy.hasActiveTimetable,
         },
         fee: fee || {
           totalFee: 0,
@@ -2181,9 +2200,13 @@ exports.getRegisteredStudents = async (req, res, next) => {
       docsByStudent[sid][doc.documentType] = doc;
     }
 
-    const studentsWithSummary = students.map((s) => {
-      const studentObj = s.toObject();
-      const studentDocs = docsByStudent[s._id.toString()] || {};
+    const studentsWithDivMeta = await attachDivisionRequirementToStudents(
+      students,
+      req.college_id,
+    );
+
+    const studentsWithSummary = studentsWithDivMeta.map((studentObj) => {
+      const studentDocs = docsByStudent[String(studentObj._id)] || {};
 
       const totalRequired = requiredTypes.length;
       let uploadedRequired = 0;
@@ -2239,7 +2262,7 @@ exports.getRegisteredStudents = async (req, res, next) => {
       };
 
       studentObj.registrationPayment =
-        paymentByStudent[s._id.toString()] || null;
+        paymentByStudent[String(studentObj._id)] || null;
 
       return studentObj;
     });
@@ -2279,12 +2302,16 @@ exports.getRegisteredStudentById = async (req, res) => {
       });
     }
 
-    const registrationPayment = await RegistrationPayment.findOne({
-      college_id: req.college_id,
-      student_id: student._id,
-    })
-      .select("-paymentTokenHash -resumeLinkTokenHash -resumeLinkTokenExpiresAt -resumeLinkTokenUsedAt")
-      .lean();
+    const [registrationPayment, resolvedDocuments, divPolicy] = await Promise.all([
+      RegistrationPayment.findOne({
+        college_id: req.college_id,
+        student_id: student._id,
+      })
+        .select("-paymentTokenHash -resumeLinkTokenHash -resumeLinkTokenExpiresAt -resumeLinkTokenUsedAt")
+        .lean(),
+      resolveActiveStudentDocuments(student),
+      resolveStudentDivisionRequirement(student),
+    ]);
 
 // Format student data — legacy file path fields removed (now GridFS-based)
     const studentData = {
@@ -2308,8 +2335,11 @@ exports.getRegisteredStudentById = async (req, res) => {
         gapCertificatePath: null,
         affidavitPath: null,
 documentRefs: student.documentRefs || [],
-        documents: await resolveActiveStudentDocuments(student),
+        documents: resolvedDocuments,
         registrationPayment: registrationPayment || null,
+        divisionRequired: divPolicy.divisionRequired,
+        hasCommonTimetable: divPolicy.hasCommonTimetable,
+        hasActiveTimetable: divPolicy.hasActiveTimetable,
       };
 
     ApiResponse.success(
@@ -2837,6 +2867,7 @@ exports.bulkAssignDivision = async (req, res, next) => {
       STUDENT_STATUS.APPROVED,
       STUDENT_STATUS.OFFER_MADE,
       STUDENT_STATUS.SEAT_CONFIRMED,
+      STUDENT_STATUS.ENROLLED,
     ];
 
     const results = { updated: [], failed: [] };

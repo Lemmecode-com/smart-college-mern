@@ -12,7 +12,12 @@ import { toast } from "react-toastify";
 import ConfirmModal from "../../../components/ConfirmModal";
 import ApiError from "../../../components/ApiError";
 import { logger } from "../../../utils/logger";
-import { extractDivisionsList } from "../../../utils/divisionParser";
+import {
+  extractDivisionsList,
+  extractDivisionMetadata,
+  isStudentDivisionMissingForEnrollment,
+  needsNoTimetableConfirmation,
+} from "../../../utils/divisionParser";
 
 const STUDENT_STATUS = {
   PENDING: "PENDING",
@@ -46,6 +51,7 @@ export default function ApproveStudents({ admissionOfficerMode = false, principa
 
   const [students, setStudents] = useState([]);
   const [search, setSearch] = useState("");
+  const [divisionFilter, setDivisionFilter] = useState("ALL");
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -61,11 +67,13 @@ export default function ApproveStudents({ admissionOfficerMode = false, principa
   const [togglingActive, setTogglingActive] = useState(false);
   const [showEnrollModal, setShowEnrollModal] = useState(false);
   const [enrollStudentId, setEnrollStudentId] = useState(null);
+  const [confirmWithoutTimetable, setConfirmWithoutTimetable] = useState(false);
   const [parentCreds, setParentCreds] = useState(null);
   const [copiedCredKey, setCopiedCredKey] = useState(null);
   const copyTimerRef = useRef(null);
   const [showDivisionModal, setShowDivisionModal] = useState(false);
   const [validDivisions, setValidDivisions] = useState([]);
+  const [validDivisionMeta, setValidDivisionMeta] = useState(null);
   const [selectedDivision, setSelectedDivision] = useState("");
   const [assigningDivision, setAssigningDivision] = useState(false);
   const [loadingDivisions, setLoadingDivisions] = useState(false);
@@ -83,6 +91,7 @@ export default function ApproveStudents({ admissionOfficerMode = false, principa
   // Bulk enrollment state
   const [bulkEnrolling, setBulkEnrolling] = useState(false);
   const [showBulkEnrollModal, setShowBulkEnrollModal] = useState(false);
+  const [bulkConfirmWithoutTimetable, setBulkConfirmWithoutTimetable] = useState(false);
 
   /* ================= SECURITY ================= */
   if (!user) return <Navigate to="/login" />;
@@ -95,14 +104,28 @@ export default function ApproveStudents({ admissionOfficerMode = false, principa
   // When admissionOfficerMode is true, we allow ADMISSION_OFFICER (ProtectedRoute already validated)
 
   /* ================= FETCH APPROVED STUDENTS ================= */
-  const fetchApprovedStudents = async () => {
+  const fetchApprovedStudents = async (activeDivisionFilter = divisionFilter) => {
     try {
       setLoading(true);
       setError(null);
       // Fetch the full set (not just the default page of 20) so the
       // Total Approved / Departments / Courses stat cards reflect all
       // approved students instead of only the first paginated page.
-      const res = await api.get("/students/approved-students?limit=10000");
+      const queryUrl =
+        activeDivisionFilter && activeDivisionFilter !== "ALL"
+          ? `/students/approved-students?limit=10000&divisionFilter=${encodeURIComponent(activeDivisionFilter)}`
+          : "/students/approved-students?limit=10000";
+
+      let res;
+      try {
+        res = await api.get(queryUrl);
+      } catch (filterErr) {
+        if (activeDivisionFilter && activeDivisionFilter !== "ALL") {
+          res = await api.get("/students/approved-students?limit=10000");
+        } else {
+          throw filterErr;
+        }
+      }
 
       let data;
       if (res.data.data) {
@@ -180,11 +203,11 @@ export default function ApproveStudents({ admissionOfficerMode = false, principa
     }
   };
 
-  // Initial data fetch on mount
+  // Initial data fetch on mount & division filter change
   useEffect(() => {
-    principalMode ? fetchAllStudents() : fetchApprovedStudents();
+    principalMode ? fetchAllStudents() : fetchApprovedStudents(divisionFilter);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [divisionFilter]);
 
   // Refresh when navigating from approval action
   useEffect(() => {
@@ -246,14 +269,19 @@ export default function ApproveStudents({ admissionOfficerMode = false, principa
     });
   };
 
-  /* ================= SEARCH ================= */
+  /* ================= SEARCH & DIVISION FILTER ================= */
   const filteredStudents = useMemo(() => {
-    return students.filter((s) =>
-      `${s.fullName} ${s.email} ${s.department_id?.name || ""} ${s.course_id?.name || ""} ${s.admissionYear || ""}`
+    return students.filter((s) => {
+      const hasDivision = Boolean(s.division && String(s.division).trim() !== "");
+      if (divisionFilter === "WITHOUT_DIVISION" && hasDivision) return false;
+      if (divisionFilter === "WITH_DIVISION" && !hasDivision) return false;
+
+      if (!search.trim()) return true;
+      return `${s.fullName} ${s.email} ${s.department_id?.name || ""} ${s.course_id?.name || ""} ${s.admissionYear || ""} ${s.division || ""}`
         .toLowerCase()
-        .includes(search.toLowerCase()),
-    );
-  }, [students, search]);
+        .includes(search.toLowerCase());
+    });
+  }, [students, search, divisionFilter]);
 
 
 /* ================= DEACTIVATE / REACTIVATE ================= */
@@ -347,15 +375,26 @@ const executeToggleActive = async () => {
   /* ================= CONFIRM ENROLLMENT ================= */
   const handleConfirmEnrollment = (studentId) => {
     setEnrollStudentId(studentId);
+    setConfirmWithoutTimetable(false);
     setShowEnrollModal(true);
   };
 
   const executeConfirmEnrollment = async () => {
     if (!enrollStudentId) return;
 
+    const targetStudent = students.find((s) => s._id === enrollStudentId);
+    const requiresNoTimetableConfirm = needsNoTimetableConfirmation(targetStudent);
+    if (requiresNoTimetableConfirm && !confirmWithoutTimetable) {
+      toast.warning("Please confirm enrollment without an active timetable to proceed.");
+      return;
+    }
+
     setProcessingId(enrollStudentId);
     try {
-      const { data } = await api.put(`/students/${enrollStudentId}/confirm-enrollment`);
+      const payload = confirmWithoutTimetable
+        ? { confirmWithoutTimetable: true }
+        : {};
+      const { data } = await api.put(`/students/${enrollStudentId}/confirm-enrollment`, payload);
       toast.success("Enrollment confirmed successfully!", {
         position: "top-right",
       });
@@ -375,6 +414,7 @@ const executeToggleActive = async () => {
     } finally {
       setShowEnrollModal(false);
       setEnrollStudentId(null);
+      setConfirmWithoutTimetable(false);
       setProcessingId(null);
     }
   };
@@ -393,15 +433,19 @@ const executeToggleActive = async () => {
     setAssigningStudentId(studentId);
     setSelectedDivision("");
     setDivisionError(null);
+    setValidDivisionMeta(null);
     setLoadingDivisions(true);
     try {
       const res = await api.get(`/students/${studentId}/valid-divisions`);
-      setValidDivisions(extractDivisionsList(res.data));
+      const meta = extractDivisionMetadata(res.data);
+      setValidDivisions(meta.divisions);
+      setValidDivisionMeta(meta);
     } catch (err) {
       const message =
         err.response?.data?.message || "Failed to load valid divisions";
       setDivisionError(message);
       setValidDivisions([]);
+      setValidDivisionMeta(null);
     } finally {
       setLoadingDivisions(false);
     }
@@ -466,13 +510,10 @@ const executeToggleActive = async () => {
     try {
       const res = await api.get("/students/college-divisions");
       const divs = extractDivisionsList(res.data);
-      if (divs.length > 0) {
-        setCollegeDivisions(divs);
-      } else {
-        setCollegeDivisions(["A", "B", "C", "D"]);
-      }
+      setCollegeDivisions(divs);
     } catch (err) {
-      setCollegeDivisions(["A", "B", "C", "D"]);
+      setCollegeDivisions([]);
+      toast.error(err.response?.data?.message || "Failed to load college divisions");
     } finally {
       setLoadingCollegeDivisions(false);
     }
@@ -520,6 +561,7 @@ const executeToggleActive = async () => {
       toast.warning("No students selected");
       return;
     }
+    setBulkConfirmWithoutTimetable(false);
     setShowBulkEnrollModal(true);
   };
 
@@ -530,6 +572,7 @@ const executeToggleActive = async () => {
     try {
       const { data } = await api.post("/students/bulk-confirm-enrollment", {
         studentIds: [...selectedApprovedStudents],
+        ...(bulkConfirmWithoutTimetable ? { confirmWithoutTimetable: true } : {}),
       });
 
       const enrolledCount = data?.enrolled?.length ?? 0;
@@ -592,7 +635,8 @@ const executeToggleActive = async () => {
         (
           student.status === STUDENT_STATUS.APPROVED ||
           student.status === STUDENT_STATUS.OFFER_MADE ||
-          student.status === STUDENT_STATUS.SEAT_CONFIRMED
+          student.status === STUDENT_STATUS.SEAT_CONFIRMED ||
+          student.status === STUDENT_STATUS.ENROLLED
         ) &&
         !student.division,
 
@@ -619,10 +663,16 @@ const executeToggleActive = async () => {
         handleConfirmEnrollment(student._id),
 
       disabled: (student) =>
-        processingId === student._id || !student.division,
+        processingId === student._id ||
+        (student.hasActiveTimetable !== false &&
+          (isStudentDivisionMissingForEnrollment(student) ||
+            Boolean(student.hasUnlistedDivision))),
 
       title: (student) =>
-        !student.division
+        student.hasActiveTimetable !== false && student.hasUnlistedDivision
+          ? "Assigned division is not listed in active timetables"
+          : student.hasActiveTimetable !== false &&
+              isStudentDivisionMissingForEnrollment(student)
           ? "Assign division before enrollment"
           : processingId === student._id
           ? "Processing..."
@@ -876,7 +926,7 @@ const executeToggleActive = async () => {
               <FaSearch className="search-icon" />
               <input
                 type="text"
-                placeholder="Search by name, email, department or course"
+                placeholder="Search by name, email, department, course or division"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -884,6 +934,31 @@ const executeToggleActive = async () => {
                 }}
                 aria-label="Search approved students"
               />
+            </div>
+
+            <div style={{ minWidth: '190px' }}>
+              <select
+                aria-label="Filter by division"
+                className="form-select"
+                value={divisionFilter}
+                onChange={(e) => {
+                  setDivisionFilter(e.target.value);
+                  setSelectedApprovedStudents(new Set());
+                  setPage(1);
+                }}
+                style={{
+                  padding: '0.58rem 0.9rem',
+                  borderRadius: '8px',
+                  border: '1.5px solid #e2e8f0',
+                  fontSize: '0.9rem',
+                  color: '#334155',
+                  backgroundColor: '#fff',
+                }}
+              >
+                <option value="ALL">All Divisions</option>
+                <option value="WITHOUT_DIVISION">Without Division</option>
+                <option value="WITH_DIVISION">With Division</option>
+              </select>
             </div>
 
             {canAssignDivision && selectedApprovedStudents.size > 0 && (
@@ -2366,20 +2441,65 @@ const executeToggleActive = async () => {
       `}</style>
 
       {/* CONFIRM ENROLLMENT MODAL */}
-      <ConfirmModal
-        isOpen={showEnrollModal}
-        onClose={() => {
-          setShowEnrollModal(false);
-          setEnrollStudentId(null);
-        }}
-        onConfirm={executeConfirmEnrollment}
-        title="Confirm Enrollment"
-        message="Are you sure you want to confirm enrollment for this student? This will finalize their admission status."
-        type="success"
-        confirmText="Confirm Enrollment"
-        cancelText="Cancel"
-        isLoading={processingId === enrollStudentId}
-      />
+      {(() => {
+        const enrollTarget = students.find((s) => s._id === enrollStudentId);
+        const needsNoTimetableConfirm = needsNoTimetableConfirmation(enrollTarget);
+        return (
+          <ConfirmModal
+            isOpen={showEnrollModal}
+            onClose={() => {
+              setShowEnrollModal(false);
+              setEnrollStudentId(null);
+              setConfirmWithoutTimetable(false);
+            }}
+            onConfirm={executeConfirmEnrollment}
+            title="Confirm Enrollment"
+            message="Are you sure you want to confirm enrollment for this student? This will finalize their admission status."
+            type={needsNoTimetableConfirm ? "warning" : "success"}
+            confirmText="Confirm Enrollment"
+            cancelText="Cancel"
+            isLoading={processingId === enrollStudentId}
+            confirmDisabled={needsNoTimetableConfirm && !confirmWithoutTimetable}
+          >
+            {needsNoTimetableConfirm && (
+              <div
+                style={{
+                  marginTop: "1rem",
+                  padding: "0.85rem 1rem",
+                  background: "#fffbeb",
+                  border: "1px solid #fcd34d",
+                  borderRadius: "10px",
+                  color: "#92400e",
+                  fontSize: "0.9rem",
+                }}
+              >
+                <p style={{ margin: "0 0 0.65rem", fontWeight: 600 }}>
+                  No active timetable exists for this student&apos;s course and semester.
+                </p>
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: "0.55rem",
+                    cursor: "pointer",
+                    margin: 0,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={confirmWithoutTimetable}
+                    onChange={(e) => setConfirmWithoutTimetable(e.target.checked)}
+                    style={{ marginTop: "0.2rem" }}
+                  />
+                  <span>
+                    I explicitly confirm enrolling this student without an active timetable.
+                  </span>
+                </label>
+              </div>
+            )}
+          </ConfirmModal>
+        );
+      })()}
 
 
 {/* DEACTIVATE / REACTIVATE CONFIRMATION MODAL */}
@@ -2459,7 +2579,9 @@ const executeToggleActive = async () => {
                 </div>
               ) : (
                 <p className="text-muted">
-                  No valid divisions available for this student&apos;s academic context. Ensure a non-archived timetable exists for the student&apos;s Department, Course, Semester, and Academic Year.
+                  {validDivisionMeta?.divisionRequired === false
+                    ? "No divisions are configured for this student's course or timetable. You can confirm enrollment directly without assigning a division."
+                    : "No valid divisions available for this student's academic context. Ensure a non-archived timetable with a division exists for the student's Department, Course, Semester, and Academic Year."}
                 </p>
               )}
             </div>
@@ -2523,7 +2645,7 @@ const executeToggleActive = async () => {
                   <FaSyncAlt className="spin" style={{ fontSize: "1.5rem", color: "#4f46e5" }} />
                   <p style={{ marginTop: "0.5rem", color: "#6b7280" }}>Loading valid divisions...</p>
                 </div>
-              ) : (
+              ) : collegeDivisions.length > 0 ? (
                 <div className="form-group" style={{ marginBottom: "1rem" }}>
                   <label style={{ display: "block", fontWeight: 600, color: "#374151", marginBottom: "0.5rem" }}>
                     Select Division
@@ -2542,6 +2664,10 @@ const executeToggleActive = async () => {
                     ))}
                   </select>
                 </div>
+              ) : (
+                <p style={{ color: "#6b7280", background: "#f9fafb", padding: "0.9rem 1rem", borderRadius: "8px", border: "1px solid #e5e7eb", marginBottom: "1rem", fontSize: "0.9rem" }}>
+                  No divisions are configured in active timetables for this college. Courses without divisions can be enrolled directly without assigning a division.
+                </p>
               )}
             </div>
             <div className="modal-footer">
@@ -2575,9 +2701,26 @@ const executeToggleActive = async () => {
       {/* BULK CONFIRM ENROLLMENT MODAL */}
       {showBulkEnrollModal && (() => {
         const selectedList = students.filter((s) => selectedApprovedStudents.has(s._id));
-        const readyToEnroll = selectedList.filter((s) => s.division && s.status !== STUDENT_STATUS.ENROLLED);
-        const missingDivision = selectedList.filter((s) => !s.division && s.status !== STUDENT_STATUS.ENROLLED);
+        const needsTimetableConfirm = selectedList.filter(
+          (s) => s.status !== STUDENT_STATUS.ENROLLED && needsNoTimetableConfirmation(s)
+        );
+        const readyWithTimetable = selectedList.filter(
+          (s) =>
+            s.status !== STUDENT_STATUS.ENROLLED &&
+            !needsNoTimetableConfirmation(s) &&
+            !isStudentDivisionMissingForEnrollment(s) &&
+            !s.hasUnlistedDivision
+        );
+        const missingDivision = selectedList.filter(
+          (s) =>
+            s.status !== STUDENT_STATUS.ENROLLED &&
+            !needsNoTimetableConfirmation(s) &&
+            (isStudentDivisionMissingForEnrollment(s) || Boolean(s.hasUnlistedDivision))
+        );
         const alreadyEnrolled = selectedList.filter((s) => s.status === STUDENT_STATUS.ENROLLED);
+        const enrollableCount =
+          readyWithTimetable.length +
+          (bulkConfirmWithoutTimetable ? needsTimetableConfirm.length : 0);
 
         return (
           <div
@@ -2587,7 +2730,7 @@ const executeToggleActive = async () => {
             <div
               className="modal-content"
               onClick={(e) => e.stopPropagation()}
-              style={{ maxWidth: "520px", borderRadius: "14px", overflow: "hidden" }}
+              style={{ maxWidth: "540px", borderRadius: "14px", overflow: "hidden" }}
             >
               <div className="modal-header" style={{ background: "linear-gradient(135deg, #059669 0%, #047857 100%)", color: "white", padding: "1.2rem 1.5rem" }}>
                 <h3 style={{ margin: 0, fontSize: "1.15rem", fontWeight: 700, display: "flex", alignItems: "center", gap: "0.6rem" }}>
@@ -2615,12 +2758,18 @@ const executeToggleActive = async () => {
                     <strong style={{ fontSize: "0.95rem" }}>{selectedApprovedStudents.size}</strong>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.6rem" }}>
-                    <span style={{ fontSize: "0.9rem", color: "#065f46" }}>✓ Ready to Enroll (Division Assigned):</span>
-                    <strong style={{ fontSize: "0.95rem", color: "#065f46" }}>{readyToEnroll.length}</strong>
+                    <span style={{ fontSize: "0.9rem", color: "#065f46" }}>✓ Ready to Enroll:</span>
+                    <strong style={{ fontSize: "0.95rem", color: "#065f46" }}>{readyWithTimetable.length}</strong>
                   </div>
+                  {needsTimetableConfirm.length > 0 && (
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.6rem" }}>
+                      <span style={{ fontSize: "0.9rem", color: "#92400e" }}>⚠ No Active Timetable (Confirmation Required):</span>
+                      <strong style={{ fontSize: "0.95rem", color: "#92400e" }}>{needsTimetableConfirm.length}</strong>
+                    </div>
+                  )}
                   {missingDivision.length > 0 && (
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.6rem" }}>
-                      <span style={{ fontSize: "0.9rem", color: "#b45309" }}>⚠ Missing Division (Will be skipped):</span>
+                      <span style={{ fontSize: "0.9rem", color: "#b45309" }}>⚠ Missing / Unlisted Division (Will be skipped):</span>
                       <strong style={{ fontSize: "0.95rem", color: "#b45309" }}>{missingDivision.length}</strong>
                     </div>
                   )}
@@ -2632,9 +2781,35 @@ const executeToggleActive = async () => {
                   )}
                 </div>
 
+                {needsTimetableConfirm.length > 0 && (
+                  <div
+                    style={{
+                      background: "#fffbeb",
+                      border: "1px solid #fcd34d",
+                      borderRadius: "8px",
+                      padding: "0.75rem 0.9rem",
+                      marginBottom: missingDivision.length > 0 ? "0.75rem" : 0,
+                      color: "#92400e",
+                      fontSize: "0.86rem",
+                    }}
+                  >
+                    <label style={{ display: "flex", alignItems: "flex-start", gap: "0.55rem", cursor: "pointer", margin: 0 }}>
+                      <input
+                        type="checkbox"
+                        checked={bulkConfirmWithoutTimetable}
+                        onChange={(e) => setBulkConfirmWithoutTimetable(e.target.checked)}
+                        style={{ marginTop: "0.18rem" }}
+                      />
+                      <span>
+                        Confirm enrollment for <strong>{needsTimetableConfirm.length}</strong> student(s) with no active timetable (applies only to students with no timetable; never bypasses division checks).
+                      </span>
+                    </label>
+                  </div>
+                )}
+
                 {missingDivision.length > 0 && (
                   <p style={{ color: "#b45309", fontSize: "0.85rem", background: "#fef3c7", padding: "0.6rem 0.8rem", borderRadius: "8px", margin: 0 }}>
-                    💡 Tip: {missingDivision.length} student(s) do not have a division yet. You can use <strong>Assign Division</strong> first to assign them divisions in bulk.
+                    💡 Tip: {missingDivision.length} student(s) lack a valid listed division. Use <strong>Assign Division</strong> first; confirming without a timetable will not bypass their division requirement.
                   </p>
                 )}
               </div>
@@ -2653,7 +2828,7 @@ const executeToggleActive = async () => {
                   type="button"
                   className="btn btn-primary"
                   onClick={executeBulkConfirmEnrollment}
-                  disabled={bulkEnrolling || readyToEnroll.length === 0}
+                  disabled={bulkEnrolling || enrollableCount === 0}
                   style={{
                     background: "linear-gradient(135deg, #059669 0%, #047857 100%)",
                     color: "white",
@@ -2661,8 +2836,8 @@ const executeToggleActive = async () => {
                     borderRadius: "8px",
                     fontWeight: 700,
                     border: "none",
-                    cursor: readyToEnroll.length === 0 ? "not-allowed" : "pointer",
-                    opacity: readyToEnroll.length === 0 ? 0.6 : 1,
+                    cursor: enrollableCount === 0 ? "not-allowed" : "pointer",
+                    opacity: enrollableCount === 0 ? 0.6 : 1,
                   }}
                 >
                   {bulkEnrolling ? (
@@ -2670,7 +2845,7 @@ const executeToggleActive = async () => {
                       <FaSyncAlt className="spin" /> Enrolling…
                     </>
                   ) : (
-                    `Confirm Enrollment (${readyToEnroll.length})`
+                    `Confirm Enrollment (${enrollableCount})`
                   )}
                 </button>
               </div>

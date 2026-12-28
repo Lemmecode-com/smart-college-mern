@@ -22,6 +22,11 @@ const auditLogService = require("../services/auditLog.service");
 const securityAuditService = require("../services/securityAudit.service");
 const parentCreationService = require("../services/parentCreation.service");
 const DocumentService = require("../services/document.service");
+const {
+  normalizeDivisionValue,
+  resolveStudentDivisionRequirement,
+  attachDivisionRequirementToStudents,
+} = require("../utils/divisionPolicy.util");
 
 const getAdmissionAcademicYear = (student) =>
   student.currentAcademicYear ||
@@ -788,6 +793,7 @@ exports.rejectStudent = async (req, res, next) => {
 exports.confirmEnrollment = async (req, res, next) => {
   try {
     const { studentId } = req.params;
+    const confirmWithoutTimetable = req.body?.confirmWithoutTimetable === true;
 
     // Find student with APPROVED or OFFER_MADE status
     const student = await Student.findOne({
@@ -806,14 +812,36 @@ exports.confirmEnrollment = async (req, res, next) => {
 
     await assertRegistrationFeeClearedForApproval(student);
 
-    // ✅ Business Rule: Division must be assigned before enrollment
-    if (!student.division || student.division.toString().trim() === "") {
-      throw new AppError(
-        "Student must have a division assigned before enrollment. Please assign a division first.",
-        400,
-        "DIVISION_NOT_ASSIGNED",
-      );
+    // ✅ Business Rule: Validate timetable availability and division assignment
+    const divMeta = await resolveStudentDivisionRequirement(student);
+    const assignedDivision = normalizeDivisionValue(student.division);
+
+    if (!divMeta.hasActiveTimetable) {
+      if (!confirmWithoutTimetable) {
+        throw new AppError(
+          "No active timetable exists for this student's course and semester. Explicitly confirm enrollment without a timetable to proceed.",
+          400,
+          "TIMETABLE_CONFIRMATION_REQUIRED",
+        );
+      }
+    } else if (divMeta.timetableDivisions.length > 0) {
+      if (!assignedDivision) {
+        throw new AppError(
+          "Student must have a division assigned before enrollment. Please assign a division first.",
+          400,
+          "DIVISION_NOT_ASSIGNED",
+        );
+      }
+      if (!divMeta.timetableDivisions.includes(assignedDivision)) {
+        throw new AppError(
+          `Student's assigned division "${assignedDivision}" is not listed in active timetables. Valid divisions: ${divMeta.timetableDivisions.join(", ")}.`,
+          400,
+          "INVALID_DIVISION",
+        );
+      }
     }
+
+    student.division = assignedDivision;
 
     // Check if student has made payment (at least first installment)
     const studentFee = await StudentFee.findOne({
@@ -933,7 +961,8 @@ exports.confirmEnrollment = async (req, res, next) => {
  */
 exports.bulkConfirmEnrollment = async (req, res, next) => {
   try {
-    const { studentIds } = req.body;
+    const { studentIds, confirmWithoutTimetable: rawConfirmWithoutTimetable } = req.body;
+    const confirmWithoutTimetable = rawConfirmWithoutTimetable === true;
 
     if (!Array.isArray(studentIds) || studentIds.length === 0) {
       throw new AppError("Provide studentIds array in request body", 400, "INVALID_INPUT");
@@ -962,6 +991,15 @@ exports.bulkConfirmEnrollment = async (req, res, next) => {
     const results = { enrolled: [], failed: [] };
     const allParentAccounts = [];
 
+    const studentsWithDivMeta = await attachDivisionRequirementToStudents(
+      students,
+      req.college_id,
+      { includeTimetableDivisions: true },
+    );
+    const divMetaByStudentId = new Map(
+      studentsWithDivMeta.map((s) => [String(s._id), s]),
+    );
+
     for (const student of students) {
       try {
         if (student.status === "ENROLLED") {
@@ -984,15 +1022,43 @@ exports.bulkConfirmEnrollment = async (req, res, next) => {
 
         await assertRegistrationFeeClearedForApproval(student);
 
-        // Division must be assigned before enrollment
-        if (!student.division || student.division.toString().trim() === "") {
-          results.failed.push({
-            studentId: student._id,
-            fullName: student.fullName,
-            reason: "Division not assigned. Please assign division first.",
-          });
-          continue;
+        // Enforce timetable & division rules per student (no-timetable confirmation never bypasses division requirement)
+        const divMeta = divMetaByStudentId.get(String(student._id));
+        const assignedDivision = normalizeDivisionValue(student.division);
+
+        if (!divMeta?.hasActiveTimetable) {
+          if (!confirmWithoutTimetable) {
+            results.failed.push({
+              studentId: student._id,
+              fullName: student.fullName,
+              reason:
+                "No active timetable exists for this student's course and semester. Confirmation required.",
+            });
+            continue;
+          }
+        } else if (
+          Array.isArray(divMeta.timetableDivisions) &&
+          divMeta.timetableDivisions.length > 0
+        ) {
+          if (!assignedDivision) {
+            results.failed.push({
+              studentId: student._id,
+              fullName: student.fullName,
+              reason: "Division not assigned. Please assign division first.",
+            });
+            continue;
+          }
+          if (!divMeta.timetableDivisions.includes(assignedDivision)) {
+            results.failed.push({
+              studentId: student._id,
+              fullName: student.fullName,
+              reason: `Assigned division "${assignedDivision}" is not listed in active timetables.`,
+            });
+            continue;
+          }
         }
+
+        student.division = assignedDivision;
 
         // Transition to ENROLLED
         const now = new Date();

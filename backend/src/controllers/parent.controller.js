@@ -335,7 +335,7 @@ exports.createParentPaymentOrder = async (req, res, next) => {
             product_data: {
               name: `College Fee - ${installment.name}`,
             },
-            unit_amount: installment.amount * 100,
+            unit_amount: Math.round(Number(installment.amount) * 100),
           },
           quantity: 1,
         },

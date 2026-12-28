@@ -6,6 +6,7 @@ const app = require("../../app");
 
 const Department = require("../../src/models/department.model");
 const Course = require("../../src/models/course.model");
+const Timetable = require("../../src/models/timetable.model");
 const FeeStructure = require("../../src/models/feeStructure.model");
 const Document = require("../../src/models/document.model");
 const DocumentConfig = require("../../src/models/documentConfig.model");
@@ -418,8 +419,22 @@ describe("ADMISSION WORKFLOW — Manager Verification Test Suite", () => {
       fullName: "No Div Student",
       email: "nodiv@test.com",
       status: "APPROVED",
+      currentSemester: 1,
+      currentAcademicYear: "2026-2027",
       division: null,
       enrollmentNumber: "DIV-TEST-0001",
+    });
+
+    await Timetable.create({
+      college_id: college._id,
+      department_id: dept._id,
+      course_id: course._id,
+      semester: 1,
+      academicYear: "2026-2027",
+      division: "A",
+      name: "BE Div A",
+      status: "PUBLISHED",
+      createdBy: admin._id,
     });
 
     const agent = request.agent(app);
@@ -604,9 +619,10 @@ describe("ADMISSION WORKFLOW — Manager Verification Test Suite", () => {
     // 5. Assign Division (Section A)
     await Student.findByIdAndUpdate(createdStudent._id, { division: "A" });
 
-    // 6. Confirm Enrollment
+    // 6. Confirm Enrollment (explicitly confirm since no timetable exists in this audit test)
     const enrollRes = await agent
       .put(`/api/students/${createdStudent._id}/confirm-enrollment`)
+      .send({ confirmWithoutTimetable: true })
       .expect(200);
 
     const enrolledStudent = await Student.findById(createdStudent._id);
@@ -750,6 +766,7 @@ describe("ADMISSION WORKFLOW — Manager Verification Test Suite", () => {
 
     const res = await agent
       .put(`/api/students/${student._id}/confirm-enrollment`)
+      .send({ confirmWithoutTimetable: true })
       .expect(200);
 
     expect(res.body.parentAccounts).toBeDefined();

@@ -11,7 +11,7 @@ import useRole from "../../../hooks/useRole";
 import ApiError from "../../../components/ApiError";
 import Loading from "../../../components/Loading";
 import { logger } from "../../../utils/logger";
-import { extractDivisionsList } from "../../../utils/divisionParser";
+import { extractDivisionMetadata } from "../../../utils/divisionParser";
 import { isRegistrationFeeBlocked } from "../../../utils/registrationFeeStatus";
 import {
   FaUniversity,
@@ -520,6 +520,7 @@ export default function ViewStudent() {
   // 🎓 Division assignment workflow
   const [showDivisionModal, setShowDivisionModal] = useState(false);
   const [validDivisions, setValidDivisions] = useState([]);
+  const [validDivisionMeta, setValidDivisionMeta] = useState(null);
   const [selectedDivision, setSelectedDivision] = useState("");
   const [assigningDivision, setAssigningDivision] = useState(false);
   const [loadingDivisions, setLoadingDivisions] = useState(false);
@@ -1114,20 +1115,35 @@ export default function ViewStudent() {
   const handleOpenDivisionModal = useCallback(async () => {
     setShowDivisionModal(true);
     setSelectedDivision(student?.division || "");
+    setValidDivisionMeta(null);
     setLoadingDivisions(true);
     try {
       const res = await api.get(`/students/${studentId}/valid-divisions`);
-      setValidDivisions(extractDivisionsList(res.data));
+      const meta = extractDivisionMetadata(res.data);
+      setValidDivisions(meta.divisions);
+      setValidDivisionMeta(meta);
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to load valid divisions");
       setValidDivisions([]);
+      setValidDivisionMeta(null);
     } finally {
       setLoadingDivisions(false);
     }
   }, [studentId, student?.division]);
 
   const handleAssignDivision = useCallback(async () => {
-    // If selecting "No Division" while a division exists, require explicit confirmation
+    const namedDivisionsExist =
+      validDivisionMeta?.divisionRequired === true || validDivisions.length > 0;
+
+    // Clearing is blocked when named divisions exist
+    if (selectedDivision === "" && namedDivisionsExist) {
+      toast.error(
+        "Division cannot be cleared when named divisions exist for this course and semester.",
+      );
+      return;
+    }
+
+    // If selecting "No Division" when no named divisions exist while a division exists, confirm removal
     if (selectedDivision === "" && student?.division) {
       setShowRemoveDivisionConfirm(true);
       return;
@@ -1154,7 +1170,10 @@ export default function ViewStudent() {
     } catch (err) {
       const message =
         err.response?.data?.message || "Failed to assign division";
-      if (err.response?.data?.code === "INVALID_DIVISION") {
+      if (
+        err.response?.data?.code === "INVALID_DIVISION" ||
+        err.response?.data?.code === "DIVISION_CLEAR_NOT_ALLOWED"
+      ) {
         toast.error(message, { autoClose: 6000 });
       } else {
         toast.error(message);
@@ -1162,7 +1181,7 @@ export default function ViewStudent() {
     } finally {
       setAssigningDivision(false);
     }
-  }, [studentId, selectedDivision, student?.division, fetchStudent]);
+  }, [studentId, selectedDivision, student?.division, validDivisionMeta, validDivisions.length, fetchStudent]);
 
   const handleConfirmRemoveDivision = useCallback(async () => {
     try {
@@ -1484,7 +1503,7 @@ if (loading) {
                 <FaBook className="card-title-icon" />
                 <h3 className="card-title">Academic Information</h3>
               </div>
-              {(isCollegeAdmin || user?.role === "ADMISSION_OFFICER") && ["APPROVED", "OFFER_MADE", "SEAT_CONFIRMED"].includes(student.status) && (
+              {(isCollegeAdmin || user?.role === "ADMISSION_OFFICER") && ["APPROVED", "OFFER_MADE", "SEAT_CONFIRMED", "ENROLLED"].includes(student.status) && (
                 <button
                   className="btn-assign-division"
                   onClick={handleOpenDivisionModal}
@@ -1521,13 +1540,30 @@ if (loading) {
                 iconColor={COLORS.success}
               />
               <div className="info-row-enterprise">
-                <div className="info-row-icon" style={{ color: student.division ? COLORS.success : COLORS.warning, backgroundColor: `${student.division ? COLORS.success : COLORS.warning}17` }}>
+                <div
+                  className="info-row-icon"
+                  style={{
+                    color:
+                      student.division || student.divisionRequired === false
+                        ? COLORS.success
+                        : COLORS.warning,
+                    backgroundColor: `${
+                      student.division || student.divisionRequired === false
+                        ? COLORS.success
+                        : COLORS.warning
+                    }17`,
+                  }}
+                >
                   <FaUsers />
                 </div>
                 <div className="info-row-content">
                   <div className="info-row-label">Division</div>
                   {student.division ? (
                     <div className="info-row-value">{student.division}</div>
+                  ) : student.divisionRequired === false ? (
+                    <div className="info-row-value" style={{ color: "#64748b" }}>
+                      Not Applicable (No Division)
+                    </div>
                   ) : (
                     <div className="division-not-assigned-warning">
                       <FaExclamationTriangle className="division-warning-icon" />
@@ -1792,7 +1828,14 @@ if (loading) {
                      onChange={(e) => setSelectedDivision(e.target.value)}
                      disabled={validDivisions.length === 0}
                    >
-                     <option value="">-- No Division / Remove --</option>
+                     {validDivisionMeta?.divisionRequired === false &&
+                     validDivisions.length === 0 ? (
+                       <option value="">-- No Division --</option>
+                     ) : (
+                       <option value="" disabled>
+                         -- Select Division --
+                       </option>
+                     )}
                      {validDivisions.map((div) => (
                        <option key={div} value={div}>
                          Division {div}
@@ -1801,8 +1844,9 @@ if (loading) {
                    </select>
                    {validDivisions.length === 0 && (
                      <p className="division-warning">
-                       No valid divisions found for this student's academic context.
-                       Ensure a timetable exists for the student's Department, Course, Semester, and Academic Year.
+                       {validDivisionMeta?.divisionRequired === false
+                         ? "No divisions are configured for this student's course or timetable. Division assignment is not required."
+                         : "No valid divisions found for this student's academic context. Ensure a timetable with a division exists for the student's Department, Course, Semester, and Academic Year."}
                      </p>
                    )}
                  </div>
@@ -1819,7 +1863,13 @@ if (loading) {
                <button
                  className="division-btn-save"
                  onClick={handleAssignDivision}
-                 disabled={assigningDivision || loadingDivisions}
+                 disabled={
+                   assigningDivision ||
+                   loadingDivisions ||
+                   ((validDivisionMeta?.divisionRequired === true ||
+                     validDivisions.length > 0) &&
+                     !selectedDivision)
+                 }
                >
                  {assigningDivision ? "Saving..." : "Save Division"}
                </button>
@@ -1834,7 +1884,11 @@ if (loading) {
          onClose={() => setShowRemoveDivisionConfirm(false)}
          onConfirm={handleConfirmRemoveDivision}
          title="Remove Division"
-         message={`Remove Division from this student?\n\nThe student cannot be approved until a Division is assigned again.`}
+         message={
+           student?.divisionRequired === false
+             ? "Remove Division from this student?"
+             : "Remove Division from this student?\n\nEnrollment requires a division when divisions are configured for this course."
+         }
          type="danger"
          confirmText="Remove Division"
          cancelText="Cancel"

@@ -179,7 +179,7 @@ exports.createCheckoutSession = async (req, res, next) => {
               product_data: {
                 name: `College Fee - ${installment.name}`,
               },
-              unit_amount: installment.amount * 100, // Amount in paise
+              unit_amount: Math.round(Number(installment.amount) * 100), // Amount in paise
             },
             quantity: 1,
           },

@@ -20,7 +20,7 @@ import { toast } from "react-toastify";
 import useRole from "../../../hooks/useRole";
 import ApiError from "../../../components/ApiError";
 import { logger } from "../../../utils/logger";
-import { extractDivisionsList } from "../../../utils/divisionParser";
+import { extractDivisionMetadata } from "../../../utils/divisionParser";
 import { isRegistrationFeeBlocked } from "../../../utils/registrationFeeStatus";
 
 import {
@@ -114,6 +114,7 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
   const [showParentDetailsModal, setShowParentDetailsModal] = useState(false);
   const [showDivisionModal, setShowDivisionModal] = useState(false);
   const [validDivisions, setValidDivisions] = useState([]);
+  const [validDivisionMeta, setValidDivisionMeta] = useState(null);
   const [selectedDivision, setSelectedDivision] = useState("");
   const [assigningDivision, setAssigningDivision] = useState(false);
   const [loadingDivisions, setLoadingDivisions] = useState(false);
@@ -765,13 +766,17 @@ export default function PendingApprovals({ admissionOfficerMode = false }) {
     setShowDivisionModal(true);
     setAssigningStudentId(studentId);
     setSelectedDivision("");
+    setValidDivisionMeta(null);
     setLoadingDivisions(true);
     try {
       const res = await api.get(`/students/${studentId}/valid-divisions`);
-      setValidDivisions(extractDivisionsList(res.data));
+      const meta = extractDivisionMetadata(res.data);
+      setValidDivisions(meta.divisions);
+      setValidDivisionMeta(meta);
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to load valid divisions");
       setValidDivisions([]);
+      setValidDivisionMeta(null);
     } finally {
       setLoadingDivisions(false);
     }
@@ -894,31 +899,6 @@ const columns = [
         <FaCalendarAlt className="badge-icon" />
         {student.admissionYear || "N/A"}
       </span>
-    ),
-  },
-
-  {
-    key: "status",
-    label: "Status",
-    sortable: false,
-    width: "180px",
-    render: (student) => (
-      <div className="student-status-cell">
-        <span className="badge badge-pending">
-          <FaClock className="badge-icon" />
-          {student.status || "PENDING"}
-        </span>
-
-        {!student.division && (
-          <span
-            className="badge badge-warning"
-            title="Division not assigned"
-          >
-            <FaExclamationTriangle className="badge-icon" />
-            No division
-          </span>
-        )}
-      </div>
     ),
   },
 
@@ -1783,8 +1763,11 @@ const tableActions = {
                   </select>
                   {validDivisions.length === 0 && (
                     <p className="division-warning">
-                      No valid divisions found for this student's academic context.
-                      Ensure a timetable exists for the student's Department, Course, Semester, and Academic Year.
+                      {validDivisionMeta?.hasActiveTimetable === false
+                        ? "No active timetable exists for this student's course and semester yet. Enrollment will require explicit confirmation without a timetable."
+                        : validDivisionMeta?.divisionRequired === false
+                          ? "Common timetable configured without divisions. Division assignment is not required."
+                          : "No valid divisions found for this student's academic context. Ensure a timetable with a division exists for the student's Department, Course, Semester, and Academic Year."}
                     </p>
                   )}
                 </div>

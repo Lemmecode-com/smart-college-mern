@@ -535,16 +535,6 @@ exports.createRazorpayOrder = async (req, res, next) => {
       throw wrappedError;
     }
 
-    // ✅ Step 5: Create Razorpay order
-    logger.logInfo("🔵 [createRazorpayOrder] Creating Razorpay order", {
-      amountInPaise: installment.amount * 100,
-      installmentId: installment._id,
-      installmentName: installment.name,
-      amount: installment.amount,
-      collegeId: collegeId.toString(),
-      studentId: student._id.toString(),
-    });
-
     // Validate amount before creating order
     if (!installment.amount || installment.amount <= 0) {
       logger.logError("❌ [createRazorpayOrder] Invalid installment amount", {
@@ -554,7 +544,24 @@ exports.createRazorpayOrder = async (req, res, next) => {
       throw new AppError("Invalid payment amount", 400, "INVALID_AMOUNT");
     }
 
-    const amountInPaise = installment.amount * 100;
+    const amountInPaise = Math.round(Number(installment.amount) * 100);
+    if (!Number.isFinite(amountInPaise) || amountInPaise <= 0) {
+      logger.logError("❌ [createRazorpayOrder] Invalid installment amount in paise", {
+        amount: installment.amount,
+        amountInPaise,
+      });
+      throw new AppError("Invalid payment amount", 400, "INVALID_AMOUNT");
+    }
+
+    // ✅ Step 5: Create Razorpay order
+    logger.logInfo("🔵 [createRazorpayOrder] Creating Razorpay order", {
+      amountInPaise,
+      installmentId: installment._id,
+      installmentName: installment.name,
+      amount: installment.amount,
+      collegeId: collegeId.toString(),
+      studentId: student._id.toString(),
+    });
 
     // TEMP DIAGNOSTIC: Log complete order creation context before calling Razorpay API.
     // Remove after identifying BAD_REQUEST_ERROR reason.
@@ -585,7 +592,7 @@ exports.createRazorpayOrder = async (req, res, next) => {
       });
 
       order = await razorpay.orders.create({
-        amount: installment.amount * 100, // Amount in paise
+        amount: amountInPaise, // Amount in paise (strict integer required by Razorpay)
         currency: "INR",
         receipt: uniqueReceiptId, // ← Acts as idempotency key (Razorpay uses receipt for deduplication)
         notes: {

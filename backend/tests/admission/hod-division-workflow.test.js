@@ -376,6 +376,18 @@ describe("HOD ROLE & DIVISION ASSIGNMENT WORKFLOW VERIFICATION", () => {
   it("7. Confirm enrollment fails with DIVISION_NOT_ASSIGNED when division is missing", async () => {
     const { college, admin, deptA, courseA } = await setupEnvironment();
 
+    await Timetable.create({
+      college_id: college._id,
+      department_id: deptA._id,
+      course_id: courseA._id,
+      semester: 1,
+      academicYear: "2026-2027",
+      division: "A",
+      name: "BTCS Div A",
+      status: "PUBLISHED",
+      createdBy: admin._id,
+    });
+
     const studentWithoutDiv = await createStudent({
       college_id: college._id,
       department_id: deptA._id,
@@ -422,6 +434,7 @@ describe("HOD ROLE & DIVISION ASSIGNMENT WORKFLOW VERIFICATION", () => {
 
     const res = await adminAgent
       .put(`/api/students/${studentWithDiv._id}/confirm-enrollment`)
+      .send({ confirmWithoutTimetable: true })
       .expect(200);
 
     expect(res.body.student.status).toBe("ENROLLED");
