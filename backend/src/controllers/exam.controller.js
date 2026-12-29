@@ -7,6 +7,7 @@ const Student = require("../models/student.model");
 const Teacher = require("../models/teacher.model");
 const Department = require("../models/department.model");
 const Backlog = require("../models/backlog.model");
+const BacklogAttempt = require("../models/backlogAttempt.model");
 const StudentMarks = require("../models/studentMarks.model");
 const SemesterResult = require("../models/semesterResult.model");
 const AppError = require("../utils/AppError");
@@ -23,6 +24,7 @@ const {
   filterPublishedExamAndScheduleForStudent,
   filterPublishedExamsListForStudent,
 } = require("../utils/examVisibility.util");
+const { getSubjectScheduleTiming } = require("../utils/examTiming.util");
 
 const EXAM_TYPES = ["REGULAR", "SUPPLEMENTARY", "RE_EXAM"];
 const CREATABLE_EXAM_TYPES = ["REGULAR"];
@@ -733,9 +735,69 @@ exports.getExamById = async (req, res, next) => {
       return res.status(404).json({ message: "Exam not found" });
     }
 
-    const lockState = await getExamTypeLockState(exam._id, req.college_id);
+    const [lockState, schedule, markedSubjectIds, attemptSubjectIds] =
+      await Promise.all([
+        getExamTypeLockState(exam._id, req.college_id),
+        ExamSchedule.findOne({
+          exam_id: exam._id,
+          college_id: req.college_id,
+        }).lean(),
+        StudentMarks.distinct("subject_id", {
+          college_id: req.college_id,
+          exam_id: exam._id,
+        }),
+        BacklogAttempt.distinct("subject_id", {
+          college_id: req.college_id,
+          exam_id: exam._id,
+        }),
+      ]);
+
+    const markedSubjectSet = new Set([
+      ...markedSubjectIds.map(String),
+      ...attemptSubjectIds.map(String),
+    ]);
+    const subjectRemovalLocks = {};
+    const lockedSubjectIds = [];
+
+    for (const es of exam.subjects || []) {
+      const subId = String(es.subject?._id || es.subject);
+      const timing = getSubjectScheduleTiming({
+        schedule,
+        subjectId: subId,
+        examStatus: exam.status,
+      });
+      const hasMarks = markedSubjectSet.has(subId);
+      const isSchedulePublished = schedule?.status === "PUBLISHED";
+      let reason = null;
+
+      if (timing.timingStatus === "ONGOING") {
+        reason = "Cannot remove: exam is currently ongoing for this subject";
+      } else if (timing.timingStatus === "ENDED") {
+        reason = "Cannot remove: exam has already ended for this subject";
+      } else if (hasMarks) {
+        reason = "Cannot remove: marks have already been entered for this subject";
+      } else if (isSchedulePublished) {
+        reason = "Cannot remove: exam timetable is already published";
+      }
+
+      const locked = Boolean(reason);
+      subjectRemovalLocks[subId] = {
+        locked,
+        reason,
+        timingStatus: timing.timingStatus,
+        hasMarks,
+      };
+      if (locked) lockedSubjectIds.push(subId);
+    }
+
     const examObj = exam.toObject();
-    res.json({ ...examObj, ...lockState });
+    res.json({
+      ...examObj,
+      ...lockState,
+      scheduleStatus: schedule?.status || "NONE",
+      subjectRemovalLocks,
+      lockedSubjectIds,
+    });
   } catch (error) {
     next(error);
   }
@@ -1011,6 +1073,11 @@ exports.updateExam = async (req, res, next) => {
     }
 
     // Validate subjects (if provided)
+    const schedule = await ExamSchedule.findOne({
+      exam_id: exam._id,
+      college_id: req.college_id,
+    }).lean();
+
     let examSubjects = exam.subjects;
     if (subjects !== undefined) {
       if (!Array.isArray(subjects) || subjects.length === 0) {
@@ -1027,6 +1094,68 @@ exports.updateExam = async (req, res, next) => {
         effectiveSemester,
         exam.subjects,
       );
+
+      // Guard against removing subjects whose exam is ongoing/ended, that have
+      // recorded marks/backlog attempts, or when the exam timetable is published.
+      const nextSubjectSet = new Set(
+        examSubjects.map((es) => String(es.subject)),
+      );
+      const removedSubjectIds = (exam.subjects || [])
+        .map((es) => String(es.subject?._id || es.subject))
+        .filter((idStr) => !nextSubjectSet.has(idStr));
+
+      if (removedSubjectIds.length > 0) {
+        for (const removedId of removedSubjectIds) {
+          const timing = getSubjectScheduleTiming({
+            schedule,
+            subjectId: removedId,
+            examStatus: exam.status,
+          });
+          if (timing.timingStatus === "ONGOING") {
+            throw new AppError(
+              "Cannot remove a subject while its exam is ongoing",
+              409,
+              "SUBJECT_REMOVAL_BLOCKED",
+            );
+          }
+          if (timing.timingStatus === "ENDED") {
+            throw new AppError(
+              "Cannot remove a subject after its exam has ended",
+              409,
+              "SUBJECT_REMOVAL_BLOCKED",
+            );
+          }
+        }
+
+        const [hasSubjectMarks, hasSubjectAttempts] = await Promise.all([
+          StudentMarks.exists({
+            college_id: req.college_id,
+            exam_id: exam._id,
+            subject_id: { $in: removedSubjectIds },
+          }),
+          BacklogAttempt.exists({
+            college_id: req.college_id,
+            exam_id: exam._id,
+            subject_id: { $in: removedSubjectIds },
+          }),
+        ]);
+
+        if (hasSubjectMarks || hasSubjectAttempts) {
+          throw new AppError(
+            "Cannot remove a subject after marks or backlog attempts have been recorded",
+            409,
+            "SUBJECT_REMOVAL_BLOCKED",
+          );
+        }
+
+        if (schedule?.status === "PUBLISHED") {
+          throw new AppError(
+            "Cannot remove subjects after the exam timetable has been published",
+            409,
+            "SUBJECT_REMOVAL_BLOCKED",
+          );
+        }
+      }
 
       if (lockState.isTypeConfigLocked) {
         const existingMap = new Map(

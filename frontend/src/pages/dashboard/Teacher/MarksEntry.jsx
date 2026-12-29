@@ -383,6 +383,27 @@ export default function MarksEntry() {
 
   const selectedExam = exams.find((e) => String(e._id) === String(selectedExamId));
   const subjects = selectedExam?.subjects || [];
+  const isMarksEntryLocked = roster?.canEnterMarks === false;
+
+  const getTimingLockMessage = () => {
+    if (!roster || roster.canEnterMarks !== false) return null;
+    const w = roster.scheduleWindow || {};
+    const dateStr = w.examDate
+      ? new Date(w.examDate).toLocaleDateString("en-GB")
+      : null;
+    const timeStr =
+      w.startTime && w.endTime ? `${w.startTime}–${w.endTime}` : null;
+    const slotInfo = [dateStr, timeStr].filter(Boolean).join(" • ");
+
+    if (roster.timingStatus === "ONGOING") {
+      return `Exam is currently ongoing${slotInfo ? ` (${slotInfo})` : ""}. Marks entry is locked until the exam ends.`;
+    }
+    if (roster.timingStatus === "UPCOMING") {
+      return `Exam has not started yet${slotInfo ? ` (${slotInfo})` : ""}. Marks entry opens after the exam ends.`;
+    }
+    return "Marks entry is locked until the exam timetable is published and this subject is scheduled.";
+  };
+  const timingLockMessage = getTimingLockMessage();
 
   const getSubjectBadgeClass = (type) => {
     const variants = {
@@ -541,6 +562,11 @@ export default function MarksEntry() {
 
     if (!roster?.roster || roster.roster.length === 0) {
       toast.warning("No students available to save marks for.");
+      return;
+    }
+
+    if (isMarksEntryLocked) {
+      toast.error(timingLockMessage || "Marks entry is locked for this exam.");
       return;
     }
 
@@ -872,6 +898,13 @@ export default function MarksEntry() {
             </div>
           )}
 
+          {isMarksEntryLocked && timingLockMessage && (
+            <div className="alert-me alert-me-warning mb-3" role="alert">
+              <FaInfoCircle />
+              <span>{timingLockMessage}</span>
+            </div>
+          )}
+
           {loadingRoster ? (
             <Loading message="Loading student roster..." />
           ) : roster && roster.roster && roster.roster.length > 0 ? (
@@ -927,7 +960,7 @@ export default function MarksEntry() {
                                   value={
                                     marksMap[String(entry.studentId)]?.componentMarks?.[comp.key] ?? ""
                                   }
-                                  disabled={saving}
+                                  disabled={saving || isMarksEntryLocked}
                                   onChange={(e) =>
                                     handleComponentMarkChange(
                                       entry.studentId,
@@ -949,7 +982,7 @@ export default function MarksEntry() {
                                   max={roster.internalMaxMarks ?? undefined}
                                   placeholder={roster.internalMaxMarks !== undefined ? `Max ${roster.internalMaxMarks}` : "0"}
                                   value={marksMap[String(entry.studentId)]?.internalMarks ?? ""}
-                                  disabled={saving}
+                                  disabled={saving || isMarksEntryLocked}
                                   onChange={(e) =>
                                     handleMarksChange(entry.studentId, "internalMarks", e.target.value)
                                   }
@@ -965,7 +998,7 @@ export default function MarksEntry() {
                                     max={roster.externalMaxMarks ?? undefined}
                                     placeholder={roster.externalMaxMarks !== undefined ? `Max ${roster.externalMaxMarks}` : "0"}
                                     value={marksMap[String(entry.studentId)]?.externalMarks ?? ""}
-                                    disabled={saving}
+                                    disabled={saving || isMarksEntryLocked}
                                     onChange={(e) =>
                                       handleMarksChange(entry.studentId, "externalMarks", e.target.value)
                                     }
@@ -1015,10 +1048,12 @@ export default function MarksEntry() {
                   type="button"
                   className={`btn-me-primary ${saveSuccess && !hasUnsavedChanges ? "btn-me-success" : ""}`}
                   onClick={handleSave}
-                  disabled={saving || (saveSuccess && !hasUnsavedChanges) || !roster?.roster?.length}
+                  disabled={saving || isMarksEntryLocked || (saveSuccess && !hasUnsavedChanges) || !roster?.roster?.length}
                   title={
                     saving
                       ? "Saving marks..."
+                      : isMarksEntryLocked
+                      ? timingLockMessage || "Marks entry is locked"
                       : saveSuccess && !hasUnsavedChanges
                       ? "Marks saved successfully. Modify marks to save again."
                       : "Save Marks"

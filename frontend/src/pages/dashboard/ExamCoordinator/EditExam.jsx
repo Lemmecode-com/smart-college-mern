@@ -851,6 +851,56 @@ export default function EditExam() {
 
   const isSchedulePublished = scheduleStatus === "PUBLISHED";
 
+  const getSubjectRemovalLock = (subjectId) => {
+    const subKey = String(subjectId);
+    const serverLock = exam?.subjectRemovalLocks?.[subKey];
+    if (serverLock?.locked) {
+      return serverLock;
+    }
+
+    const originalSubjectIds = new Set(
+      (exam?.subjects || []).map((es) => String(es.subject?._id || es.subject)),
+    );
+    if (!originalSubjectIds.has(subKey)) {
+      return { locked: false, reason: null };
+    }
+
+    if (isSchedulePublished) {
+      const schedRow = scheduleRows.find((r) => String(r.subject) === subKey);
+      if (schedRow?.examDate && schedRow?.startTime && schedRow?.endTime) {
+        const now = new Date();
+        const startAt = new Date(`${schedRow.examDate}T${schedRow.startTime}:00+05:30`);
+        const endAt = new Date(`${schedRow.examDate}T${schedRow.endTime}:00+05:30`);
+        if (!Number.isNaN(startAt.getTime()) && !Number.isNaN(endAt.getTime())) {
+          if (now >= startAt && now < endAt) {
+            return {
+              locked: true,
+              reason: "Cannot remove: exam is currently ongoing for this subject",
+              timingStatus: "ONGOING",
+            };
+          }
+          if (now >= endAt) {
+            return {
+              locked: true,
+              reason: "Cannot remove: exam has already ended for this subject",
+              timingStatus: "ENDED",
+            };
+          }
+        }
+      }
+      return {
+        locked: true,
+        reason: "Cannot remove: exam timetable is already published",
+      };
+    }
+
+    return { locked: false, reason: null };
+  };
+
+  const hasAnyLockedSubject = formData.subjects.some(
+    (subId) => getSubjectRemovalLock(subId).locked,
+  );
+
   const handleRowChange = (subjectKey, field, value) => {
     if (!subjectKey || isSchedulePublished) return;
     setScheduleRows((prev) =>
@@ -863,15 +913,20 @@ export default function EditExam() {
     setRowValidationErrors((prev) => clearRowAndOverlapErrors(prev, subjectKey));
   };
   const toggleSubject = (subjectId) => {
-    setFormData((prev) => {
-      const exists = prev.subjects.includes(subjectId);
-      return {
-        ...prev,
-        subjects: exists
-          ? prev.subjects.filter((id) => id !== subjectId)
-          : [...prev.subjects, subjectId],
-      };
-    });
+    const exists = formData.subjects.includes(subjectId);
+    if (exists) {
+      const lock = getSubjectRemovalLock(subjectId);
+      if (lock.locked) {
+        toast.warning(lock.reason || "This subject cannot be removed from the exam.");
+        return;
+      }
+    }
+    setFormData((prev) => ({
+      ...prev,
+      subjects: exists
+        ? prev.subjects.filter((id) => id !== subjectId)
+        : [...prev.subjects, subjectId],
+    }));
   };
 
   const validateForm = () => {
@@ -1306,7 +1361,7 @@ export default function EditExam() {
                       name="department_id"
                       value={formData.department_id}
                       onChange={handleInputChange}
-                      disabled={loading}
+                      disabled={loading || isSchedulePublished || hasAnyLockedSubject}
                     >
                       <option value="">Select Department</option>
                       {departments.map((dept) => (
@@ -1338,7 +1393,7 @@ export default function EditExam() {
                       name="course_id"
                       value={formData.course_id}
                       onChange={handleInputChange}
-                      disabled={loading || !formData.department_id}
+                      disabled={loading || !formData.department_id || isSchedulePublished || hasAnyLockedSubject}
                     >
                       <option value="">Select Course</option>
                       {courses.map((course) => (
@@ -1364,7 +1419,7 @@ export default function EditExam() {
                     name="semester"
                     value={formData.semester}
                     onChange={handleInputChange}
-                    disabled={loading || !formData.course_id}
+                    disabled={loading || !formData.course_id || isSchedulePublished || hasAnyLockedSubject}
                   >
                     <option value="">Select Semester</option>
                     {selectedCourse &&
@@ -1433,6 +1488,9 @@ Academic Year <span className="required-asterisk">*</span>
                             {subjects.map((subject) => {
                               const isSelected = formData.subjects.includes(subject._id);
                               const subKey = String(subject._id);
+                              const removalLock = isSelected
+                                ? getSubjectRemovalLock(subject._id)
+                                : { locked: false, reason: null };
                               const activeType =
                                 subjectConfigs[subKey]?.subjectType ??
                                 subject.subjectType ??
@@ -1443,13 +1501,14 @@ Academic Year <span className="required-asterisk">*</span>
                                 <div
                                   key={subject._id}
                                   className={`subject-item ${isSelected ? "selected" : ""}`}
+                                  title={removalLock.locked ? removalLock.reason : undefined}
                                   onClick={() => toggleSubject(subject._id)}
                                 >
                                   <input
                                     type="checkbox"
                                     checked={isSelected}
                                     onChange={() => toggleSubject(subject._id)}
-                                    disabled={loading}
+                                    disabled={loading || removalLock.locked}
                                     onClick={(e) => e.stopPropagation()}
                                   />
                                   <div className="subject-item-icon">
@@ -1464,6 +1523,18 @@ Academic Year <span className="required-asterisk">*</span>
                                         {activeTypeLabel && (
                                           <span className="pill pill-slate ms-1">
                                             {activeTypeLabel}
+                                          </span>
+                                        )}
+                                        {removalLock.locked && (
+                                          <span className="pill pill-warning ms-1">
+                                            <FaLock className="me-1" />
+                                            {removalLock.timingStatus === "ONGOING"
+                                              ? "Exam Ongoing"
+                                              : removalLock.timingStatus === "ENDED"
+                                              ? "Exam Ended"
+                                              : removalLock.hasMarks
+                                              ? "Marks Entered"
+                                              : "Locked"}
                                           </span>
                                         )}
                                       </div>
@@ -1520,6 +1591,9 @@ Academic Year <span className="required-asterisk">*</span>
                               {backlogSubjects.map((subject) => {
                                 const isSelected = formData.subjects.includes(subject._id);
                                 const subKey = String(subject._id);
+                                const removalLock = isSelected
+                                  ? getSubjectRemovalLock(subject._id)
+                                  : { locked: false, reason: null };
                                 const activeType =
                                   subjectConfigs[subKey]?.subjectType ??
                                   subject.subjectType ??
@@ -1530,13 +1604,14 @@ Academic Year <span className="required-asterisk">*</span>
                                   <div
                                     key={subject._id}
                                     className={`subject-item ${isSelected ? "selected" : ""}`}
+                                    title={removalLock.locked ? removalLock.reason : undefined}
                                     onClick={() => toggleSubject(subject._id)}
                                   >
                                     <input
                                       type="checkbox"
                                       checked={isSelected}
                                       onChange={() => toggleSubject(subject._id)}
-                                      disabled={loading}
+                                      disabled={loading || removalLock.locked}
                                       onClick={(e) => e.stopPropagation()}
                                     />
                                     <div
@@ -1556,6 +1631,18 @@ Academic Year <span className="required-asterisk">*</span>
                                           {activeTypeLabel && (
                                             <span className="pill pill-slate ms-1">
                                               {activeTypeLabel}
+                                            </span>
+                                          )}
+                                          {removalLock.locked && (
+                                            <span className="pill pill-warning ms-1">
+                                              <FaLock className="me-1" />
+                                              {removalLock.timingStatus === "ONGOING"
+                                                ? "Exam Ongoing"
+                                                : removalLock.timingStatus === "ENDED"
+                                                ? "Exam Ended"
+                                                : removalLock.hasMarks
+                                                ? "Marks Entered"
+                                                : "Locked"}
                                             </span>
                                           )}
                                         </div>

@@ -295,4 +295,34 @@ describe("MarksEntry — Duplicate Submission Prevention & Button States", () =>
 
     expect(mockNavigate).toHaveBeenCalledWith("/hod/dashboard");
   });
+
+  it("disables marks inputs and Save button when exam is ongoing (canEnterMarks: false)", async () => {
+    getStudentRoster.mockResolvedValue({
+      data: {
+        ...mockRoster,
+        canEnterMarks: false,
+        timingStatus: "ONGOING",
+        scheduleWindow: {
+          examDate: "2026-12-29T00:00:00.000Z",
+          startTime: "10:00",
+          endTime: "13:00",
+        },
+      },
+    });
+
+    await renderComponent("TEACHER");
+
+    const warningBanner = container.querySelector(".alert-me-warning");
+    expect(warningBanner).toBeTruthy();
+    expect(warningBanner.textContent).toContain("currently ongoing");
+
+    const inputs = container.querySelectorAll("input.form-input");
+    expect(inputs.length).toBeGreaterThan(0);
+    inputs.forEach((inp) => {
+      expect(inp.disabled).toBe(true);
+    });
+
+    const saveButton = container.querySelector(".btn-me-primary");
+    expect(saveButton.disabled).toBe(true);
+  });
 });

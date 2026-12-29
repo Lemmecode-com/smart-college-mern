@@ -1,5 +1,6 @@
 const StudentMarks = require("../models/studentMarks.model");
 const Exam = require("../models/exam.model");
+const ExamSchedule = require("../models/examSchedule.model");
 const Subject = require("../models/subject.model");
 const Student = require("../models/student.model");
 const Backlog = require("../models/backlog.model");
@@ -16,6 +17,7 @@ const {
   BACKLOG_STATUS,
 } = require("../services/backlogAttempt.service");
 const { assertMarksMutable } = require("../utils/resultLifecycle.util");
+const { getSubjectScheduleTiming } = require("../utils/examTiming.util");
 
 const normalizeComponentMarksAndRollup = (rawComponentMarks, examSubject) => {
   const components = examSubject.markComponents || [];
@@ -519,6 +521,16 @@ exports.getStudentRoster = async (req, res, next) => {
       return { ...entry, calculation };
     });
 
+    const schedule = await ExamSchedule.findOne({
+      exam_id: exam._id,
+      college_id: req.college_id,
+    }).lean();
+    const timing = getSubjectScheduleTiming({
+      schedule,
+      subjectId,
+      examStatus: exam.status,
+    });
+
     res.json({
       success: true,
       data: {
@@ -533,6 +545,15 @@ exports.getStudentRoster = async (req, res, next) => {
         roster: rosterWithCalculation,
         totalStudents: rosterWithCalculation.length,
         markedCount: marks.length,
+        canEnterMarks: timing.canEnterMarks,
+        timingStatus: timing.timingStatus,
+        scheduleWindow: {
+          examDate: timing.examDate,
+          startTime: timing.startTime,
+          endTime: timing.endTime,
+          startAt: timing.startAt,
+          endAt: timing.endAt,
+        },
       },
     });
   } catch (error) {
@@ -628,6 +649,38 @@ exports.saveMarks = async (req, res, next) => {
 
     const examSubject = getExamSubject(exam, subjectId);
     await authorizeTeacher(req, subjectId, req.college_id, exam);
+
+    // Timing guard: block marks entry until the subject's scheduled exam has ended.
+    const schedule = await ExamSchedule.findOne({
+      exam_id: exam._id,
+      college_id: req.college_id,
+    }).lean();
+    const timing = getSubjectScheduleTiming({
+      schedule,
+      subjectId,
+      examStatus: exam.status,
+    });
+    if (!timing.canEnterMarks) {
+      if (timing.timingStatus === "ONGOING") {
+        throw new AppError(
+          "Cannot enter marks while the exam is still ongoing",
+          409,
+          "EXAM_ONGOING",
+        );
+      }
+      if (timing.timingStatus === "UPCOMING") {
+        throw new AppError(
+          "Cannot enter marks before the exam has started",
+          409,
+          "EXAM_NOT_STARTED",
+        );
+      }
+      throw new AppError(
+        "Cannot enter marks until the exam timetable is published and this subject is scheduled",
+        409,
+        "EXAM_SCHEDULE_NOT_PUBLISHED",
+      );
+    }
 
     const isBacklog = examSubject.category === "BACKLOG";
 

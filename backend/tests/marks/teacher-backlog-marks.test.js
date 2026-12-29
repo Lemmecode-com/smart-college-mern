@@ -15,6 +15,7 @@ const {
   createTeacher,
 } = require("../helpers/factories");
 const Exam = require("../../src/models/exam.model");
+const ExamSchedule = require("../../src/models/examSchedule.model");
 const Backlog = require("../../src/models/backlog.model");
 const StudentMarks = require("../../src/models/studentMarks.model");
 const app = require("../../app");
@@ -201,6 +202,38 @@ describe("PHASE 4 — TEACHER BACKLOG MARKS ENTRY", () => {
       ],
       createdBy: new mongoose.Types.ObjectId(),
       status: "PUBLISHED",
+    });
+
+    const pastExamDate = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    await ExamSchedule.create({
+      exam_id: exam._id,
+      college_id: college._id,
+      status: "PUBLISHED",
+      subjects: [
+        {
+          subject: regularSubject._id,
+          category: "REGULAR",
+          examDate: pastExamDate,
+          startTime: "09:00",
+          endTime: "12:00",
+        },
+        {
+          subject: backlogSubjectDBMS._id,
+          category: "BACKLOG",
+          originalSemester: 2,
+          examDate: pastExamDate,
+          startTime: "13:00",
+          endTime: "16:00",
+        },
+        {
+          subject: backlogSubjectMath._id,
+          category: "BACKLOG",
+          originalSemester: 2,
+          examDate: pastExamDate,
+          startTime: "16:30",
+          endTime: "19:30",
+        },
+      ],
     });
 
     // Students
