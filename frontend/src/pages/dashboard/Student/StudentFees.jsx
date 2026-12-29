@@ -1001,7 +1001,6 @@ if (loading) {
               Student Fee Dashboard <span className="footer-sep">•</span> Smart College ERP System
             </p>
             <p className="footer-secondary">
-              <FaSync className="spin-icon me-1" aria-hidden="true" />
               Fee data last updated: <strong>{formatDateTime(new Date())}</strong>
             </p>
           </div>
