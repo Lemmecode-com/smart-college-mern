@@ -49,6 +49,8 @@ const {
 const {
   getDefaulters,
   markInstallmentAsPaid,
+  getPaymentOverdueStats,
+  triggerPaymentReminders,
 } = require("../../src/controllers/admin.payment.controller");
 const {
   sendPaymentDueReminders,
@@ -328,6 +330,92 @@ describe("Pending Dues (getDefaulters), Offline Payment & Escalation Fixes", () 
       const report = await getPaymentOverdueReport();
       expect(report.DUE_TODAY).toEqual([]);
       expect(report.summary.total).toBe(0);
+    });
+
+    it("scopes reminders and overdue stats by collegeId, deduplicates StudentFee, and creates SYSTEM notifications", async () => {
+      const collegeId = new mongoose.Types.ObjectId();
+      const studentId = new mongoose.Types.ObjectId();
+      const userId = new mongoose.Types.ObjectId();
+      const todayDue = new Date();
+
+      const legacyFeeDoc = {
+        _id: new mongoose.Types.ObjectId(),
+        college_id: collegeId,
+        paidAmount: 0,
+        createdAt: new Date(Date.now() - 10000),
+        student_id: {
+          _id: studentId,
+          user_id: userId,
+          college_id: collegeId,
+          fullName: "Nora Jain",
+          email: "nora@test.com",
+          status: "APPROVED",
+        },
+        installments: [
+          {
+            _id: new mongoose.Types.ObjectId(),
+            amount: 4000,
+            dueDate: todayDue,
+            status: "PENDING",
+            reminderSent: false,
+            escalationLevel: "NONE",
+          },
+        ],
+        save: jest.fn().mockResolvedValue(true),
+      };
+
+      const authoritativeFeeDoc = {
+        _id: new mongoose.Types.ObjectId(),
+        college_id: collegeId,
+        paidAmount: 5000,
+        createdAt: new Date(),
+        student_id: legacyFeeDoc.student_id,
+        installments: [
+          {
+            _id: new mongoose.Types.ObjectId(),
+            amount: 4000,
+            dueDate: todayDue,
+            status: "PENDING",
+            reminderSent: false,
+            escalationLevel: "NONE",
+          },
+        ],
+        save: jest.fn().mockResolvedValue(true),
+      };
+
+      StudentFee.find.mockReturnValue({
+        populate: jest.fn().mockResolvedValue([legacyFeeDoc, authoritativeFeeDoc]),
+      });
+
+      const req = { college_id: collegeId };
+      const res = { json: jest.fn() };
+      const next = jest.fn();
+
+      await triggerPaymentReminders(req, res, next);
+      expect(next).not.toHaveBeenCalled();
+      expect(StudentFee.find).toHaveBeenCalledWith({
+        "installments.status": "PENDING",
+        college_id: collegeId,
+      });
+      expect(Notification.create).toHaveBeenCalledTimes(1);
+      expect(Notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          college_id: collegeId,
+          createdBy: null,
+          createdByRole: "SYSTEM",
+          target: "INDIVIDUAL",
+          target_users: [userId],
+          title: "Payment Due Today",
+        }),
+      );
+      expect(authoritativeFeeDoc.save).toHaveBeenCalledTimes(1);
+      expect(legacyFeeDoc.save).not.toHaveBeenCalled();
+
+      await getPaymentOverdueStats(req, res, next);
+      expect(StudentFee.find).toHaveBeenLastCalledWith({
+        "installments.status": "PENDING",
+        college_id: collegeId,
+      });
     });
   });
 });

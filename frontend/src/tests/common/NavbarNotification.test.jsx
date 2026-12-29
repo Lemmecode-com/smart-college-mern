@@ -327,4 +327,62 @@ describe("NavbarComponent — Super Admin & College Admin Notifications (#587)",
     });
     expect(mockNavigate).toHaveBeenCalledWith("/notification/list");
   });
+
+  it("7. ACCOUNTANT fetches admin count & bell alerts, and routes View All to /notification/list", async () => {
+    const accountantUser = {
+      id: "acc-1",
+      name: "College Accountant",
+      email: "accountant@college.edu",
+      role: "ACCOUNTANT",
+      college_id: "col-1",
+    };
+
+    api.get.mockImplementation((url) => {
+      if (url === "/notifications/count/admin") {
+        return Promise.resolve({ data: { total: 2 } });
+      }
+      if (url === "/notifications/unread/bell") {
+        return Promise.resolve({
+          data: [
+            {
+              _id: "fee-alert-1",
+              title: "URGENT: Registration Payment Amount Mismatch",
+              message: "Manual Finance reconciliation is required.",
+              type: "FEE",
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    await act(async () => {
+      root.render(
+        <AuthContext.Provider value={{ user: accountantUser, logout: vi.fn() }}>
+          <NavbarComponent />
+        </AuthContext.Provider>
+      );
+    });
+
+    expect(api.get).toHaveBeenCalledWith("/notifications/count/admin");
+    const badge = container.querySelector(".notification-badge");
+    expect(badge).not.toBeNull();
+    expect(badge.textContent).toBe("2");
+
+    const bellBtn = container.querySelector(".notification-bell");
+    await act(async () => {
+      bellBtn.click();
+    });
+
+    expect(api.get).toHaveBeenCalledWith("/notifications/unread/bell");
+    const card = container.querySelector(".notification-card");
+    expect(card).not.toBeNull();
+    expect(card.textContent).toContain("URGENT: Registration Payment Amount Mismatch");
+
+    const viewAllBtn = container.querySelector(".dropdown-footer button");
+    await act(async () => {
+      viewAllBtn.click();
+    });
+    expect(mockNavigate).toHaveBeenCalledWith("/notification/list");
+  });
 });

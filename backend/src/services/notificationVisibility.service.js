@@ -296,7 +296,7 @@ const getNotificationVisibilityQuery = async ({
     };
   }
 
-  if (normalizedRole === "COLLEGE_ADMIN" || normalizedRole === "PRINCIPAL") {
+  if (normalizedRole === "COLLEGE_ADMIN") {
     // An admin sees their own broadcasts in the management/outbox view, plus any
     // INDIVIDUAL notification that explicitly addresses them. INDIVIDUAL
     // notifications addressed to somebody else (e.g. a single student) are NOT
@@ -342,6 +342,55 @@ const getNotificationVisibilityQuery = async ({
       ...(includeOwnBroadcasts
         ? { $or: adminVisibility.$or }
         : { $and: [getExpiryCondition(), adminVisibility] }),
+    };
+  }
+
+  if (normalizedRole === "PRINCIPAL") {
+    // Principal has read-only college oversight: receives college-wide ALL
+    // announcements from COLLEGE_ADMIN, INDIVIDUAL / SYSTEM alerts addressed
+    // directly to them, and TEACHER notices — while student-only, parent-only,
+    // or department/course/semester-only broadcasts remain excluded.
+    const principalVisibility = {
+      $or: [
+        {
+          createdByRole: "COLLEGE_ADMIN",
+          target: "ALL",
+        },
+        {
+          createdByRole: "COLLEGE_ADMIN",
+          target: "INDIVIDUAL",
+          target_users: userObjectId,
+        },
+        {
+          createdByRole: "SYSTEM",
+          target: "INDIVIDUAL",
+          target_users: userObjectId,
+        },
+        { createdByRole: "TEACHER" },
+      ],
+    };
+
+    return {
+      ...baseQuery,
+      $and: [getExpiryCondition(), principalVisibility],
+    };
+  }
+
+  if (normalizedRole === "ACCOUNTANT" || normalizedRole === "EXAM_COORDINATOR") {
+    // Accountants and Exam Coordinators receive INDIVIDUAL alerts explicitly
+    // addressed to them (such as SYSTEM urgent registration payment dispute /
+    // mismatch alerts for ACCOUNTANT) plus college-wide ALL announcements.
+    return {
+      ...baseQuery,
+      $and: [
+        getExpiryCondition(),
+        {
+          $or: [
+            { target: "INDIVIDUAL", target_users: userObjectId },
+            { createdByRole: "COLLEGE_ADMIN", target: "ALL" },
+          ],
+        },
+      ],
     };
   }
 

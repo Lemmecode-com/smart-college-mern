@@ -84,7 +84,7 @@ const ROLE_CONFIG = {
     secondaryIcon: FaUserTie,
     tertiaryIcon: FaBullhorn,
     createRoute: "/teacher/notifications/create",
-    editRoute: "/teacher/notifications/edit/",
+    editRoute: "/notifications/edit/",
     viewRoute: "/teacher/notifications/view/",
     dashboardRoute: "/teacher/dashboard",
     canCreate: true,
@@ -192,12 +192,18 @@ const CONFIG = {
   },
 };
 
+const READ_ONLY_ADMIN_ROLES = new Set([
+  "ADMISSION_OFFICER",
+  "PRINCIPAL",
+  "ACCOUNTANT",
+  "EXAM_COORDINATOR",
+]);
+
 /* ================= MAIN COMPONENT ================= */
 export default function NotificationListPage({ role = "college-admin" }) {
   const { user } = useContext(AuthContext) || {};
   const effectiveRole =
-    role === "college-admin" &&
-    (user?.role === "ADMISSION_OFFICER" || user?.role === "PRINCIPAL")
+    role === "college-admin" && READ_ONLY_ADMIN_ROLES.has(user?.role)
       ? "admin-readonly"
       : role;
   const config = ROLE_CONFIG[effectiveRole] || ROLE_CONFIG["college-admin"];
@@ -236,19 +242,28 @@ export default function NotificationListPage({ role = "college-admin" }) {
         setError(null);
         const res = await api.get(config.apiEndpoint);
 
+        const currentUserId = user?.id || user?._id;
         const primaryData = (
           res.data[config.primaryNotesKey] ||
           res.data ||
           []
-        ).map((note) => ({
-          ...note,
-          isOwner: Boolean(
-            config.deleteEndpoint &&
-            config.primaryNotesKey === "myNotifications" &&
-            note.createdByRole !== "SYSTEM"
-          ),
-          noteCategory: "primary",
-        }));
+        ).map((note) => {
+          const creatorId = note.createdBy?._id || note.createdBy;
+          const isAuthor =
+            !currentUserId || !creatorId
+              ? true
+              : String(creatorId) === String(currentUserId);
+          return {
+            ...note,
+            isOwner: Boolean(
+              config.deleteEndpoint &&
+              config.primaryNotesKey === "myNotifications" &&
+              note.createdByRole !== "SYSTEM" &&
+              isAuthor
+            ),
+            noteCategory: "primary",
+          };
+        });
 
         const secondaryData = (res.data[config.secondaryNotesKey] || []).map(
           (note) => ({
@@ -289,7 +304,7 @@ export default function NotificationListPage({ role = "college-admin" }) {
         setLoading(false);
       }
     },
-    [config],
+    [config, user?.id, user?._id],
   );
 
   // Handle retry action

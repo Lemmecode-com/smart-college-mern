@@ -6,7 +6,24 @@ const CollegeEmailConfig = require("../models/collegeEmailConfig.model");
 const {
   getDueDayDiff,
   getEscalationLevelForDays,
+  mapAuthoritativeFeesByStudent,
 } = require("./studentFee.service");
+
+const INELIGIBLE_STUDENT_STATUSES = new Set([
+  "DELETED",
+  "REJECTED",
+  "DEACTIVATED",
+  "ALUMNI",
+  "PENDING",
+  "PENDING_PAYMENT",
+]);
+
+const isEligibleReminderStudent = (student) =>
+  Boolean(
+    student &&
+      student.user_id &&
+      !INELIGIBLE_STUDENT_STATUSES.has(student.status),
+  );
 
 /**
  * Get reminder message based on escalation level
@@ -47,23 +64,31 @@ const getReminderMessage = (level, daysOverdue, amount) => {
  * - Differentiates between "due today" and various overdue levels
  * - Implements escalation mechanism for long-overdue payments
  */
-exports.sendPaymentDueReminders = async () => {
+exports.sendPaymentDueReminders = async ({ collegeId = null } = {}) => {
   const today = new Date();
   let reminderCount = 0;
   let escalationCount = 0;
 
   try {
-    // Find all students with pending installments
-    const fees = await StudentFee.find({
-      "installments.status": "PENDING"
-    }).populate("student_id");
+    // Find all students with pending installments (scoped to collegeId when provided)
+    const query = { "installments.status": "PENDING" };
+    if (collegeId) {
+      query.college_id = collegeId;
+    }
+
+    const fees = await StudentFee.find(query).populate("student_id");
+    const authoritativeFees = Array.from(
+      mapAuthoritativeFeesByStudent(fees).values(),
+    );
 
     const emailConfigCache = {};
 
-    for (const fee of fees) {
-      const student = fee.student_id;
+    for (const fee of authoritativeFees) {
+      const student = fee?.student_id;
 
-      if (!student || student.status === "DELETED") continue;
+      if (!isEligibleReminderStudent(student)) continue;
+
+      let feeModified = false;
 
       for (const installment of fee.installments) {
         if (installment.status === "PENDING") {
@@ -83,7 +108,7 @@ exports.sendPaymentDueReminders = async () => {
           // Send reminder if:
           // 1. No reminder sent yet AND payment is due today or overdue
           // 2. OR escalation level has changed (e.g., from SLIGHTLY to MODERATELY overdue)
-          // 3. OR it's been 7+ days since last reminder for critically overdue
+          // 3. OR 30+ days overdue and final notice has not been sent yet
           if (!installment.reminderSent && daysOverdue >= 0) {
             shouldSendReminder = true;
           } else if (shouldEscalate && daysOverdue > 0) {
@@ -102,8 +127,8 @@ exports.sendPaymentDueReminders = async () => {
             // Create in-app notification (always)
             await Notification.create({
               college_id: student.college_id,
-              createdBy: student._id,
-              createdByRole: "COLLEGE_ADMIN",
+              createdBy: null,
+              createdByRole: "SYSTEM",
               target: "INDIVIDUAL",
               target_users: [student.user_id],
               title,
@@ -120,7 +145,7 @@ exports.sendPaymentDueReminders = async () => {
             }
 
             // Attempt email only if SMTP is configured
-            if (emailConfigCache[collegeKey]) {
+            if (emailConfigCache[collegeKey] && student.email) {
               try {
                 await sendPaymentReminderEmail({
                   to: student.email,
@@ -149,12 +174,15 @@ exports.sendPaymentDueReminders = async () => {
               escalationCount++;
             }
 
+            feeModified = true;
             reminderCount++;
           }
         }
       }
 
-      await fee.save();
+      if (feeModified) {
+        await fee.save();
+      }
     }
 
     console.log(`Payment reminders sent: ${reminderCount}, Escalations: ${escalationCount}`);
@@ -169,11 +197,17 @@ exports.sendPaymentDueReminders = async () => {
  * Get Payment Overdue Report
  * Returns summary of overdue payments by escalation level
  */
-exports.getPaymentOverdueReport = async () => {
+exports.getPaymentOverdueReport = async ({ collegeId = null } = {}) => {
   try {
-    const fees = await StudentFee.find({
-      "installments.status": "PENDING"
-    }).populate("student_id");
+    const query = { "installments.status": "PENDING" };
+    if (collegeId) {
+      query.college_id = collegeId;
+    }
+
+    const fees = await StudentFee.find(query).populate("student_id");
+    const authoritativeFees = Array.from(
+      mapAuthoritativeFeesByStudent(fees).values(),
+    );
 
     const report = {
       DUE_TODAY: [],
@@ -187,9 +221,9 @@ exports.getPaymentOverdueReport = async () => {
       }
     };
 
-    for (const fee of fees) {
-      const student = fee.student_id;
-      if (!student || student.status === "DELETED") continue;
+    for (const fee of authoritativeFees) {
+      const student = fee?.student_id;
+      if (!isEligibleReminderStudent(student)) continue;
 
       for (const installment of fee.installments) {
         if (installment.status === "PENDING") {

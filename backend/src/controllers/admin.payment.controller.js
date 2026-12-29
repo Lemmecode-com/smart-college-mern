@@ -174,7 +174,7 @@ exports.getCollegePaymentReport = async (req, res) => {
  */
 exports.getPaymentOverdueStats = async (req, res, next) => {
   try {
-    const report = await getPaymentOverdueReport();
+    const report = await getPaymentOverdueReport({ collegeId: req.college_id });
 
     res.json({
       success: true,
@@ -194,7 +194,7 @@ exports.triggerPaymentReminders = async (req, res, next) => {
     const {
       sendPaymentDueReminders,
     } = require("../services/paymentReminder.service");
-    const result = await sendPaymentDueReminders();
+    const result = await sendPaymentDueReminders({ collegeId: req.college_id });
 
     res.json({
       success: true,

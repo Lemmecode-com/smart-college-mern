@@ -5,6 +5,7 @@ const Student = require("../models/student.model");
 const Teacher = require("../models/teacher.model");
 const User = require("../models/user.model");
 const ParentGuardian = require("../models/parentGuardian.model");
+const Department = require("../models/department.model");
 const {
   getNotificationVisibilityQuery,
   getReadNotificationIds,
@@ -245,8 +246,24 @@ exports.createTeacherNotification = async (req, res, next) => {
     }
 
     // Validate granular targeting fields
-    if (effectiveTarget === "DEPARTMENT" && !target_department) {
-      throw new AppError("target_department is required when target is DEPARTMENT", 400, "MISSING_TARGET_DEPARTMENT");
+    let validatedDepartmentId;
+    if (effectiveTarget === "DEPARTMENT") {
+      if (!target_department) {
+        throw new AppError("target_department is required when target is DEPARTMENT", 400, "MISSING_TARGET_DEPARTMENT");
+      }
+      if (!mongoose.Types.ObjectId.isValid(target_department)) {
+        throw new AppError("Invalid target_department", 400, "INVALID_TARGET_DEPARTMENT");
+      }
+      const department = await Department.findOne({
+        _id: target_department,
+        college_id: req.college_id,
+      })
+        .select("_id")
+        .lean();
+      if (!department) {
+        throw new AppError("Selected department does not belong to this college", 403, "INVALID_TARGET_DEPARTMENT");
+      }
+      validatedDepartmentId = department._id;
     }
 
     const notification = await Notification.create({
@@ -260,8 +277,8 @@ exports.createTeacherNotification = async (req, res, next) => {
       priority: priority || "NORMAL",
       actionUrl,
       expiresAt,
-      target_department,
-      target_users
+      target_department: validatedDepartmentId,
+      target_users: undefined,
     });
 
     ApiResponse.created(res, {
@@ -591,22 +608,29 @@ exports.getAdminNotifications = async (req, res, next) => {
     const staffNotifications = [];
     const enquiryNotifications = [];
 
+    const STAFF_ALL_READER_ROLES = new Set(["PRINCIPAL", "ACCOUNTANT", "EXAM_COORDINATOR"]);
+
     notifications.forEach((n) => {
       const creatorIdStr = n.createdBy ? String(n.createdBy._id || n.createdBy) : null;
+      const isTargetedToSelf =
+        Array.isArray(n.target_users) &&
+        n.target_users.some((u) => u.toString() === req.user.id);
       const isTargetedSystemEnquiry =
         n.createdByRole === "SYSTEM" &&
         n.type === "ENQUIRY" &&
-        Array.isArray(n.target_users) &&
-        n.target_users.some((u) => u.toString() === req.user.id);
+        isTargetedToSelf;
       if (isTargetedSystemEnquiry) {
         // Step 8A: SYSTEM enquiry alerts addressed to this user.
         myNotifications.push(n);
         enquiryNotifications.push(n);
+      } else if (n.createdByRole === "SYSTEM" && isTargetedToSelf) {
+        // System alerts (e.g. FEE dispute/mismatch alerts to ACCOUNTANT)
+        myNotifications.push(n);
       } else if (
         n.createdByRole === "COLLEGE_ADMIN" &&
         (creatorIdStr === req.user.id ||
-          (Array.isArray(n.target_users) &&
-            n.target_users.some((u) => u.toString() === req.user.id)))
+          isTargetedToSelf ||
+          (n.target === "ALL" && STAFF_ALL_READER_ROLES.has(req.user.role)))
       ) {
         myNotifications.push(n);
       } else if (n.createdByRole === "TEACHER") {
@@ -706,6 +730,7 @@ exports.updateNotification = async (req, res, next) => {
 
     // Ownership + role check
     if (
+      !notification.createdBy ||
       notification.createdBy.toString() !== req.user.id ||
       notification.createdByRole !== req.user.role
     ) {
@@ -767,6 +792,7 @@ exports.deleteNotification = async (req, res, next) => {
     }
 
     if (
+      !notification.createdBy ||
       notification.createdBy.toString() !== req.user.id ||
       notification.createdByRole !== req.user.role
     ) {

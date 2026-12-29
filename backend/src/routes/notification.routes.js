@@ -59,9 +59,17 @@ router.post(
 router.get(
   "/admin/read",
   auth,
-  // Step 8A: ADMISSION_OFFICER added — visibility service restricts this
-  // role to SYSTEM enquiry alerts addressed to them only.
-  role(ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL, ROLE.ADMISSION_OFFICER),
+  // Role-specific visibility is enforced inside notificationVisibility.service:
+  // ADMISSION_OFFICER -> targeted SYSTEM enquiry alerts only;
+  // ACCOUNTANT / EXAM_COORDINATOR -> targeted INDIVIDUAL + college-wide ALL;
+  // PRINCIPAL -> college-wide ALL + targeted alerts + TEACHER notices.
+  role(
+    ROLE.COLLEGE_ADMIN,
+    ROLE.PRINCIPAL,
+    ROLE.ADMISSION_OFFICER,
+    ROLE.ACCOUNTANT,
+    ROLE.EXAM_COORDINATOR,
+  ),
   collegeMiddleware,
   getAdminNotifications,
 );
@@ -90,12 +98,17 @@ router.get(
   getStudentNotifications,
 );
 
-// Admin
+// Admin / Staff read-only inbox count
 router.get(
   "/count/admin",
   auth,
-  // Step 8A: ADMISSION_OFFICER added (same visibility restriction).
-  role(ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL, ROLE.ADMISSION_OFFICER),
+  role(
+    ROLE.COLLEGE_ADMIN,
+    ROLE.PRINCIPAL,
+    ROLE.ADMISSION_OFFICER,
+    ROLE.ACCOUNTANT,
+    ROLE.EXAM_COORDINATOR,
+  ),
   collegeMiddleware,
   getAdminNotificationCount,
 );

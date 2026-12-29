@@ -312,9 +312,25 @@ async function getActiveStudentFee(studentId, collegeId, options = {}) {
 }
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
+const IST_TIMEZONE = "Asia/Kolkata";
+const istDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: IST_TIMEZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function toIstUtcMidnight(date) {
+  const parts = istDateFormatter.formatToParts(date);
+  const year = Number(parts.find((p) => p.type === "year")?.value);
+  const month = Number(parts.find((p) => p.type === "month")?.value);
+  const day = Number(parts.find((p) => p.type === "day")?.value);
+  return Date.UTC(year, month - 1, day);
+}
 
 /**
- * Returns whole calendar days elapsed since `dueDate` relative to `referenceDate`.
+ * Returns whole calendar days elapsed since `dueDate` relative to `referenceDate`
+ * in Asia/Kolkata calendar days.
  * Negative => future due date (not yet due), 0 => due today, >= 1 => days overdue.
  */
 function getDueDayDiff(dueDate, referenceDate = new Date()) {
@@ -323,8 +339,8 @@ function getDueDayDiff(dueDate, referenceDate = new Date()) {
   const ref = referenceDate instanceof Date ? referenceDate : new Date(referenceDate);
   if (Number.isNaN(due.getTime()) || Number.isNaN(ref.getTime())) return null;
 
-  const dueMidnight = new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime();
-  const refMidnight = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate()).getTime();
+  const dueMidnight = toIstUtcMidnight(due);
+  const refMidnight = toIstUtcMidnight(ref);
   return Math.round((refMidnight - dueMidnight) / MS_PER_DAY);
 }
 

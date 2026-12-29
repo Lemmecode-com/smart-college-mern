@@ -993,6 +993,8 @@ function AppContent({
                       "COLLEGE_ADMIN",
                       "ADMISSION_OFFICER",
                       "PRINCIPAL",
+                      "ACCOUNTANT",
+                      "EXAM_COORDINATOR",
                     ]}
                   >
                     <NotificationListPage role="college-admin" />
@@ -1010,6 +1012,8 @@ function AppContent({
                       "STUDENT",
                       "SUPER_ADMIN",
                       "PRINCIPAL",
+                      "ACCOUNTANT",
+                      "EXAM_COORDINATOR",
                       "HOD",
                       "PARENT_GUARDIAN",
                     ]}
