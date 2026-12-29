@@ -80,7 +80,7 @@ export const DAY_MAP = {
   6: "SAT",
 };
 
-const DAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+const DAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
 const DAY_NAMES = [
   "Monday",
   "Tuesday",
@@ -88,7 +88,6 @@ const DAY_NAMES = [
   "Thursday",
   "Friday",
   "Saturday",
-  "Sunday",
 ];
 const ALL_DAYS = DAYS;
 const DAY_NAMES_FULL = DAY_NAMES;
@@ -147,11 +146,11 @@ const getCurrentWeekDateRange = () => {
   const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
   const monday = new Date(today);
   monday.setDate(today.getDate() + mondayOffset);
-  const sunday = new Date(monday);
-  sunday.setDate(monday.getDate() + 6);
+  const saturday = new Date(monday);
+  saturday.setDate(monday.getDate() + 5);
   return {
     startDate: toLocalDateStr(monday),
-    endDate: toLocalDateStr(sunday),
+    endDate: toLocalDateStr(saturday),
   };
 };
 
@@ -339,11 +338,20 @@ export default function StudentTimetable() {
 
       // First, fetch the student's timetable to get the timetable ID
       const timetableRes = await api.get("/timetable/student");
-      // ApiResponse wraps as { success, message, data: { slots, count } }
+      // ApiResponse wraps as { success, message, data: { slots, count, timetableId } }
       const responseData = timetableRes.data?.data || timetableRes.data || {};
       const allSlots = responseData.slots || responseData || [];
 
-      if (!allSlots || allSlots.length === 0) {
+      const firstSlot = Array.isArray(allSlots)
+        ? allSlots.find((s) => s.timetable_id)
+        : null;
+      const tId =
+        responseData.timetableId ||
+        (typeof firstSlot?.timetable_id === "object"
+          ? firstSlot?.timetable_id?._id
+          : firstSlot?.timetable_id);
+
+      if (!tId && (!allSlots || allSlots.length === 0)) {
         // No timetable available yet
         setWeekly({});
         setTodaySlots([]);
@@ -354,13 +362,6 @@ export default function StudentTimetable() {
         setLoading(false);
         return;
       }
-
-      // Extract timetable ID
-      const firstSlot = allSlots.find((s) => s.timetable_id);
-      const tId =
-        typeof firstSlot?.timetable_id === "object"
-          ? firstSlot?.timetable_id?._id
-          : firstSlot?.timetable_id;
 
       if (!tId) {
         // Fallback to old format if no timetable ID found
@@ -1589,7 +1590,7 @@ const componentStyles = `
 
   .st-day-selector {
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 0.6rem;
   }
   .st-day-card {

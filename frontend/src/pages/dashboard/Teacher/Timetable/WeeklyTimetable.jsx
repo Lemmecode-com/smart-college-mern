@@ -52,6 +52,32 @@ const parseLocalDate = (dateStr) => {
   return new Date(y, m - 1, d); // month is 0-indexed
 };
 
+const getCurrentMonToSatRange = () => {
+  const today = new Date();
+  const dayOfWeek = today.getDay();
+  const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  const monday = new Date(today);
+  monday.setDate(today.getDate() + mondayOffset);
+  const saturday = new Date(monday);
+  saturday.setDate(monday.getDate() + 5);
+  return {
+    startDate: toLocalDateStr(monday),
+    endDate: toLocalDateStr(saturday),
+  };
+};
+
+const formatWeekSpanLabel = (startStr, endStr) => {
+  const start = parseLocalDate(startStr);
+  const end = parseLocalDate(endStr);
+  const startMonth = start.toLocaleDateString("en-US", { month: "short" });
+  const endMonth = end.toLocaleDateString("en-US", { month: "short" });
+  const endYear = end.toLocaleDateString("en-US", { year: "numeric" });
+  if (startMonth === endMonth) {
+    return `${startMonth} ${start.getDate()} - ${end.getDate()}, ${endYear}`;
+  }
+  return `${startMonth} ${start.getDate()} - ${endMonth} ${end.getDate()}, ${endYear}`;
+};
+
 // Brand Color Palette
 const BRAND_COLORS = {
   primary: {
@@ -245,22 +271,8 @@ export default function WeeklyTimetable() {
   });
   const [assigningSubstitute, setAssigningSubstitute] = useState(false);
 
-  // Date range state for navigation
-  const [dateRange, setDateRange] = useState(() => {
-    const today = new Date();
-    const dayOfWeek = today.getDay();
-    const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-    const monday = new Date(today);
-    monday.setDate(today.getDate() + mondayOffset);
-
-    const sunday = new Date(monday);
-    sunday.setDate(monday.getDate() + 6);
-
-    return {
-      startDate: toLocalDateStr(monday),
-      endDate: toLocalDateStr(sunday),
-    };
-  });
+  // Date range state for navigation (Monday to Saturday)
+  const [dateRange, setDateRange] = useState(() => getCurrentMonToSatRange());
 
   // Tooltip state
   const [showTooltip, setShowTooltip] = useState(false);
@@ -548,17 +560,19 @@ export default function WeeklyTimetable() {
   };
 
   /* ================= REFRESH WEEKLY ================= */
-  const refreshWeekly = async () => {
+  const refreshWeekly = async (targetWeekStart = dateRange.startDate) => {
     try {
       if (!timetableId) {
         const res = await api.get("/timetable/weekly");
         setWeekly(res.data.weekly || {});
         setHolidays(res.data?.holidays || {});
       } else {
+        const params = new URLSearchParams();
+        if (includeArchived) params.set("includeArchived", "true");
+        if (targetWeekStart) params.set("weekStartDate", targetWeekStart);
+        const qs = params.toString();
         const res = await api.get(
-          `/timetable/${timetableId}/weekly${
-            includeArchived ? "?includeArchived=true" : ""
-          }`
+          `/timetable/${timetableId}/weekly${qs ? `?${qs}` : ""}`,
         );
         setTimetable(res.data?.timetable || null);
         setWeekly(res.data?.weekly || {});
@@ -700,33 +714,12 @@ export default function WeeklyTimetable() {
   };
 
   const goToCurrentWeek = async () => {
-    const today = new Date();
-    const dayOfWeek = today.getDay();
-    const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-    const monday = new Date(today);
-    monday.setDate(today.getDate() + mondayOffset);
-
-    const sunday = new Date(monday);
-    sunday.setDate(monday.getDate() + 6);
-
-    const newStartStr = toLocalDateStr(monday);
-    const newEndStr = toLocalDateStr(sunday);
+    const { startDate: newStartStr, endDate: newEndStr } = getCurrentMonToSatRange();
     setDateRange({ startDate: newStartStr, endDate: newEndStr });
     await fetchScheduleForDateRange(newStartStr, newEndStr);
   };
 
-  const formatDateRange = () => {
-    const start = parseLocalDate(dateRange.startDate);
-    const end = parseLocalDate(dateRange.endDate);
-    const startMonth = start.toLocaleDateString("en-US", { month: "short" });
-    const endMonth = end.toLocaleDateString("en-US", { month: "short" });
-    const endYear = end.toLocaleDateString("en-US", { year: "numeric" });
-
-    if (startMonth === endMonth) {
-      return `${startMonth} ${start.getDate()} - ${end.getDate()}, ${endYear}`;
-    }
-    return `${startMonth} ${start.getDate()} - ${endMonth} ${end.getDate()}, ${endYear}`;
-  };
+  const formatDateRange = () => formatWeekSpanLabel(dateRange.startDate, dateRange.endDate);
 
   /* ================= AUTO SET TEACHER ================= */
   useEffect(() => {
@@ -785,6 +778,7 @@ export default function WeeklyTimetable() {
       const payload = {
         ...form,
         room: form.room ? form.room.trim().toUpperCase() : "",
+        weekStartDate: dateRange.startDate,
       };
       if (editSlot) {
         await api.put(`/timetable/slot/${editSlot._id}`, payload);
@@ -956,6 +950,7 @@ export default function WeeklyTimetable() {
             api.put(`/timetable/slot/${slot._id}`, {
               startTime: newStart,
               endTime: newEnd,
+              weekStartDate: dateRange.startDate,
             }),
           ),
         );
@@ -997,7 +992,9 @@ export default function WeeklyTimetable() {
 
   const confirmDeleteSlot = async () => {
     try {
-      await api.delete(`/timetable/slot/${confirmModal.slotId}`);
+      await api.delete(`/timetable/slot/${confirmModal.slotId}`, {
+        params: { weekStartDate: dateRange.startDate },
+      });
       toast.success("Slot deleted successfully!", { position: "top-right", autoClose: 3000, icon: <FaCheckCircle /> });
       if (hasNavigatedWeek) {
         await fetchScheduleForDateRange(dateRange.startDate, dateRange.endDate);

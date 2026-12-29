@@ -15,6 +15,9 @@ const AppError = require("../utils/AppError");
 const ApiResponse = require("../utils/ApiResponse");
 const { getNotificationVisibilityQuery } = require("../services/notificationVisibility.service");
 const { parseLocalDateSafe, getDayName } = require("../utils/date.utils");
+const {
+  filterSlotsForDateAcrossTimetables,
+} = require("../utils/timetableWeek.util");
 const { getActiveStudentFee } = require("../services/studentFee.service");
 
 const aggregateDepartmentDistribution = async (Model, collegeId) => {
@@ -213,13 +216,16 @@ exports.studentDashboard = async (req, res, next) => {
         }
 
         const matchingTimetables = await Timetable.find(timetableQuery)
-          .select("_id semester academicYear division")
+          .select("_id semester academicYear division customizedWeeks")
           .lean();
 
         const timetableIds = matchingTimetables.map((t) => t._id);
+        const customWeeksByTt = new Map(
+          matchingTimetables.map((t) => [String(t._id), t.customizedWeeks || []]),
+        );
 
         if (timetableIds.length > 0) {
-          const todaySlots = await TimetableSlot.find({
+          const allTodaySlots = await TimetableSlot.find({
             college_id: collegeId,
             day: dayName,
             timetable_id: { $in: timetableIds },
@@ -227,8 +233,14 @@ exports.studentDashboard = async (req, res, next) => {
             .populate("subject_id", "name code")
             .populate("teacher_id", "name")
             .sort({ startTime: 1 })
-            .limit(20)
+            .limit(40)
             .lean();
+
+          const todaySlots = filterSlotsForDateAcrossTimetables(
+            allTodaySlots,
+            today,
+            customWeeksByTt,
+          ).slice(0, 20);
 
           return todaySlots.map((slot) => ({
             subject: slot.subject_id?.name || "No Subject",

@@ -3,6 +3,7 @@ const Timetable = require("../models/timetable.model");
 const TimetableException = require("../models/timetableException.model");
 const Leave = require("../models/leave.model");
 const { parseLocalDateSafe } = require("../utils/date.utils");
+const { normalizeWeekStartDate } = require("../utils/timetableWeek.util");
 
 
 /**
@@ -45,6 +46,7 @@ async function findTeacherConflictSlot({
   academicYear,
   semester,
   excludeSlotId = null,
+  weekStartDate = null,
 }) {
   const slotQuery = {
     college_id: collegeId,
@@ -65,7 +67,7 @@ async function findTeacherConflictSlot({
   // 1️⃣ Candidate overlapping slots for this teacher/day/time (tenant-isolated).
   //    find() auto-casts string ObjectIds, unlike aggregation $match.
   const candidateSlots = await TimetableSlot.find(slotQuery).select(
-    "timetable_id",
+    "timetable_id weekStartDate",
   );
   if (candidateSlots.length === 0) return null;
 
@@ -75,7 +77,7 @@ async function findTeacherConflictSlot({
     ...new Set(candidateSlots.map((s) => s.timetable_id)),
   ];
 
-  const conflictingTimetable = await Timetable.findOne({
+  const matchingTimetables = await Timetable.find({
     _id: { $in: timetableIds },
     college_id: collegeId,
     academicYear,
@@ -83,14 +85,40 @@ async function findTeacherConflictSlot({
     status: { $in: ["DRAFT", "PUBLISHED"] },
   });
 
-  if (!conflictingTimetable) return null;
+  const ttList = Array.isArray(matchingTimetables)
+    ? matchingTimetables
+    : matchingTimetables
+      ? [matchingTimetables]
+      : [];
+  if (ttList.length === 0) return null;
 
-  // 3️⃣ Return a representative conflicting slot for the caller.
-  const matchId = String(conflictingTimetable._id);
-  return (
-    candidateSlots.find((s) => String(s.timetable_id) === matchId) ||
-    candidateSlots[0]
-  );
+  const targetWeek = normalizeWeekStartDate(weekStartDate);
+  const ttById = new Map(ttList.map((tt) => [String(tt._id), tt]));
+
+  // 3️⃣ When checking a specific week, ignore slots belonging solely to OTHER weeks
+  //    (or legacy slots for timetables where targetWeek has already been customized).
+  for (const candidate of candidateSlots) {
+    const tt = ttById.get(String(candidate.timetable_id));
+    if (!tt) continue;
+
+    if (!targetWeek) {
+      return candidate;
+    }
+
+    if (candidate.weekStartDate) {
+      if (candidate.weekStartDate === targetWeek) {
+        return candidate;
+      }
+      continue;
+    }
+
+    const customWeeks = Array.isArray(tt.customizedWeeks) ? tt.customizedWeeks : [];
+    if (!customWeeks.includes(targetWeek)) {
+      return candidate;
+    }
+  }
+
+  return null;
 }
 
 exports.findTeacherConflictSlot = findTeacherConflictSlot;
@@ -116,7 +144,7 @@ exports.checkTeacherConflict = async (
       .toLocaleDateString("en-US", { weekday: "short" })
       .toUpperCase();
 
-    // Check regular timetable slots (scoped to active academic context)
+    // Check regular timetable slots (scoped to active academic context and week)
     const slotConflict = await findTeacherConflictSlot({
       collegeId,
       teacherId,
@@ -125,6 +153,7 @@ exports.checkTeacherConflict = async (
       endTime,
       academicYear,
       semester,
+      weekStartDate: normalizeWeekStartDate(dateObj),
     });
 
     if (slotConflict) {

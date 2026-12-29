@@ -41,7 +41,8 @@ class ScheduleCache {
    * @returns {string} Cache key
    */
   generateKey(timetableId, startDate, endDate, type = "schedule") {
-    return `${type}:${timetableId.toString()}:${startDate}:${endDate}`;
+    const safeType = String(type || "schedule").replace(/:/g, "_");
+    return `${safeType}:${timetableId.toString()}:${startDate}:${endDate}`;
   }
 
   /**
@@ -123,10 +124,12 @@ class ScheduleCache {
       const keysToDelete = [];
 
       for (const key of this.cache.keys()) {
-        // Use exact matching with colon delimiter to avoid partial matches
-        // Key format: type:timetableId:startDate:endDate
+        // Key format: type:timetableId:startDate:endDate (also match timetableId segment defensively)
         const parts = key.split(":");
-        if (parts[1] === timetableIdStr) {
+        if (
+          parts[1] === timetableIdStr ||
+          (parts.length >= 4 && parts[parts.length - 3] === timetableIdStr)
+        ) {
           keysToDelete.push(key);
         }
       }

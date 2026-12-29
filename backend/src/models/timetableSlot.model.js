@@ -87,6 +87,13 @@ const TimetableSlotSchema = new mongoose.Schema(
       required: false,
       index: true,
     },
+
+    // Monday date ("YYYY-MM-DD") for week-specific schedules; null means legacy/default template
+    weekStartDate: {
+      type: String,
+      default: null,
+      index: true,
+    },
   },
   { timestamps: true },
 );

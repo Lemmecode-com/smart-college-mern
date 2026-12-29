@@ -760,7 +760,7 @@ if (loadingDepartments) {
                             name="department_id"
                             value={formData.department_id}
                             onChange={handleChange}
-                            className="form-control"
+                            className="form-select"
                             required
                           >
                             <option value="">Select department</option>
@@ -791,7 +791,7 @@ if (loadingDepartments) {
                             name="course_id"
                             value={formData.course_id}
                             onChange={handleChange}
-                            className="form-control"
+                            className="form-select"
                             disabled={!formData.department_id}
                             required
                           >
@@ -900,7 +900,7 @@ if (loadingDepartments) {
                             name="semester"
                             value={formData.semester}
                             onChange={handleChange}
-                            className="form-control"
+                            className="form-select"
                             required
                           >
                             <option value="">Select semester</option>
@@ -1413,7 +1413,7 @@ if (loadingDepartments) {
                             name="subjectType"
                             value={formData.subjectType}
                             onChange={handleChange}
-                            className="form-control"
+                            className="form-select"
                             required
                           >
                             <option value="">Select subject type</option>
@@ -1834,7 +1834,9 @@ if (loadingDepartments) {
   /* ================= SUBJECT DETAILS ================= */
 
   .subject-details-body
-  .add-subject-field > .form-control {
+  .add-subject-field > .form-control,
+  .subject-details-body
+  .add-subject-field > .form-select {
     width: 100% !important;
   }
 
@@ -1844,7 +1846,10 @@ if (loadingDepartments) {
 
   .subject-details-body
   .subject-name-column
-  .add-subject-field > .form-control {
+  .add-subject-field > .form-control,
+  .subject-details-body
+  .subject-name-column
+  .add-subject-field > .form-select {
     margin-top: 2.143rem !important;
   }
 
@@ -1853,7 +1858,10 @@ if (loadingDepartments) {
 
   .exam-marks-body
   .exam-field-no-helper
-  .add-subject-field > .form-control {
+  .add-subject-field > .form-control,
+  .exam-marks-body
+  .exam-field-no-helper
+  .add-subject-field > .form-select {
     margin-top: 2.1rem !important;
   }
 
@@ -2060,10 +2068,16 @@ if (loadingDepartments) {
 
   /* Inputs */
 
-  .add-subject-page .form-control {
+  .add-subject-page .form-control,
+  .add-subject-page .form-select {
     min-height: 46px !important;
     font-size: 0.9rem !important;
     border-radius: 10px !important;
+  }
+
+  .add-subject-page .form-select {
+    padding-right: 2.25rem !important;
+    cursor: pointer;
   }
 
 
@@ -2342,13 +2356,19 @@ if (loadingDepartments) {
      INPUTS / SELECTS
      ===================================================== */
 
-  .add-subject-page .form-control {
+  .add-subject-page .form-control,
+  .add-subject-page .form-select {
     width: 100% !important;
     min-height: 43px !important;
     padding: 0.62rem 0.75rem !important;
     font-size: 0.82rem !important;
     border-radius: 9px !important;
     box-sizing: border-box !important;
+  }
+
+  .add-subject-page .form-select {
+    padding-right: 2.25rem !important;
+    cursor: pointer;
   }
 
 
@@ -2872,7 +2892,8 @@ if (loadingDepartments) {
               font-size: 0.78rem !important;
             }
 
-            .add-subject-page .form-control {
+            .add-subject-page .form-control,
+            .add-subject-page .form-select {
               min-height: 42px !important;
               padding: 0.6rem 0.8rem !important;
               font-size: 0.85rem !important;
@@ -2880,7 +2901,13 @@ if (loadingDepartments) {
               border-color: #DCE3EA !important;
             }
 
-            .add-subject-page .form-control:focus {
+            .add-subject-page .form-select {
+              padding-right: 2.25rem !important;
+              cursor: pointer;
+            }
+
+            .add-subject-page .form-control:focus,
+            .add-subject-page .form-select:focus {
               border-color: #22B8E6 !important;
               box-shadow: 0 0 0 3px rgba(34, 184, 230, 0.15) !important;
             }

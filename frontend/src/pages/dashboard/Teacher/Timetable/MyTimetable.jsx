@@ -289,9 +289,11 @@ export default function MyTimetable() {
 
       const weeklyData = res.data.weekly || {};
       const allSlots = Object.values(weeklyData).flat();
-      const currentTimetableIds = [...new Set(allSlots
+      const slotTimetableIds = allSlots
         .map((slot) => typeof slot.timetable_id === "string" ? slot.timetable_id : slot.timetable_id?._id)
-        .filter(Boolean))];
+        .filter(Boolean);
+      const responseTimetableIds = Array.isArray(res.data?.timetableIds) ? res.data.timetableIds : [];
+      const currentTimetableIds = [...new Set([...slotTimetableIds, ...responseTimetableIds])];
       const firstAssignedSlot = allSlots.find((slot) => slot.timetable_id);
       if (currentTimetableIds.length > 0) {
         const currentTimetableId = currentTimetableIds[0];

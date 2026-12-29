@@ -8,6 +8,10 @@ const {
 } = require("../utils/date.utils");
 const { cache: scheduleCache } = require("./scheduleCache.service");
 const { getYearLabelForSemester } = require("../utils/yearLabels");
+const {
+  normalizeWeekStartDate,
+  filterSlotsForWeek,
+} = require("../utils/timetableWeek.util");
 
 /**
  * TIMETABLE SCHEDULE SERVICE
@@ -381,7 +385,7 @@ exports.generateSchedule = async (
     // Generate cache key (keep template-included weekly management view separate)
     const startStr = formatDate(startDate);
     const endStr = formatDate(endDate);
-    const scopeKey = `${collegeId || "global"}${options?.includeHolidayTemplateSlots ? ":withTemplate" : ""}`;
+    const scopeKey = `${collegeId || "global"}${options?.includeHolidayTemplateSlots ? "_withTemplate" : ""}`;
     const cacheKey = scheduleCache.generateKey(timetableId, startStr, endStr, scopeKey);
 
     // Check cache first
@@ -499,6 +503,11 @@ exports.generateSchedule = async (
     for (const date of dates) {
       const dateStr = formatDate(date);
       const dayName = getDayName(date);
+      const weekSlots = filterSlotsForWeek(
+        allSlots,
+        normalizeWeekStartDate(date),
+        timetable.customizedWeeks,
+      );
       const isWorking = isWorkingDay(date, timetable.workingDays);
       const dateExceptions = exceptionsByDate.get(dateStr) || [];
 
@@ -516,7 +525,7 @@ exports.generateSchedule = async (
 
         const regularSlotsForHoliday =
           includeTemplateSlots && isWorking && isWithinPeriod
-            ? getSlotsForDay(dayName, allSlots).map((slot) => {
+            ? getSlotsForDay(dayName, weekSlots).map((slot) => {
                 const slotExceptions =
                   exceptionsBySlot.get(slot._id.toString()) || [];
                 return applyExceptionsToSlot(
@@ -590,8 +599,8 @@ exports.generateSchedule = async (
         continue;
       }
 
-      // It's a working day - get regular slots
-      const daySlots = getSlotsForDay(dayName, allSlots);
+      // It's a working day - get regular slots for this week
+      const daySlots = getSlotsForDay(dayName, weekSlots);
 
       if (daySlots.length === 0) {
         // No slots scheduled for this day

@@ -15,6 +15,9 @@ const DocumentConfig = require("../models/documentConfig.model");
 const AppError = require("../utils/AppError");
 const ApiResponse = require("../utils/ApiResponse");
 const {
+  filterSlotsForDateAcrossTimetables,
+} = require("../utils/timetableWeek.util");
+const {
   STUDENT_STATUS,
   REGISTRATION_PAYMENT_STATUS,
   STUDENT_REGISTRATION_FEE_STATUS,
@@ -1066,13 +1069,16 @@ exports.getMyFullProfile = async (req, res, next) => {
       }
 
       const timetables = await Timetable.find(timetableFilters)
-        .select("_id semester")
+        .select("_id semester customizedWeeks")
         .limit(20);
 
       const timetableIds = timetables.map((t) => t._id);
+      const customWeeksByTt = new Map(
+        timetables.map((t) => [String(t._id), t.customizedWeeks || []]),
+      );
 
       if (timetableIds.length > 0) {
-        todaysTimetable = await TimetableSlot.find({
+        const rawSlots = await TimetableSlot.find({
           college_id: student.college_id,
           day: dayName,
           timetable_id: { $in: timetableIds },
@@ -1080,7 +1086,13 @@ exports.getMyFullProfile = async (req, res, next) => {
           .populate("subject_id", "name code")
           .populate("teacher_id", "name")
           .sort({ startTime: 1 })
-          .limit(10);
+          .limit(30);
+
+        todaysTimetable = filterSlotsForDateAcrossTimetables(
+          rawSlots,
+          today,
+          customWeeksByTt,
+        ).slice(0, 10);
       }
     } catch (timetableError) {
       todaysTimetable = [];

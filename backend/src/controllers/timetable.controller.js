@@ -13,6 +13,7 @@ const {
   getValidDatesForSlot,
   getDayName,
   parseLocalDateSafe,
+  formatDate,
 } = require("../utils/date.utils");
 const teacherService = require("../services/teacher.service");
 const timetableScheduleService = require("../services/timetableSchedule.service");
@@ -20,6 +21,11 @@ const ApiResponse = require("../utils/ApiResponse");
 const { assertTimetableMutable } = require("../utils/timetableLifecycle.util");
 const logger = require("../utils/logger");
 const { cache: scheduleCache } = require("../services/scheduleCache.service");
+const {
+  normalizeWeekStartDate,
+  filterSlotsForWeek,
+  filterSlotsForDateAcrossTimetables,
+} = require("../utils/timetableWeek.util");
 
 /**
  * Safely invalidate schedule cache for a timetable without throwing errors
@@ -806,7 +812,7 @@ exports.getWeeklyTimetableForTeacher = async (req, res) => {
       .populate("teacher_id", "name")
       .populate({
         path: "timetable_id",
-        select: "name semester academicYear status division course_id",
+        select: "name semester academicYear status division course_id customizedWeeks",
         match: { status: "PUBLISHED" },
         populate: {
           path: "course_id",
@@ -847,7 +853,7 @@ exports.getWeeklyTimetableForTeacher = async (req, res) => {
     sunday.setDate(monday.getDate() + 6);
     sunday.setHours(23, 59, 59, 999);
 
-    // Get all timetable IDs this teacher is assigned to
+    // Get all timetable IDs this teacher is assigned to (across all weeks)
     const timetableIds = [
       ...new Set(
         slots
@@ -855,6 +861,13 @@ exports.getWeeklyTimetableForTeacher = async (req, res) => {
           .map((s) => s.timetable_id._id.toString()),
       ),
     ];
+
+    // Scope displayed weekly slots to the current week (YYYY-MM-DD Monday)
+    const currentWeekMondayStr = formatDate(monday);
+    const currentWeekSlots = filterSlotsForDateAcrossTimetables(
+      slotsWithYearLabel.filter((s) => s.timetable_id),
+      currentWeekMondayStr,
+    );
 
     // Fetch exceptions for this week
     const TimetableExceptionModel = require("../models/timetableException.model");
@@ -894,7 +907,7 @@ exports.getWeeklyTimetableForTeacher = async (req, res) => {
       SAT: [],
     };
 
-    slotsWithYearLabel.forEach((slot) => {
+    currentWeekSlots.forEach((slot) => {
       if (!slot.timetable_id) return; // draft filtered here
 
       // Add exception data to slot if exists
@@ -942,6 +955,7 @@ exports.getWeeklyTimetableForTeacher = async (req, res) => {
       res,
       {
         weekly,
+        timetableIds,
         weekRange: {
           start: monday.toISOString().split("T")[0],
           end: sunday.toISOString().split("T")[0],
@@ -977,7 +991,7 @@ exports.getStudentTimetable = async (req, res) => {
       .populate("course_id", "name code")
       .populate({
         path: "timetable_id",
-        select: "semester academicYear status division",
+        select: "semester academicYear status division customizedWeeks",
         match: { status: "PUBLISHED" },
       })
       .sort({ day: 1, startTime: 1 });
@@ -1004,7 +1018,13 @@ exports.getStudentTimetable = async (req, res) => {
     sunday.setDate(monday.getDate() + 6);
     sunday.setHours(23, 59, 59, 999);
 
-    // Get matching timetable IDs for exception lookup
+    const currentWeekMondayStr = formatDate(monday);
+    const currentWeekFilteredSlots = filterSlotsForDateAcrossTimetables(
+      filteredSlots,
+      currentWeekMondayStr,
+    );
+
+    // Get matching timetable IDs across all weeks (so students can navigate weeks even if current week is empty)
     const timetableIds = [
       ...new Set(
         filteredSlots
@@ -1012,6 +1032,25 @@ exports.getStudentTimetable = async (req, res) => {
           .map((s) => s.timetable_id._id.toString()),
       ),
     ];
+
+    let primaryTimetableId = timetableIds[0] || null;
+    if (!primaryTimetableId) {
+      const ttQuery = {
+        college_id: req.college_id,
+        department_id: student.department_id,
+        course_id: student.course_id,
+        semester: student.currentSemester,
+        academicYear: student.currentAcademicYear,
+        status: "PUBLISHED",
+      };
+      if (student.division) {
+        ttQuery.$or = [{ division: student.division }, { division: null }];
+      }
+      const matchedTt = await Timetable.findOne(ttQuery).select("_id").lean();
+      if (matchedTt?._id) {
+        primaryTimetableId = String(matchedTt._id);
+      }
+    }
 
     // Fetch exceptions for this week
     const TimetableExceptionModel = require("../models/timetableException.model");
@@ -1043,7 +1082,7 @@ exports.getStudentTimetable = async (req, res) => {
     });
 
     // Attach exception data to each slot
-    const slotsWithExceptions = filteredSlots.map((slot) => {
+    const slotsWithExceptions = currentWeekFilteredSlots.map((slot) => {
       const slotObj = slot.toObject();
       const dayExceptions = exceptionsByDay[slot.day] || [];
 
@@ -1069,6 +1108,7 @@ exports.getStudentTimetable = async (req, res) => {
       {
         slots: slotsWithExceptions,
         count: slotsWithExceptions.length,
+        timetableId: primaryTimetableId,
       },
       "Student timetable fetched successfully",
     );
@@ -1216,20 +1256,25 @@ exports.getWeeklyTimetableById = async (req, res) => {
       }
     }
 
-    const slots = await TimetableSlot.find({
+    const allSlots = await TimetableSlot.find({
       timetable_id: timetable._id,
     })
       .populate("subject_id", "name")
       .populate("teacher_id", "name");
 
-    // Load current week's approved/completed exceptions so initial render matches date-range view
-    const today = new Date();
-    const dayOfWeek = today.getDay();
+    // Load target week's slots & approved/completed exceptions so initial render matches date-range view
+    const requestedWeekStart = req.query.weekStartDate
+      ? normalizeWeekStartDate(req.query.weekStartDate)
+      : null;
+    const baseDate = requestedWeekStart
+      ? parseLocalDateSafe(requestedWeekStart)
+      : new Date();
+    const dayOfWeek = baseDate.getDay();
     const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
     const monday = new Date(
-      today.getFullYear(),
-      today.getMonth(),
-      today.getDate() + mondayOffset,
+      baseDate.getFullYear(),
+      baseDate.getMonth(),
+      baseDate.getDate() + mondayOffset,
       0,
       0,
       0,
@@ -1245,9 +1290,15 @@ exports.getWeeklyTimetableById = async (req, res) => {
       999,
     );
 
-    const { formatDate } = require("../utils/date.utils");
     const { applyExceptionsToSlot } = require("../services/timetableSchedule.service");
     const TimetableExceptionModel = require("../models/timetableException.model");
+
+    const targetWeekMonStr = formatDate(monday);
+    const slots = filterSlotsForWeek(
+      allSlots,
+      targetWeekMonStr,
+      timetable.customizedWeeks,
+    );
 
     const dayNames = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
     const dateByDay = {};

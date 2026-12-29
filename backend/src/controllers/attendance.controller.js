@@ -23,6 +23,9 @@ const {
   isToday,
   getISTDayBounds,
 } = require("../utils/date.utils");
+const {
+  filterSlotsForDateAcrossTimetables,
+} = require("../utils/timetableWeek.util");
 
 /**
  * Find an active, approved HOLIDAY exception blocking a slot on the given IST date.
@@ -1980,13 +1983,14 @@ exports.getTodaySlotsForTeacher = async (req, res, next) => {
     const slots = await TimetableSlot.find(slotQuery)
       .populate("subject_id", "name code")
       .populate("teacher_id", "name")
-      .populate("timetable_id", "name status semester academicYear")
+      .populate("timetable_id", "name status semester academicYear customizedWeeks")
       .populate("course_id", "name")
       .sort({ startTime: 1 });
 
-    // Filter only slots from PUBLISHED timetables
-    const publishedSlots = slots.filter(
-      (slot) => slot.timetable_id?.status === "PUBLISHED",
+    // Filter only slots from PUBLISHED timetables and active for today's week
+    const publishedSlots = filterSlotsForDateAcrossTimetables(
+      slots.filter((slot) => slot.timetable_id?.status === "PUBLISHED"),
+      today,
     );
 
     const publishedTimetableIds = [

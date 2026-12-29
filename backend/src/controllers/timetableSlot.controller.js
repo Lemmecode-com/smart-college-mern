@@ -8,6 +8,10 @@ const { assertTimetableMutable } = require("../utils/timetableLifecycle.util");
 const { isValidSlotType } = require("../utils/constants");
 const { cache: scheduleCache } = require("../services/scheduleCache.service");
 const { findTeacherConflictSlot } = require("../services/exceptionValidation.service");
+const {
+  normalizeWeekStartDate,
+  ensureWeekMaterialized,
+} = require("../utils/timetableWeek.util");
 
 /**
  * ADD SLOT (HOD ONLY)
@@ -26,7 +30,15 @@ exports.addSlot = async (req, res, next) => {
       room,
       slotType,
       division,
+      weekStartDate: rawWeekStartDate,
     } = req.body;
+
+    const weekStartDate = rawWeekStartDate
+      ? normalizeWeekStartDate(rawWeekStartDate)
+      : null;
+    if (rawWeekStartDate && !weekStartDate) {
+      throw new AppError("Invalid weekStartDate", 400, "INVALID_WEEK_START_DATE");
+    }
 
     const normalizedSlotDivision = division?.trim().toUpperCase() || null;
     const normalizedRoom =
@@ -130,8 +142,18 @@ exports.addSlot = async (req, res, next) => {
 
     const slotDivision = normalizedSlotDivision || timetable.division || null;
 
+    if (weekStartDate) {
+      await ensureWeekMaterialized({
+        TimetableSlot,
+        Timetable,
+        timetable,
+        weekStartDate,
+        collegeId,
+      });
+    }
+
     /* ================= TIMETABLE TIME CONFLICT ================= */
-    const timeConflict = await TimetableSlot.findOne({
+    const timeConflictQuery = {
       college_id: collegeId,
       timetable_id,
       day,
@@ -141,7 +163,16 @@ exports.addSlot = async (req, res, next) => {
           { $gt: ["$endTime", startTime] },
         ],
       },
-    });
+    };
+    if (weekStartDate) {
+      timeConflictQuery.weekStartDate = weekStartDate;
+    } else {
+      timeConflictQuery.$or = [
+        { weekStartDate: null },
+        { weekStartDate: { $exists: false } },
+      ];
+    }
+    const timeConflict = await TimetableSlot.findOne(timeConflictQuery);
 
     if (timeConflict) {
       return res.status(409).json({
@@ -151,8 +182,7 @@ exports.addSlot = async (req, res, next) => {
 
     /* ================= TEACHER DOUBLE BOOKING ================= */
     // Scoped to the target timetable's active academic context (semester +
-    // academicYear, DRAFT/PUBLISHED only) so that ARCHIVED or different-
-    // semester/academic-year timetables do NOT produce false conflicts.
+    // academicYear, DRAFT/PUBLISHED only) and target week when provided.
     const teacherConflict = await findTeacherConflictSlot({
       collegeId: collegeId,
       teacherId: teacher_id,
@@ -161,6 +191,7 @@ exports.addSlot = async (req, res, next) => {
       endTime,
       academicYear: timetable.academicYear,
       semester: timetable.semester,
+      weekStartDate,
     });
 
     if (teacherConflict) {
@@ -184,7 +215,15 @@ exports.addSlot = async (req, res, next) => {
       room: normalizedRoom,
       slotType,
       division: slotDivision,
+      ...(weekStartDate ? { weekStartDate } : {}),
     });
+
+    if (weekStartDate && typeof Timetable.updateOne === "function") {
+      await Timetable.updateOne(
+        { _id: timetable_id, college_id: collegeId },
+        { $addToSet: { customizedWeeks: weekStartDate } },
+      );
+    }
 
     // Invalidate schedule cache so the next student request rebuilds from MongoDB.
     // Called after DB write succeeds — never before.
@@ -262,7 +301,55 @@ exports.updateSlot = async (req, res, next) => {
       }
     }
 
+    const rawWeekStartDate = req.body.weekStartDate;
+    const requestedWeek = rawWeekStartDate
+      ? normalizeWeekStartDate(rawWeekStartDate)
+      : null;
+    if (rawWeekStartDate && !requestedWeek) {
+      throw new AppError("Invalid weekStartDate", 400, "INVALID_WEEK_START_DATE");
+    }
+
+    let targetSlot = slot;
+    let targetSlotId = slotId;
+
+    // If HOD is updating a legacy (unscoped) slot while viewing a specific week,
+    // materialize ONLY that week first so editing doesn't mutate other weeks.
+    if (requestedWeek && slot.weekStartDate !== requestedWeek) {
+      const { idMap } = await ensureWeekMaterialized({
+        TimetableSlot,
+        Timetable,
+        timetable,
+        weekStartDate: requestedWeek,
+        collegeId: req.college_id,
+      });
+      const mappedId = idMap.get(String(slot._id));
+      if (mappedId) {
+        const cloned = await TimetableSlot.findOne({
+          _id: mappedId,
+          college_id: req.college_id,
+        });
+        if (cloned) {
+          targetSlot = cloned;
+          targetSlotId = String(cloned._id);
+        }
+      } else if (!slot.weekStartDate) {
+        const existingClone = await TimetableSlot.findOne({
+          timetable_id: slot.timetable_id,
+          college_id: req.college_id,
+          weekStartDate: requestedWeek,
+          day: slot.day,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+        });
+        if (existingClone) {
+          targetSlot = existingClone;
+          targetSlotId = String(existingClone._id);
+        }
+      }
+    }
+
     const updateData = { ...req.body };
+    delete updateData.weekStartDate;
     if (!updateData.division && timetable.division) {
       updateData.division = timetable.division;
     }
@@ -273,7 +360,7 @@ exports.updateSlot = async (req, res, next) => {
     /* ================= SEMESTER VALIDATION ON SUBJECT CHANGE ================= */
     // If the subject is being changed, validate that the new subject's
     // semester matches the timetable's semester.
-    if (req.body.subject_id && req.body.subject_id !== slot.subject_id.toString()) {
+    if (req.body.subject_id && req.body.subject_id !== targetSlot.subject_id.toString()) {
       const newSubject = await Subject.findOne({
         _id: req.body.subject_id,
         course_id: timetable.course_id,
@@ -306,7 +393,7 @@ exports.updateSlot = async (req, res, next) => {
       }
 
       const subject = await Subject.findOne({
-        _id: slot.subject_id,
+        _id: req.body.subject_id || targetSlot.subject_id,
         college_id: req.college_id,
       });
       if (!subject) {
@@ -330,10 +417,15 @@ exports.updateSlot = async (req, res, next) => {
     // (semester + academicYear, DRAFT/PUBLISHED) so ARCHIVED or different-
     // semester/academic-year timetables do not produce false conflicts.
     // Exclude the slot being updated so it never conflicts with itself.
-    const effectiveTeacherId = req.body.teacher_id || slot.teacher_id;
-    const effectiveDay = req.body.day || slot.day;
-    const effectiveStartTime = req.body.startTime || slot.startTime;
-    const effectiveEndTime = req.body.endTime || slot.endTime;
+    const effectiveTeacherId = req.body.teacher_id || targetSlot.teacher_id;
+    const effectiveDay = req.body.day || targetSlot.day;
+    const effectiveStartTime = req.body.startTime || targetSlot.startTime;
+    const effectiveEndTime = req.body.endTime || targetSlot.endTime;
+    const effectiveWeekStartDate = targetSlot.weekStartDate || requestedWeek || null;
+
+    if (effectiveStartTime >= effectiveEndTime) {
+      throw new AppError("Start time must be before end time", 400, "INVALID_TIME");
+    }
 
     const teacherConflict = await findTeacherConflictSlot({
       collegeId: req.college_id,
@@ -343,7 +435,8 @@ exports.updateSlot = async (req, res, next) => {
       endTime: effectiveEndTime,
       academicYear: timetable.academicYear,
       semester: timetable.semester,
-      excludeSlotId: slotId,
+      excludeSlotId: targetSlotId,
+      weekStartDate: effectiveWeekStartDate,
     });
 
     if (teacherConflict) {
@@ -354,7 +447,7 @@ exports.updateSlot = async (req, res, next) => {
 
     /* STEP 6: Update slot (NO publish restriction now) */
     const updatedSlot = await TimetableSlot.findOneAndUpdate(
-      { _id: slotId, college_id: req.college_id },
+      { _id: targetSlotId, college_id: req.college_id },
       updateData,
       { new: true }
     );
@@ -427,10 +520,44 @@ exports.deleteTimetableSlot = async (req, res) => {
       });
     }
 
+    const rawWeekStartDate = req.query?.weekStartDate || req.body?.weekStartDate;
+    const requestedWeek = rawWeekStartDate
+      ? normalizeWeekStartDate(rawWeekStartDate)
+      : null;
+
+    let targetSlot = slot;
+    if (requestedWeek && slot.weekStartDate !== requestedWeek) {
+      const { idMap } = await ensureWeekMaterialized({
+        TimetableSlot,
+        Timetable,
+        timetable,
+        weekStartDate: requestedWeek,
+        collegeId: req.college_id,
+      });
+      const mappedId = idMap.get(String(slot._id));
+      if (mappedId) {
+        const cloned = await TimetableSlot.findOne({
+          _id: mappedId,
+          college_id: req.college_id,
+        });
+        if (cloned) targetSlot = cloned;
+      } else if (!slot.weekStartDate) {
+        const existingClone = await TimetableSlot.findOne({
+          timetable_id: slot.timetable_id,
+          college_id: req.college_id,
+          weekStartDate: requestedWeek,
+          day: slot.day,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+        });
+        if (existingClone) targetSlot = existingClone;
+      }
+    }
+
     /* STEP 5: Delete slot */
     // Capture timetable_id before deletion — slot document is gone after deleteOne().
-    const timetableIdForCache = slot.timetable_id;
-    await slot.deleteOne();
+    const timetableIdForCache = targetSlot.timetable_id;
+    await targetSlot.deleteOne();
 
     // Invalidate schedule cache so the next student request rebuilds from MongoDB.
     // Called after DB write succeeds — never before.

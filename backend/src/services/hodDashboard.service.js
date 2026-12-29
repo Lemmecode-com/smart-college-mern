@@ -11,6 +11,9 @@ const AttendanceRecord = require("../models/attendanceRecord.model");
 const Department = require("../models/department.model");
 const College = require("../models/college.model");
 const hodActivityService = require("./hodActivity.service");
+const {
+  filterSlotsForDateAcrossTimetables,
+} = require("../utils/timetableWeek.util");
 
 /**
  * Helper to compute human-readable time ago
@@ -349,7 +352,11 @@ exports.getHodDashboardData = async (arg1, arg2) => {
     college_id: collegeId,
     department_id: departmentId,
     status: "PUBLISHED",
-  }).select("_id academicYear name startDate endDate");
+  }).select("_id academicYear name startDate endDate customizedWeeks");
+
+  const customWeeksByTt = new Map(
+    allPublishedTimetables.map((t) => [String(t._id), t.customizedWeeks || []]),
+  );
 
   // Match timetables by effective date range
   const activeTodayTimetables = allPublishedTimetables.filter((t) =>
@@ -357,7 +364,7 @@ exports.getHodDashboardData = async (arg1, arg2) => {
   );
   const activeTodayTimetableIds = activeTodayTimetables.map((t) => t._id);
 
-  const todaySlots = activeTodayTimetableIds.length > 0
+  const rawTodaySlots = activeTodayTimetableIds.length > 0
     ? await TimetableSlot.find({
         timetable_id: { $in: activeTodayTimetableIds },
         day: currentDay,
@@ -367,6 +374,12 @@ exports.getHodDashboardData = async (arg1, arg2) => {
         .populate("course_id", "name code")
         .sort({ startTime: 1 })
     : [];
+
+  const todaySlots = filterSlotsForDateAcrossTimetables(
+    rawTodaySlots,
+    now,
+    customWeeksByTt,
+  );
 
   const todayAllSessions = await AttendanceSession.find({
     college_id: collegeId,
@@ -420,14 +433,19 @@ exports.getHodDashboardData = async (arg1, arg2) => {
 
       // Look ahead up to 14 days to find the next scheduled lecture occurrence
       for (let offset = 1; offset <= 14; offset++) {
-        const checkDay = dayOrder[(currentDayIdx + offset) % 7];
-        const slotOnDay = allPublishedSlots.find((s) => s.day === checkDay);
+        const targetDate = new Date(
+          now.getFullYear(),
+          now.getMonth(),
+          now.getDate() + offset
+        );
+        const checkDay = dayOrder[targetDate.getDay()];
+        const weekFilteredSlots = filterSlotsForDateAcrossTimetables(
+          allPublishedSlots,
+          targetDate,
+          customWeeksByTt,
+        );
+        const slotOnDay = weekFilteredSlots.find((s) => s.day === checkDay);
         if (slotOnDay) {
-          const targetDate = new Date(
-            now.getFullYear(),
-            now.getMonth(),
-            now.getDate() + offset
-          );
           const dateStr = `${dayShortNames[targetDate.getDay()]} ${targetDate.getDate()} ${monthShortNames[targetDate.getMonth()]}`;
           const timeStr = slotOnDay.startTime; // e.g. "09:00"
           const formattedDateTime = `${dateStr}, ${timeStr}`;
