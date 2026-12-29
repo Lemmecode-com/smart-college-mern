@@ -338,17 +338,16 @@ describe("DepartmentList — Action Buttons & Deactivate/Reactivate Lifecycle", 
     expect(stillDeactivateBtn).not.toBeNull();
   });
 
-  it("displays Intake Quota (allocated vs sanctioned) and Enrolled student counts clearly (#595)", async () => {
+  it("does not render Faculty, Intake Quota, or Enrolled columns on the Department List page", async () => {
     await renderComponent();
 
-    const text = container.textContent;
-    expect(text).toContain("Intake Quota");
-    expect(text).toContain("Enrolled");
-    expect(text).toContain("120 / 120");
-    expect(text).toContain("Allocated / Sanctioned");
-    expect(text).toContain("90 / 60");
-    expect(text).toContain("Over quota (+30)");
-    expect(text).toContain("85");
-    expect(text).toContain("40");
+    const headers = Array.from(container.querySelectorAll("thead th")).map((th) =>
+      th.textContent.trim(),
+    );
+    expect(headers).not.toContain("Faculty");
+    expect(headers).not.toContain("Intake Quota");
+    expect(headers).not.toContain("Enrolled");
+    expect(headers).toContain("Department");
+    expect(headers).toContain("Actions");
   });
 });

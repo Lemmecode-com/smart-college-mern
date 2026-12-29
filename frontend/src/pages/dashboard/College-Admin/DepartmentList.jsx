@@ -22,7 +22,6 @@ import {
   FaCheckCircle,
   FaTimesCircle,
   FaGraduationCap,
-  FaChalkboardTeacher,
   FaBook,
   FaFilter,
   FaDownload,
@@ -30,7 +29,6 @@ import {
   FaEye,
   FaArrowLeft,
   FaTimes,
-  FaUsers,
 } from "react-icons/fa";
 
 import ConfirmModal from "../../../components/ConfirmModal";
@@ -633,81 +631,6 @@ export default function DepartmentList() {
   },
 
   {
-    key: "sanctionedFacultyCount",
-    label: "Faculty",
-    sortable: true,
-    width: "90px",
-    render: (department) => (
-      <div className="department-count">
-        <FaChalkboardTeacher />
-        <span>
-          {department.sanctionedFacultyCount || 0}
-        </span>
-      </div>
-    ),
-  },
-
-  {
-    key: "sanctionedStudentIntake",
-    label: "Intake Quota",
-    sortable: true,
-    sortValue: (department) => Number(department.allocatedCourseCapacity ?? department.sanctionedStudentIntake ?? 0),
-    width: "150px",
-    render: (department) => {
-      const sanctioned = Number(department.sanctionedStudentIntake) || 0;
-      const allocated = Number(department.allocatedCourseCapacity) || 0;
-      const isOverAllocated = allocated > sanctioned;
-
-      return (
-        <div
-          className="department-intake"
-          title={`Allocated active course capacity: ${allocated} / Sanctioned intake: ${sanctioned}`}
-        >
-          <div className="department-count department-intake-value">
-            <FaGraduationCap />
-            <span style={{ color: isOverAllocated ? T.danger : T.text }}>
-              {allocated} / {sanctioned}
-            </span>
-          </div>
-          <span
-            className="department-intake-label"
-            style={{
-              fontWeight: isOverAllocated ? 600 : 500,
-              color: isOverAllocated ? T.danger : T.textMuted,
-            }}
-          >
-            {isOverAllocated
-              ? `Over quota (+${allocated - sanctioned})`
-              : "Allocated / Sanctioned"}
-          </span>
-        </div>
-      );
-    },
-  },
-
-  {
-    key: "enrolledStudentsCount",
-    label: "Enrolled",
-    sortable: true,
-    sortValue: (department) => Number(department.enrolledStudentsCount || 0),
-    width: "90px",
-    render: (department) => {
-      const enrolled = Number(department.enrolledStudentsCount ?? 0);
-      const pending = Number(department.pendingEnrollmentCount ?? 0);
-      const titleText =
-        pending > 0
-          ? `${enrolled} enrolled, ${pending} approved/pending enrollment`
-          : "Enrolled students";
-      return (
-        <div className="department-count" title={titleText}>
-          <FaUsers />
-          <span>{enrolled}</span>
-        </div>
-      );
-    },
-  },
-
-  {
     key: "actions",
     label: "Actions",
     sortable: false,
@@ -857,10 +780,8 @@ export default function DepartmentList() {
   const showSrNo = width >= 576;
   const showCode = width >= 576;
   const showType = width >= 768;
-  const showFaculty = width >= 768;
   const showPrograms = width >= 992;
   const showStartYear = width >= 992;
-  const showStudents = width >= 992;
 
   return (
     
@@ -910,15 +831,24 @@ export default function DepartmentList() {
   }
 
   /* ===== Department table: widths, row rhythm, alignment (page-scoped) =====
-     Column widths: 56 + 250 + 90 + 100 + 105 + 135 + 90 + 90 + 150 + 90 + 180 = 1336px.
+     8 column widths: 56 + 250 + 90 + 100 + 105 + 135 + 90 + 180 = 1006px.
      min-width only (no fixed table width): the table stretches on wide
      screens and scrolls horizontally in its container when narrower. */
   .department-list-responsive .standard-table {
-    min-width: 1336px;
+    min-width: 1006px;
+  }
+
+  .department-list-responsive .standard-table thead th {
+    letter-spacing: 0.02em;
+    vertical-align: middle;
   }
 
   /* Consistent ~64px+ row rhythm; content centers vertically (shared
      vertical-align: middle) and taller content expands naturally. */
+  .department-list-responsive .standard-table tbody tr {
+    transition: background-color 0.18s ease;
+  }
+
   .department-list-responsive .standard-table tbody td {
     padding-top: 0.9rem;
     padding-bottom: 0.9rem;
@@ -926,6 +856,20 @@ export default function DepartmentList() {
 
   .department-list-responsive .standard-table tbody tr:hover {
     background-color: #f0f6f8;
+  }
+
+  /* Keep inactive row data visually muted without fading the action buttons */
+  .department-list-responsive .standard-table tbody tr:has(.department-status.inactive) {
+    opacity: 1;
+    background-color: #f8fafc;
+  }
+
+  .department-list-responsive .standard-table tbody tr:has(.department-status.inactive):hover {
+    background-color: #f0f6f8;
+  }
+
+  .department-list-responsive .standard-table tbody tr:has(.department-status.inactive) td:not(:nth-child(8)) {
+    opacity: 0.72;
   }
 
   /* Sr. No: compact, centered */
@@ -947,8 +891,13 @@ export default function DepartmentList() {
     padding-right: 0.75rem;
   }
 
+  .department-list-responsive .department-avatar {
+    border: 1px solid rgba(45, 110, 126, 0.16);
+  }
+
   .department-list-responsive .department-details {
     flex: 1 1 auto;
+    min-width: 0;
   }
 
   .department-list-responsive .department-name {
@@ -956,55 +905,52 @@ export default function DepartmentList() {
     line-height: 1.35;
   }
 
-  /* Programs: reduced horizontal padding */
+  /* Programs: consistent padding and clean pill wrapping */
   .department-list-responsive .standard-table thead th:nth-child(6),
   .department-list-responsive .standard-table tbody td:nth-child(6) {
-    padding-left: 0.5rem;
-    padding-right: 0.5rem;
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
   }
 
-  /* Intake Quota: tighter padding so heading/value/label fit on one line */
-  .department-list-responsive .standard-table thead th:nth-child(9),
-  .department-list-responsive .standard-table tbody td:nth-child(9) {
-    padding-left: 0.5rem;
-    padding-right: 0.5rem;
-  }
-
-  /* Faculty / Intake / Enrolled: consistent centered numeric alignment */
-  .department-list-responsive .standard-table tbody td:nth-child(8),
-  .department-list-responsive .standard-table tbody td:nth-child(9),
-  .department-list-responsive .standard-table tbody td:nth-child(10) {
-    text-align: center;
-  }
-
-  .department-list-responsive .department-count {
-    font-size: 0.88rem;
-    font-weight: 600;
-  }
-
-  .department-list-responsive .department-count svg {
-    flex-shrink: 0;
-  }
-
-  /* Intake quota hierarchy: prominent value, smaller muted description
-     (over-quota red treatment preserved via inline conditional color) */
-  .department-list-responsive .department-intake {
-    display: flex;
-    flex-direction: column;
+  .department-list-responsive .department-programs {
     align-items: center;
-    gap: 2px;
+    gap: 0.35rem;
   }
 
-  .department-list-responsive .department-intake-value {
-    font-size: 0.95rem;
-    font-weight: 700;
+  /* Start Year: centered header & tabular year value */
+  .department-list-responsive .standard-table thead th:nth-child(7),
+  .department-list-responsive .standard-table tbody td:nth-child(7) {
+    padding-left: 0.65rem;
+    padding-right: 0.65rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .department-list-responsive .standard-table thead th:nth-child(7) .standard-table-header-content {
+    justify-content: center;
+  }
+
+  /* Actions: center header directly over centered icon buttons */
+  .department-list-responsive .standard-table thead th:nth-child(8),
+  .department-list-responsive .standard-table tbody td:nth-child(8) {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+    text-align: center;
     white-space: nowrap;
   }
 
-  .department-list-responsive .department-intake-label {
-    font-size: 0.68rem;
-    line-height: 1.2;
-    white-space: nowrap;
+  .department-list-responsive .standard-table thead th:nth-child(8) .standard-table-header-content {
+    justify-content: center;
+  }
+
+  .department-list-responsive .standard-table-actions {
+    justify-content: center;
+    gap: 0.45rem;
+  }
+
+  .department-list-responsive .standard-action-btn:focus-visible {
+    outline: 2px solid #3db5e6;
+    outline-offset: 2px;
   }
 
   .dm-toolbar { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; margin-bottom:1rem; }
