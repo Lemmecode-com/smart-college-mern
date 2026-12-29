@@ -644,76 +644,113 @@ exports.attendanceSummaryAll = async () => {
    ADVANCED PAYMENT REPORTING (ACCOUNTANT FEATURES)
    ===================================================== */
 
+const IST_DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+const parseIstStartBoundary = (dateStr) => {
+  if (!dateStr) return null;
+  const trimmed = String(dateStr).trim();
+  if (IST_DATE_ONLY_REGEX.test(trimmed)) {
+    return new Date(`${trimmed}T00:00:00.000+05:30`);
+  }
+  return new Date(trimmed);
+};
+
+const parseIstEndBoundary = (dateStr) => {
+  if (!dateStr) return null;
+  const trimmed = String(dateStr).trim();
+  if (IST_DATE_ONLY_REGEX.test(trimmed)) {
+    return new Date(`${trimmed}T23:59:59.999+05:30`);
+  }
+  const d = new Date(trimmed);
+  d.setUTCHours(23, 59, 59, 999);
+  return d;
+};
+
 /**
  * PAYMENT SUMMARY WITH DATE RANGE FILTERING
  */
 exports.paymentSummaryWithDateRange = async (college_id, startDate, endDate) => {
-  if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
+  const startBound = parseIstStartBoundary(startDate);
+  const endBound = parseIstEndBoundary(endDate);
+
+  if (startBound && Number.isNaN(startBound.getTime())) {
+    throw new AppError("Invalid start date", 400, "INVALID_DATE_RANGE");
+  }
+  if (endBound && Number.isNaN(endBound.getTime())) {
+    throw new AppError("Invalid end date", 400, "INVALID_DATE_RANGE");
+  }
+  if (startBound && endBound && startBound > endBound) {
     throw new AppError("Start date must be before end date", 400, "INVALID_DATE_RANGE");
   }
 
-  const matchConditions = { college_id: new mongoose.Types.ObjectId(college_id) };
+  const collegeObjectId = new mongoose.Types.ObjectId(college_id);
+  const matchConditions = { college_id: collegeObjectId };
 
-  if (startDate || endDate) {
+  if (startBound || endBound) {
     const authFeeIds = await getAuthoritativeFeeIds(college_id);
     if (authFeeIds.length === 0) {
       return {
         totalExpectedFee: 0,
         totalCollected: 0,
         totalPending: 0,
+        pendingStudentsCount: 0,
         collectionRate: 0,
         dateRange: { startDate, endDate },
       };
     }
 
-    const paidAt = {};
+    const rangeCondition = {};
+    if (startBound) rangeCondition.$gte = startBound;
+    if (endBound) rangeCondition.$lte = endBound;
 
-    if (startDate) {
-      paidAt.$gte = new Date(startDate);
-    }
+    const fees = await StudentFee.find({
+      college_id: collegeObjectId,
+      _id: { $in: authFeeIds },
+    })
+      .select("student_id installments.amount installments.status installments.dueDate installments.paidAt")
+      .lean();
 
-    if (endDate) {
-      const endDateTime = new Date(endDate);
-      endDateTime.setUTCHours(23, 59, 59, 999);
-      paidAt.$lte = endDateTime;
-    }
+    const inRange = (dateVal) => {
+      if (!dateVal) return false;
+      const d = dateVal instanceof Date ? dateVal : new Date(dateVal);
+      if (Number.isNaN(d.getTime())) return false;
+      if (startBound && d < startBound) return false;
+      if (endBound && d > endBound) return false;
+      return true;
+    };
 
-    matchConditions._id = { $in: authFeeIds };
-    matchConditions.installments = { $elemMatch: { paidAt } };
+    let total = 0;
+    let collected = 0;
+    let pending = 0;
+    const pendingStudentIds = new Set();
 
-    const result = await StudentFee.aggregate([
-      { $match: matchConditions },
-      { $unwind: "$installments" },
-      { $match: { "installments.paidAt": paidAt } },
-      {
-        $group: {
-          _id: null,
-          totalExpected: { $sum: "$installments.amount" },
-          totalPaid: {
-            $sum: {
-              $cond: [
-                { $eq: ["$installments.status", "PAID"] },
-                "$installments.amount",
-                0
-              ]
-            }
+    for (const fee of fees) {
+      for (const inst of fee.installments || []) {
+        const amount = Number(inst.amount) || 0;
+        if (inst.status !== "CANCELLED" && inRange(inst.dueDate)) {
+          total += amount;
+        }
+        if (inst.status === "PAID" && inRange(inst.paidAt)) {
+          collected += amount;
+        }
+        if (inst.status === "PENDING" && inRange(inst.dueDate)) {
+          pending += amount;
+          if (fee.student_id) {
+            pendingStudentIds.add(String(fee.student_id));
           }
         }
       }
-    ]);
+    }
 
-    const data = result[0] || { totalExpected: 0, totalPaid: 0 };
-    const total = data.totalExpected;
-    const collected = data.totalPaid;
-    const pending = total - collected;
     const collectionRate = total > 0 ? Math.round((collected / total) * 100) : 0;
 
     return {
       totalExpectedFee: total,
       totalCollected: collected,
       totalPending: pending,
+      pendingStudentsCount: pendingStudentIds.size,
       collectionRate,
-      dateRange: { startDate, endDate }
+      dateRange: { startDate, endDate },
     };
   }
 
@@ -731,11 +768,17 @@ exports.paymentSummaryWithDateRange = async (college_id, startDate, endDate) => 
 
   let total = 0;
   let collected = 0;
+  let pendingStudentsCount = 0;
   for (const sFees of feesByStudent.values()) {
     const authFee = selectAuthoritativeFee(sFees);
     if (authFee) {
-      total += Number(authFee.totalFee) || 0;
-      collected += Number(authFee.paidAmount) || 0;
+      const feeTotal = Number(authFee.totalFee) || 0;
+      const feePaid = Number(authFee.paidAmount) || 0;
+      total += feeTotal;
+      collected += feePaid;
+      if (feeTotal > feePaid) {
+        pendingStudentsCount += 1;
+      }
     }
   }
 
@@ -746,6 +789,7 @@ exports.paymentSummaryWithDateRange = async (college_id, startDate, endDate) => 
     totalExpectedFee: total,
     totalCollected: collected,
     totalPending: pending,
+    pendingStudentsCount,
     collectionRate,
     dateRange: { startDate, endDate },
   };
@@ -839,8 +883,10 @@ exports.studentSpecificPaymentHistory = async (college_id, studentId, startDate,
  * PAYMENT TRENDS BY MONTH
  */
 exports.paymentTrendsByMonth = async (college_id, year = new Date().getFullYear()) => {
-  const startOfYear = new Date(year, 0, 1);
-  const endOfYear = new Date(year, 11, 31, 23, 59, 59);
+  const startOfYear = new Date(`${year}-01-01T00:00:00.000+05:30`);
+  const endOfYear = new Date(`${year}-12-31T23:59:59.999+05:30`);
+  const prevStartOfYear = new Date(`${year - 1}-01-01T00:00:00.000+05:30`);
+  const prevEndOfYear = new Date(`${year - 1}-12-31T23:59:59.999+05:30`);
 
   const authFeeIds = await getAuthoritativeFeeIds(college_id);
 
@@ -849,7 +895,10 @@ exports.paymentTrendsByMonth = async (college_id, year = new Date().getFullYear(
     for (let month = 1; month <= 12; month++) {
       emptyTrends.push({
         month: month,
-        monthName: new Date(year, month - 1, 1).toLocaleString('default', { month: 'long' }),
+        monthName: new Date(Date.UTC(year, month - 1, 1)).toLocaleString("en-US", {
+          month: "long",
+          timeZone: "UTC",
+        }),
         totalCollected: 0,
         transactionCount: 0
       });
@@ -867,7 +916,7 @@ exports.paymentTrendsByMonth = async (college_id, year = new Date().getFullYear(
   }
 
   const [monthlyTrends, prevYearTrends] = await Promise.all([
-    // Current year monthly data
+    // Current year monthly data (grouped in Asia/Kolkata calendar time)
     StudentFee.aggregate([
       {
         $match: {
@@ -892,8 +941,8 @@ exports.paymentTrendsByMonth = async (college_id, year = new Date().getFullYear(
       {
         $group: {
           _id: {
-            year: { $year: "$installments.paidAt" },
-            month: { $month: "$installments.paidAt" }
+            year: { $year: { date: "$installments.paidAt", timezone: "Asia/Kolkata" } },
+            month: { $month: { date: "$installments.paidAt", timezone: "Asia/Kolkata" } }
           },
           totalCollected: { $sum: "$installments.amount" },
           transactionCount: { $sum: 1 }
@@ -908,8 +957,8 @@ exports.paymentTrendsByMonth = async (college_id, year = new Date().getFullYear(
           college_id: new mongoose.Types.ObjectId(college_id),
           _id: { $in: authFeeIds },
           "installments.paidAt": {
-            $gte: new Date(year - 1, 0, 1),
-            $lte: new Date(year - 1, 11, 31, 23, 59, 59)
+            $gte: prevStartOfYear,
+            $lte: prevEndOfYear
           }
         }
       },
@@ -917,8 +966,8 @@ exports.paymentTrendsByMonth = async (college_id, year = new Date().getFullYear(
       {
         $match: {
           "installments.paidAt": {
-            $gte: new Date(year - 1, 0, 1),
-            $lte: new Date(year - 1, 11, 31, 23, 59, 59)
+            $gte: prevStartOfYear,
+            $lte: prevEndOfYear
           },
           "installments.status": "PAID"
         }
@@ -926,8 +975,8 @@ exports.paymentTrendsByMonth = async (college_id, year = new Date().getFullYear(
       {
         $group: {
           _id: {
-            year: { $year: "$installments.paidAt" },
-            month: { $month: "$installments.paidAt" }
+            year: { $year: { date: "$installments.paidAt", timezone: "Asia/Kolkata" } },
+            month: { $month: { date: "$installments.paidAt", timezone: "Asia/Kolkata" } }
           },
           totalCollected: { $sum: "$installments.amount" },
           transactionCount: { $sum: 1 }
@@ -943,7 +992,10 @@ exports.paymentTrendsByMonth = async (college_id, year = new Date().getFullYear(
     const monthData = monthlyTrends.find(t => t._id.month === month);
     trends.push({
       month: month,
-      monthName: new Date(year, month - 1, 1).toLocaleString('default', { month: 'long' }),
+      monthName: new Date(Date.UTC(year, month - 1, 1)).toLocaleString("en-US", {
+        month: "long",
+        timeZone: "UTC",
+      }),
       totalCollected: monthData?.totalCollected || 0,
       transactionCount: monthData?.transactionCount || 0
     });

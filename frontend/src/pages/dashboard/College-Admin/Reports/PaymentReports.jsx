@@ -54,13 +54,44 @@ const AUTH_ERROR_CODES = new Set([
   "UNAUTHORIZED",
 ]);
 
+const formatLocalYYYYMMDD = (date) => {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return "";
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+const formatDisplayDateIN = (value) => {
+  if (!value) return "";
+  const str = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    const [y, m, d] = str.split("-");
+    return `${d}/${m}/${y}`;
+  }
+  const parsed = new Date(str);
+  if (Number.isNaN(parsed.getTime())) return str;
+  return parsed.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+};
+
+const getCurrentAcademicYearLabel = (now = new Date()) => {
+  const startYear = now.getMonth() >= 5 ? now.getFullYear() : now.getFullYear() - 1;
+  return `${startYear}-${startYear + 1}`;
+};
+
 export default function PaymentReports() {
   const { user } = useContext(AuthContext);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [isFiltering, setIsFiltering] = useState(false);
   const [error, setError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
   const hasLoadedRef = useRef(false);
+  const hasInitialDataRef = useRef(false);
   const fetchIdRef = useRef(0);
 
   const [startDate, setStartDate] = useState("");
@@ -90,7 +121,12 @@ export default function PaymentReports() {
     const currentFetchId = fetchIdRef.current;
 
     try {
-      setLoading(true);
+      const isInitialLoad = !hasInitialDataRef.current;
+      if (isInitialLoad) {
+        setLoading(true);
+      } else {
+        setIsFiltering(true);
+      }
       setError(null);
 
       if (currentFetchId !== fetchIdRef.current) return;
@@ -101,26 +137,27 @@ export default function PaymentReports() {
 
       if (dateFilter !== "all") {
         const now = new Date();
-        let start, end;
+        let startStr = "";
+        let endStr = "";
 
         switch (dateFilter) {
           case "thisMonth":
-            start = new Date(now.getFullYear(), now.getMonth(), 1);
-            end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+            startStr = formatLocalYYYYMMDD(new Date(now.getFullYear(), now.getMonth(), 1));
+            endStr = formatLocalYYYYMMDD(new Date(now.getFullYear(), now.getMonth() + 1, 0));
             break;
           case "lastMonth":
-            start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-            end = new Date(now.getFullYear(), now.getMonth(), 0);
+            startStr = formatLocalYYYYMMDD(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+            endStr = formatLocalYYYYMMDD(new Date(now.getFullYear(), now.getMonth(), 0));
             break;
           case "thisYear":
-            start = new Date(now.getFullYear(), 0, 1);
-            end = new Date(now.getFullYear(), 11, 31);
+            startStr = formatLocalYYYYMMDD(new Date(now.getFullYear(), 0, 1));
+            endStr = formatLocalYYYYMMDD(new Date(now.getFullYear(), 11, 31));
             break;
           case "custom":
-            if (startDate) start = new Date(startDate);
-            if (endDate) end = new Date(endDate);
+            startStr = startDate || "";
+            endStr = endDate || "";
 
-            if (startDate && endDate && start > end) {
+            if (startStr && endStr && startStr > endStr) {
               validationError = "Start date must be before end date";
             }
             break;
@@ -131,11 +168,12 @@ export default function PaymentReports() {
         if (validationError) {
           setDateError(validationError);
           setLoading(false);
+          setIsFiltering(false);
           return;
         }
 
-        if (start) queryParams.startDate = start.toISOString().split('T')[0];
-        if (end) queryParams.endDate = end.toISOString().split('T')[0];
+        if (startStr) queryParams.startDate = startStr;
+        if (endStr) queryParams.endDate = endStr;
       }
 
       setDateError("");
@@ -148,14 +186,17 @@ export default function PaymentReports() {
       if (currentFetchId !== fetchIdRef.current) return;
 
       setData(res.data || {});
+      hasInitialDataRef.current = true;
       setRetryCount(0);
 
       if (currentFetchId !== fetchIdRef.current) return;
 
-      toast.success("Payment summary loaded successfully!", {
-        toastId: PAGE_LOAD_TOAST_ID,
-        autoClose: 3000,
-      });
+      if (isInitialLoad) {
+        toast.success("Payment summary loaded successfully!", {
+          toastId: PAGE_LOAD_TOAST_ID,
+          autoClose: 3000,
+        });
+      }
     } catch (err) {
       const statusCode = err.response?.status;
       const errorCode = err.response?.data?.code;
@@ -175,6 +216,7 @@ export default function PaymentReports() {
     } finally {
       if (currentFetchId === fetchIdRef.current) {
         setLoading(false);
+        setIsFiltering(false);
       }
     }
   }, [dateFilter, startDate, endDate]);
@@ -269,15 +311,20 @@ export default function PaymentReports() {
     return "poor";
   }, [collectionRate]);
 
+  const visualCollectedRate = Math.min(Math.max(collectionRate, 0), 100);
+  const visualPendingRate = Math.min(Math.max(pendingRate, 0), Math.max(0, 100 - visualCollectedRate));
+  const hasActiveDateFilter = Boolean(data?.dateRange?.startDate || data?.dateRange?.endDate);
+  const pendingStudentsCount = data?.pendingStudentsCount ?? 0;
+
   /* ================= EXPORT HANDLER ================= */
   const exportCSV = () => {
     if (!data) return;
 
     const headers = ["Metric", "Amount (₹)"];
     const rows = [
-      ["Total Expected Fee", data.totalExpectedFee?.toLocaleString() || "0"],
-      ["Total Collected", data.totalCollected?.toLocaleString() || "0"],
-      ["Total Pending", data.totalPending?.toLocaleString() || "0"],
+      ["Total Expected Fee", data.totalExpectedFee?.toLocaleString("en-IN") || "0"],
+      ["Total Collected", data.totalCollected?.toLocaleString("en-IN") || "0"],
+      ["Total Pending", data.totalPending?.toLocaleString("en-IN") || "0"],
       ["Collection Rate", `${collectionRate.toFixed(1)}%`],
       ["Pending Rate", `${pendingRate.toFixed(1)}%`],
     ];
@@ -293,7 +340,7 @@ export default function PaymentReports() {
     link.setAttribute("href", encodedUri);
     link.setAttribute(
       "download",
-      `payment_summary_${new Date().toISOString().split("T")[0]}.csv`,
+      `payment_summary_${formatLocalYYYYMMDD(new Date())}.csv`,
     );
     document.body.appendChild(link);
     link.click();
@@ -318,7 +365,7 @@ export default function PaymentReports() {
   }
 
   /* ================= LOADING STATE ================= */
-  if (loading) {
+  if (loading && !data) {
     return (
       <div className="parent-portal-wrapper">
         <div
@@ -372,10 +419,11 @@ export default function PaymentReports() {
               type="button"
               className="erp-btn erp-btn-secondary payment-refresh-action"
               onClick={() => setShouldFetchSummary(true)}
+              disabled={isFiltering}
               title="Refresh report data"
             >
-              <FaSyncAlt className="erp-btn-icon spin" />
-              <span>Refresh</span>
+              <FaSyncAlt className={`erp-btn-icon ${isFiltering ? "spin" : ""}`} />
+              <span>{isFiltering ? "Refreshing..." : "Refresh"}</span>
             </button>
           </div>
         }
@@ -438,7 +486,7 @@ export default function PaymentReports() {
                 <button
                   className={`btn ${dateFilter === 'custom' ? 'btn-primary' : 'btn-outline-primary'} btn-sm`}
                   aria-pressed={dateFilter === "custom"}
-                  onClick={() => { setDateFilter('custom'); setDateError(""); setShouldFetchSummary(true); }}
+                  onClick={() => { setDateFilter('custom'); setDateError(""); }}
                 >
                   Custom Range
                 </button>
@@ -527,8 +575,9 @@ export default function PaymentReports() {
                   <button
                     className="btn btn-success btn-sm apply-date-filter"
                     onClick={() => setShouldFetchSummary(true)}
+                    disabled={isFiltering}
                   >
-                    <FaSyncAlt /> Apply Filter
+                    <FaSyncAlt className={isFiltering ? "spin" : ""} /> Apply Filter
                   </button>
                 </div>
                 {dateError && (
@@ -543,16 +592,24 @@ export default function PaymentReports() {
               <button
                 className="btn btn-success btn-sm apply-date-filter"
                 onClick={() => setShouldFetchSummary(true)}
+                disabled={isFiltering}
               >
-                <FaSyncAlt /> Apply Filter
+                <FaSyncAlt className={isFiltering ? "spin" : ""} /> Apply Filter
               </button>
             )}
           </div>
 
-          {data?.dateRange && (
+          {(data?.dateRange?.startDate || data?.dateRange?.endDate) && (
             <div className="current-filter-summary">
               <small>
-                <strong>Current Filter:</strong> {data.dateRange.startDate || 'Start'} to {data.dateRange.endDate || 'End'}
+                <strong>Current Filter:</strong>{" "}
+                {data.dateRange.startDate
+                  ? formatDisplayDateIN(data.dateRange.startDate)
+                  : "Start"}{" "}
+                to{" "}
+                {data.dateRange.endDate
+                  ? formatDisplayDateIN(data.dateRange.endDate)
+                  : "End"}
               </small>
             </div>
           )}
@@ -560,7 +617,13 @@ export default function PaymentReports() {
       </div>
 
       {/* STATS GRID */}
-      <div className="stats-grid animate-fade-in">
+      <div
+        className="stats-grid animate-fade-in"
+        style={{
+          opacity: isFiltering ? 0.65 : 1,
+          transition: "opacity 0.2s ease",
+        }}
+      >
         {/* TOTAL EXPECTED FEE */}
         <div className="stat-card">
           <div className="stat-card-header">
@@ -571,18 +634,24 @@ export default function PaymentReports() {
           </div>
           <div className="stat-card-body">
             <div className="stat-value">
-              ₹{data.totalExpectedFee?.toLocaleString() || "0"}
+              ₹{data.totalExpectedFee?.toLocaleString("en-IN") || "0"}
             </div>
             <div className="stat-trend neutral">
               <FaFileInvoice className="trend-icon" />
-              Total fee amount expected from all students
+              {hasActiveDateFilter
+                ? "Installments due in selected date range"
+                : "Total fee amount expected from all students"}
             </div>
           </div>
           <div className="stat-card-footer">
             <div className="stat-footer-item">
-              <span className="footer-label">Academic Year</span>
+              <span className="footer-label">
+                {hasActiveDateFilter ? "Period" : "Academic Year"}
+              </span>
               <span className="footer-value">
-                {new Date().getFullYear()}-{new Date().getFullYear() + 1}
+                {hasActiveDateFilter
+                  ? `${data.dateRange.startDate ? formatDisplayDateIN(data.dateRange.startDate) : "Start"} - ${data.dateRange.endDate ? formatDisplayDateIN(data.dateRange.endDate) : "End"}`
+                  : getCurrentAcademicYearLabel()}
               </span>
             </div>
           </div>
@@ -598,7 +667,7 @@ export default function PaymentReports() {
           </div>
           <div className="stat-card-body">
             <div className="stat-value collected">
-              ₹{data.totalCollected?.toLocaleString() || "0"}
+              ₹{data.totalCollected?.toLocaleString("en-IN") || "0"}
             </div>
             <div className="stat-trend positive">
               <FaCheckCircle className="trend-icon" />
@@ -626,7 +695,7 @@ export default function PaymentReports() {
           </div>
           <div className="stat-card-body">
             <div className="stat-value pending">
-              ₹{data.totalPending?.toLocaleString() || "0"}
+              ₹{data.totalPending?.toLocaleString("en-IN") || "0"}
             </div>
             <div className="stat-trend warning">
               <FaHourglassHalf className="trend-icon" />
@@ -659,7 +728,7 @@ export default function PaymentReports() {
               <div
                 className="progress-circle"
                 style={{
-                  background: `conic-gradient(#4CAF50 ${collectionRate}%, #e0e0e0 ${collectionRate}% 100%)`,
+                  background: `conic-gradient(#4CAF50 ${visualCollectedRate}%, #e0e0e0 ${visualCollectedRate}% 100%)`,
                 }}
               >
                 <div className="progress-center">
@@ -674,13 +743,13 @@ export default function PaymentReports() {
                 <div className="legend-item collected">
                   <span className="legend-color collected"></span>
                   <span>
-                    Collected: ₹{data.totalCollected?.toLocaleString() || "0"}
+                    Collected: ₹{data.totalCollected?.toLocaleString("en-IN") || "0"}
                   </span>
                 </div>
                 <div className="legend-item pending">
                   <span className="legend-color pending"></span>
                   <span>
-                    Pending: ₹{data.totalPending?.toLocaleString() || "0"}
+                    Pending: ₹{data.totalPending?.toLocaleString("en-IN") || "0"}
                   </span>
                 </div>
               </div>
@@ -691,18 +760,18 @@ export default function PaymentReports() {
               <div className="bar-labels">
                 <span className="bar-title">Fee Collection Status</span>
                 <span className="bar-total">
-                  Total: ₹{data.totalExpectedFee?.toLocaleString() || "0"}
+                  Total: ₹{data.totalExpectedFee?.toLocaleString("en-IN") || "0"}
                 </span>
               </div>
 
               <div className="horizontal-bar">
                 <div
                   className="bar-collected"
-                  style={{ width: `${collectionRate}%` }}
+                  style={{ width: `${visualCollectedRate}%` }}
                 ></div>
                 <div
                   className="bar-pending"
-                  style={{ width: `${pendingRate}%` }}
+                  style={{ width: `${visualPendingRate}%` }}
                 ></div>
               </div>
 
@@ -711,7 +780,7 @@ export default function PaymentReports() {
                   <FaCheckCircle className="metric-icon collected" />
                   <div>
                     <div className="metric-value">
-                      ₹{data.totalCollected?.toLocaleString() || "0"}
+                      ₹{data.totalCollected?.toLocaleString("en-IN") || "0"}
                     </div>
                     <div className="metric-label">Collected</div>
                   </div>
@@ -720,7 +789,7 @@ export default function PaymentReports() {
                   <FaHourglassHalf className="metric-icon pending" />
                   <div>
                     <div className="metric-value">
-                      ₹{data.totalPending?.toLocaleString() || "0"}
+                      ₹{data.totalPending?.toLocaleString("en-IN") || "0"}
                     </div>
                     <div className="metric-label">Pending</div>
                   </div>
@@ -817,12 +886,11 @@ export default function PaymentReports() {
       </div>
 
       <div className="metric-value-large">
-        ₹{data.totalPending?.toLocaleString() || "0"}
+        ₹{data.totalPending?.toLocaleString("en-IN") || "0"}
       </div>
 
       <div className="metric-description">
-        Requires follow-up with{" "}
-        {Math.round(data.totalPending / 5000)} students*
+        Requires follow-up with {pendingStudentsCount} student{pendingStudentsCount === 1 ? "" : "s"}
       </div>
     </div>
   </div>
@@ -846,11 +914,13 @@ export default function PaymentReports() {
       </div>
 
       <div className="metric-value-large">
-        ₹{data.totalExpectedFee?.toLocaleString() || "0"}
+        ₹{data.totalExpectedFee?.toLocaleString("en-IN") || "0"}
       </div>
 
       <div className="metric-description">
-        Total fee amount for current academic year
+        {hasActiveDateFilter
+          ? "Total installment amount due in selected date range"
+          : "Total fee amount for all enrolled students"}
       </div>
     </div>
   </div>
@@ -906,7 +976,7 @@ export default function PaymentReports() {
             <div className="footer-note">
               <FaInfoCircle className="note-icon" />
               <span>
-                * Estimated based on average pending amount per student
+                Student follow-up count reflects distinct students with pending dues
               </span>
             </div>
             <div className="footer-disclaimer">
@@ -925,14 +995,23 @@ export default function PaymentReports() {
         <span>
           This report shows real-time payment summary for your college. Data is
           automatically updated with each transaction. Last refreshed:{" "}
-          {new Date().toLocaleString()}
+          {new Date().toLocaleString("en-IN", {
+            day: "2-digit",
+            month: "2-digit",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hour12: true,
+          })}
         </span>
         <button
           className="refresh-btn"
-          onClick={fetchPaymentSummary}
+          onClick={() => setShouldFetchSummary(true)}
+          disabled={isFiltering}
           title="Refresh data"
         >
-          <FaSyncAlt className="refresh-icon" />
+          <FaSyncAlt className={`refresh-icon ${isFiltering ? "spin" : ""}`} />
         </button>
       </div>
 
@@ -4447,7 +4526,7 @@ export default function PaymentReports() {
                       width={45}
                     />
                     <Tooltip
-                      formatter={(value) => [`₹${value.toLocaleString()}`, 'Collected']}
+                      formatter={(value) => [`₹${value.toLocaleString("en-IN")}`, 'Collected']}
                       labelFormatter={(label) => `Month: ${label}`}
                       contentStyle={{
                         borderRadius: 8,
@@ -4478,7 +4557,7 @@ export default function PaymentReports() {
               <div className="trend-summary-grid">
                 <div className="trend-summary-card best-month">
                   <div className="trend-summary-value">
-                    {trendData.bestMonth ? `₹${trendData.bestMonth.totalCollected.toLocaleString()}` : '₹0'}
+                    {trendData.bestMonth ? `₹${trendData.bestMonth.totalCollected.toLocaleString("en-IN")}` : '₹0'}
                   </div>
                   <div className="trend-summary-label">Best Month Collection</div>
                 </div>

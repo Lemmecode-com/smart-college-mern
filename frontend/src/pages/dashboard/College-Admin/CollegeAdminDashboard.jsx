@@ -700,9 +700,16 @@ const studentDonutPalette = ["#0f6b78", "	#5b6fd6", "#3db5e6", "#1a4b6d", "#b39d
               ))}
             </Pie>
             {polishedTooltip ? (
-              <Tooltip content={renderAdmissionsPieTooltip} wrapperStyle={chartTooltipWrapperStyle} />
+              <Tooltip
+                content={renderAdmissionsPieTooltip}
+                wrapperStyle={chartTooltipWrapperStyle}
+                isAnimationActive={false}
+              />
             ) : (
-              <Tooltip formatter={(value, name) => [Number(value).toLocaleString(), name]} />
+              <Tooltip
+                formatter={(value, name) => [Number(value).toLocaleString(), name]}
+                isAnimationActive={false}
+              />
             )}
           </PieChart>
         </ResponsiveContainer>
@@ -1067,6 +1074,7 @@ const studentDonutPalette = ["#0f6b78", "	#5b6fd6", "#3db5e6", "#1a4b6d", "#b39d
                             wrapperStyle={chartTooltipWrapperStyle}
                             labelStyle={chartTooltipLabelStyle}
                             itemStyle={chartTooltipItemStyle}
+                            isAnimationActive={false}
                             cursor={{ stroke: "#cbd5e1", strokeWidth: 1 }}
                             labelFormatter={(_, payload) => payload?.[0]?.payload
                               ? `${payload[0].payload.month} ${payload[0].payload.year}`
@@ -1184,7 +1192,11 @@ const studentDonutPalette = ["#0f6b78", "	#5b6fd6", "#3db5e6", "#1a4b6d", "#b39d
                               tick={{ fill: "#475569", fontSize: 11 }}
                               tickFormatter={(value) => value.length > 17 ? `${value.slice(0, 16)}…` : value}
                             />
-                            <Tooltip labelFormatter={(label) => label} formatter={(value) => [Number(value).toLocaleString(), "Courses"]} />
+                            <Tooltip
+                              labelFormatter={(label) => label}
+                              formatter={(value) => [Number(value).toLocaleString(), "Courses"]}
+                              isAnimationActive={false}
+                            />
                             <Bar dataKey="count" fill="#176579" radius={[0, 5, 5, 0]} maxBarSize={18}>
                               <LabelList dataKey="count" position="right" fill="#475569" fontSize={10} />
                             </Bar>
@@ -1259,7 +1271,11 @@ const studentDonutPalette = ["#0f6b78", "	#5b6fd6", "#3db5e6", "#1a4b6d", "#b39d
                                 tick={{ fill: "#475569", fontSize: 11 }}
                                 tickFormatter={(value) => value.length > 17 ? `${value.slice(0, 16)}…` : value}
                               />
-                              <Tooltip labelFormatter={(label) => label} formatter={(value) => [Number(value).toLocaleString(), "Teachers"]} />
+                              <Tooltip
+                                labelFormatter={(label) => label}
+                                formatter={(value) => [Number(value).toLocaleString(), "Teachers"]}
+                                isAnimationActive={false}
+                              />
                               <Bar dataKey="count" fill="#168496" radius={[0, 5, 5, 0]} maxBarSize={18}>
                                 <LabelList dataKey="count" position="right" fill="#475569" fontSize={10} />
                               </Bar>

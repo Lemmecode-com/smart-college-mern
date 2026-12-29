@@ -542,7 +542,7 @@ return (
             onClick={handleRefresh}
             title="Refresh data"
           >
-            <FaSyncAlt className="refresh-icon spin" />
+            <FaSyncAlt className="refresh-icon" />
           </button>
       </div>
 

@@ -232,7 +232,78 @@ describe("Phase 2 — Authoritative Fee Deduplication & Anti-Double-Counting", (
       expect(summary.totalExpectedFee).toBe(50000);
       expect(summary.totalCollected).toBe(30000);
       expect(summary.totalPending).toBe(20000);
+      expect(summary.pendingStudentsCount).toBe(1);
       expect(summary.collectionRate).toBe(60);
+    });
+
+    it("includes PENDING installments whose dueDate falls inside the date filter when computing totalExpectedFee, totalPending, and pendingStudentsCount", async () => {
+      const student = await createStudent({
+        college_id: college._id,
+        department_id: department._id,
+        course_id: course._id,
+        fullName: "Aarav Kulkarni",
+        status: "ENROLLED",
+      });
+
+      await StudentFee.create({
+        college_id: college._id,
+        student_id: student._id,
+        course_id: course._id,
+        totalFee: 50360,
+        paidAmount: 19120,
+        paymentStatus: "PARTIAL",
+        createdAt: new Date("2026-12-19T00:00:00Z"),
+        installments: [
+          {
+            name: "Admission",
+            amount: 19120,
+            status: "PAID",
+            paidAt: new Date("2026-12-19T09:30:00Z"),
+            dueDate: new Date("2026-12-27T00:00:00Z"),
+          },
+          {
+            name: "Installment 1",
+            amount: 10413,
+            status: "PENDING",
+            dueDate: new Date("2027-01-27T00:00:00Z"),
+          },
+          {
+            name: "Installment 2",
+            amount: 10413,
+            status: "PENDING",
+            dueDate: new Date("2027-02-27T00:00:00Z"),
+          },
+          {
+            name: "Installment 3",
+            amount: 10414,
+            status: "PENDING",
+            dueDate: new Date("2027-03-27T00:00:00Z"),
+          },
+        ],
+      });
+
+      // 1 Dec 2026 to 31 Jan 2027 covers Admission (19120) + Installment 1 (10413)
+      const twoMonthSummary = await reportsService.paymentSummaryWithDateRange(
+        college._id.toString(),
+        "2026-12-01",
+        "2027-01-31",
+      );
+      expect(twoMonthSummary.totalExpectedFee).toBe(29533);
+      expect(twoMonthSummary.totalCollected).toBe(19120);
+      expect(twoMonthSummary.totalPending).toBe(10413);
+      expect(twoMonthSummary.pendingStudentsCount).toBe(1);
+
+      // 1 Dec 2026 to 31 Dec 2027 covers all 4 installments (50360)
+      const fullYearSummary = await reportsService.paymentSummaryWithDateRange(
+        college._id.toString(),
+        "2026-12-01",
+        "2027-12-31",
+      );
+      expect(fullYearSummary.totalExpectedFee).toBe(50360);
+      expect(fullYearSummary.totalCollected).toBe(19120);
+      expect(fullYearSummary.totalPending).toBe(31240);
+      expect(fullYearSummary.pendingStudentsCount).toBe(1);
+      expect(fullYearSummary.collectionRate).toBe(38);
     });
   });
 
@@ -296,6 +367,44 @@ describe("Phase 2 — Authoritative Fee Deduplication & Anti-Double-Counting", (
 
       expect(trendsData.totalYearCollection).toBe(30000);
       expect(trendsData.totalYearTransactions).toBe(1);
+    });
+
+    it("groups paidAt timestamps in Asia/Kolkata calendar time (early-morning IST on Jan 1 counts in Jan, not Dec)", async () => {
+      const student = await createStudent({
+        college_id: college._id,
+        department_id: department._id,
+        course_id: course._id,
+        fullName: "Sneha Joshi",
+        status: "ENROLLED",
+      });
+
+      // 2027-01-01 00:30:00 IST == 2026-12-31 19:00:00 UTC
+      await StudentFee.create({
+        college_id: college._id,
+        student_id: student._id,
+        course_id: course._id,
+        totalFee: 15000,
+        paidAmount: 15000,
+        paymentStatus: "PAID",
+        installments: [
+          {
+            name: "Term 1",
+            amount: 15000,
+            status: "PAID",
+            paidAt: new Date("2026-12-31T19:00:00.000Z"),
+            dueDate: new Date("2027-01-05T00:00:00Z"),
+          },
+        ],
+      });
+
+      const trends2026 = await reportsService.paymentTrendsByMonth(college._id.toString(), 2026);
+      const dec2026 = trends2026.trends.find((t) => t.month === 12);
+      expect(dec2026.totalCollected).toBe(0);
+
+      const trends2027 = await reportsService.paymentTrendsByMonth(college._id.toString(), 2027);
+      const jan2027 = trends2027.trends.find((t) => t.month === 1);
+      expect(jan2027.totalCollected).toBe(15000);
+      expect(jan2027.transactionCount).toBe(1);
     });
   });
 

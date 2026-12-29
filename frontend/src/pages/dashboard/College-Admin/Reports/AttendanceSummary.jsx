@@ -244,7 +244,7 @@ if (loading) {
               onClick={fetchAttendanceSummary}
               title="Refresh report data"
             >
-              <FaSyncAlt className="erp-btn-icon spin" />
+              <FaSyncAlt className="erp-btn-icon" />
               <span>Refresh</span>
             </button>
           </div>
@@ -535,7 +535,7 @@ if (loading) {
           onClick={fetchAttendanceSummary}
           title="Refresh data"
         >
-          <FaSyncAlt className="refresh-icon spin" />
+          <FaSyncAlt className="refresh-icon" />
         </button>
       </div>
 
