@@ -182,7 +182,7 @@ describe("Sidebar & Today's Schedule (MySchedule) Enhancements", () => {
     expect(
       hodSessions.items.find((i) => i.path === "/attendance/my-sessions-list")
         .label,
-    ).toBe("My Sessions");
+    ).toBe("Department Sessions");
   });
 
   it("shows 'My Classes' toggle for HOD and filters Today's Schedule to HOD's own classes", async () => {

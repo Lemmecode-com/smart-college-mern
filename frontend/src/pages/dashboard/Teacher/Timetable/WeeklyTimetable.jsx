@@ -2782,11 +2782,11 @@ function TimetableSlot({ slot, canManageTimetable, canAssignSubstitute, onEdit, 
         backgroundColor: adjustedBg, border: `1px solid ${adjustedBorder}`, borderLeft: `3px solid ${borderColor}`,
         borderRadius: "12px", padding: "0.75rem 0.65rem", height: "100%", display: "flex", flexDirection: "column",
         gap: "0.45rem", transition: "all 0.3s ease", position: "relative", overflow: "visible", minWidth: 0,
-        opacity: isCancelled || isHoliday ? 0.7 : 1, textDecoration: isCancelled ? "line-through" : "none",
+        opacity: isCancelled || isHoliday ? 0.78 : 1,
       }}
     >
       {(isCancelled || isExtra || isRescheduled || isHoliday || isTeacherChange) && (
-        <div className="mb-1" style={{ textDecoration: "none" }}>
+        <div className="mb-1">
           {isCancelled && <span className="badge bg-danger me-1 mb-1" style={{ fontSize: "0.65rem" }}><FaExclamationTriangle size={8} className="me-1" /> CANCELLED</span>}
           {isExtra && <span className="badge bg-success me-1 mb-1" style={{ fontSize: "0.65rem" }}><FaCheckCircle size={8} className="me-1" /> EXTRA</span>}
           {isRescheduled && <span className="badge bg-primary me-1 mb-1" style={{ fontSize: "0.65rem" }}><FaCalendarAlt size={8} className="me-1" /> RESCHEDULED</span>}
@@ -2796,7 +2796,10 @@ function TimetableSlot({ slot, canManageTimetable, canAssignSubstitute, onEdit, 
       )}
 
       <div style={{ fontWeight: 700, color: adjustedText, fontSize: "0.9rem", display: "flex", alignItems: "center", gap: "0.375rem" }}>
-        <FaBook size={14} /> {slot.subject_id?.name || "Subject not assigned"}
+        <FaBook size={14} />{" "}
+        <span style={{ textDecoration: isCancelled ? "line-through" : "none" }}>
+          {slot.subject_id?.name || "Subject not assigned"}
+        </span>
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", fontSize: "0.8rem", color: "#64748b" }}>

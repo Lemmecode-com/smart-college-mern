@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import api from "../../../api/axios";
+import { AuthContext } from "../../../auth/AuthContext";
 import CreateSessionModal from "./CreateSessionModal";
 import { useNavigate } from "react-router-dom";
 import Loading from "../../../components/Loading";
@@ -60,6 +61,10 @@ export default function AttendanceSessionsList() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const navigate = useNavigate();
+  const authContext = useContext(AuthContext);
+  const isHOD = authContext?.user?.role === "HOD";
+  const dashboardPath = isHOD ? "/hod/dashboard" : "/teacher/dashboard";
+  const sessionsLabel = isHOD ? "Department Sessions" : "My Sessions";
 
   const fetchSessions = async () => {
     try {
@@ -252,15 +257,19 @@ export default function AttendanceSessionsList() {
           {/* ================= BREADCRUMB ================= */}
           <Breadcrumb
             items={[
-              { label: "Dashboard", path: "/teacher/dashboard" },
-              { label: "My Sessions" },
+              { label: "Dashboard", path: dashboardPath },
+              { label: sessionsLabel },
             ]}
           />
 
           <PageHeader
             icon={FaClipboardList}
-            title="Attendance Sessions"
-            subtitle="Manage and monitor all your attendance sessions"
+            title={isHOD ? "Department Attendance Sessions" : "Attendance Sessions"}
+            subtitle={
+              isHOD
+                ? "Manage and monitor all attendance sessions in your department"
+                : "Manage and monitor all your attendance sessions"
+            }
             actions={
               <div className="sessions-header-actions">
                 <button
@@ -582,11 +591,11 @@ function SessionRow({ session, delay, onView }) {
       <td style={{ ...cellStyle, fontWeight: isToday ? 650 : 500, color: isToday ? BRAND_COLORS.primary.main : '#1e293b' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <FaCalendarAlt size={14} style={{ color: BRAND_COLORS.primary.main, flexShrink: 0 }} />
-          {new Date(session.lectureDate).toLocaleDateString('en-US', {
-            weekday: 'short',
-            year: 'numeric',
-            month: 'short',
-            day: 'numeric'
+          {new Date(session.lectureDate).toLocaleDateString("en-IN", {
+            weekday: "short",
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
           })}
           {isToday && (
             <span style={{ 

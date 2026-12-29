@@ -475,7 +475,7 @@ export default function SearchableSelect({
         aria-expanded={isOpen}
         style={{
           width: "100%",
-          padding: "0.75rem 2.5rem 0.75rem 1rem",
+          padding: "0.75rem 0.9rem 0.75rem 1rem",
           border: isInvalid ? "2px solid #e5484d" : "2px solid #e2e8f0",
           borderRadius: "10px",
           fontSize: "0.95rem",
@@ -510,7 +510,7 @@ export default function SearchableSelect({
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
             flex: 1,
-            paddingRight: value ? "22px" : 0,
+            paddingRight: value && !disabled ? "28px" : "4px",
           }}
         >
           {displayText}

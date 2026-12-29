@@ -1455,7 +1455,7 @@ export const navigationConfig = {
           {
             path: "/attendance/my-sessions-list",
             icon: FaListOl,
-            label: "My Sessions",
+            label: "Department Sessions",
             exact: true,
           },
         ],

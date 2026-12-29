@@ -115,8 +115,9 @@ export default function SessionDetails() {
   const { sessionId } = useParams();
   const navigate = useNavigate();
   const authContext = useContext(AuthContext);
-  const dashboardPath =
-    authContext?.user?.role === "HOD" ? "/hod/dashboard" : "/teacher/dashboard";
+  const isHOD = authContext?.user?.role === "HOD";
+  const dashboardPath = isHOD ? "/hod/dashboard" : "/teacher/dashboard";
+  const sessionsLabel = isHOD ? "Department Sessions" : "My Sessions";
 
   const [session, setSession] = useState(null);
   const [records, setRecords] = useState([]);
@@ -589,7 +590,7 @@ if (loading) {
           <Breadcrumb
             items={[
               { label: "Dashboard", path: dashboardPath },
-              { label: "My Sessions", path: "/attendance/my-sessions-list" },
+              { label: sessionsLabel, path: "/attendance/my-sessions-list" },
               { label: "Session Details" },
             ]}
           />
@@ -637,11 +638,11 @@ if (loading) {
                   <FaCalendarAlt className="session-details-meta-icon" />
                   <span className="session-details-meta-label">Session date</span>
                   <span className="session-details-meta-value">
-                    {new Date(session.lectureDate).toLocaleDateString("en-US", {
+                    {new Date(session.lectureDate).toLocaleDateString("en-IN", {
                       weekday: "long",
-                      year: "numeric",
-                      month: "long",
                       day: "numeric",
+                      month: "long",
+                      year: "numeric",
                     })}
                   </span>
                 </div>
@@ -1593,7 +1594,13 @@ function RecordRow({ record, delay = 0 }) {
           }}
         >
           <FaClock size={14} />
-          {new Date(record.createdAt).toLocaleString()}
+          {new Date(record.createdAt).toLocaleString("en-IN", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
         </div>
       </td>
     </motion.tr>
