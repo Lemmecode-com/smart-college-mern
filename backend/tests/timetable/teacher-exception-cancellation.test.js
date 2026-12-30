@@ -58,6 +58,7 @@ jest.mock("../../src/services/exceptionReferenceValidation.service", () => ({
   validateExceptionForApproval: jest.fn().mockResolvedValue({}),
   validateExceptionReferences: jest.fn().mockResolvedValue({}),
   assertActiveTeacher: jest.fn(),
+  assertSubstituteTeacherCourseMatch: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock("../../src/services/scheduleCache.service", () => ({

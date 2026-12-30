@@ -650,16 +650,43 @@ exports.getTeacherById = async (req, res) => {
 ========================================================= */
 exports.getTeachersByDepartment = async (req, res) => {
   try {
-    const teachers = await Teacher.find({
-      department_id: req.params.departmentId,
-      college_id: req.college_id,
-      status: "ACTIVE",
-    }).select("_id name designation");
+    const Subject = require("../models/subject.model");
+    const [teachers, departmentSubjects] = await Promise.all([
+      Teacher.find({
+        department_id: req.params.departmentId,
+        college_id: req.college_id,
+        status: "ACTIVE",
+      })
+        .populate("courses", "_id name code")
+        .populate("subjects", "_id name code course_id")
+        .select("_id name designation employeeId courses subjects")
+        .lean(),
+      Subject.find({
+        department_id: req.params.departmentId,
+        college_id: req.college_id,
+        status: "ACTIVE",
+      })
+        .select("_id name code teacher_id")
+        .lean(),
+    ]);
+
+    const subjectsByTeacher = new Map();
+    for (const subj of departmentSubjects) {
+      if (!subj.teacher_id) continue;
+      const tid = String(subj.teacher_id);
+      if (!subjectsByTeacher.has(tid)) subjectsByTeacher.set(tid, []);
+      subjectsByTeacher.get(tid).push(subj);
+    }
+
+    const enrichedTeachers = teachers.map((t) => ({
+      ...t,
+      assignedSubjects: subjectsByTeacher.get(String(t._id)) || [],
+    }));
 
     ApiResponse.success(
       res,
       {
-        teachers,
+        teachers: enrichedTeachers,
       },
       "Department teachers fetched successfully",
     );

@@ -9,6 +9,7 @@ import PageHeader from "../../../components/PageHeader";
 import Pagination from "../../../components/Pagination";
 import CustomSelect from "../../../components/CustomSelect";
 import SearchableSelect from "../../../components/SearchableSelect";
+import { filterEligibleSubstituteTeachers } from "../../../utils/substituteEligibility.util";
 import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import "./HodExceptionApprovals.css";
@@ -289,7 +290,22 @@ export default function HodExceptionApprovals() {
       const res = await api.get("/hod/teachers", {
         params: { search: query },
       });
-      return (res.data?.teachers || []).map((t) => ({
+      const slotCourseId =
+        assignModal.exception?.timetable_id?.course_id?._id ||
+        assignModal.exception?.timetable_id?.course_id ||
+        assignModal.exception?.slot_id?.subject_id?.course_id?._id ||
+        assignModal.exception?.slot_id?.subject_id?.course_id ||
+        null;
+      const originalTeacherId =
+        assignModal.exception?.slot_id?.teacher_id?._id ||
+        assignModal.exception?.slot_id?.teacher_id ||
+        null;
+      const eligible = filterEligibleSubstituteTeachers(
+        res.data?.teachers || [],
+        slotCourseId,
+        originalTeacherId,
+      );
+      return eligible.map((t) => ({
         value: t._id,
         label: t.employeeId ? `${t.name} (${t.employeeId})` : t.name,
         keywords: `${t.name || ""} ${t.employeeId || ""}`.trim(),

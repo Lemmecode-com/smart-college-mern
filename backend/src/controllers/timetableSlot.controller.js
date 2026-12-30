@@ -1,5 +1,6 @@
 const TimetableSlot = require("../models/timetableSlot.model");
 const Timetable = require("../models/timetable.model");
+const TimetableException = require("../models/timetableException.model");
 const Department = require("../models/department.model");
 const Teacher = require("../models/teacher.model");
 const Subject = require("../models/subject.model");
@@ -121,11 +122,28 @@ exports.addSlot = async (req, res, next) => {
 
     /* ================= STRICT VALIDATION: TEACHER MUST MATCH SUBJECT ================= */
     // ✅ CRITICAL: Slot's teacher MUST be the same as subject's assigned teacher
-    if (subject.teacher_id.toString() !== teacher._id.toString()) {
+    const assignedSubjectTeacherId = subject.teacher_id?._id || subject.teacher_id;
+    if (!assignedSubjectTeacherId) {
       throw new AppError(
-        `Invalid teacher assignment: Subject "${subject.name}" is assigned to ${subject.teacher_id.name}, but slot is assigned to ${teacher.name}. Only the subject's assigned teacher can teach this slot.`,
+        `Subject "${subject.name}" does not have an assigned teacher yet. Please assign a teacher to this subject first.`,
+        400,
+        "SUBJECT_TEACHER_NOT_ASSIGNED",
+      );
+    }
+    if (assignedSubjectTeacherId.toString() !== teacher._id.toString()) {
+      const assignedTeacher = subject.teacher_id?.name
+        ? subject.teacher_id
+        : await Teacher.findOne({
+            _id: assignedSubjectTeacherId,
+            college_id: collegeId,
+          })
+            .select("name")
+            .lean();
+      const assignedTeacherName = assignedTeacher?.name || "another teacher";
+      throw new AppError(
+        `Invalid teacher assignment: Subject "${subject.name}" is assigned to ${assignedTeacherName}, but slot is assigned to ${teacher.name}. Only the subject's assigned teacher can teach this slot.`,
         403,
-        "TEACHER_SUBJECT_MISMATCH"
+        "TEACHER_SUBJECT_MISMATCH",
       );
     }
 
@@ -400,11 +418,29 @@ exports.updateSlot = async (req, res, next) => {
         throw new AppError("Subject not found", 404, "SUBJECT_NOT_FOUND");
       }
 
-      if (subject.teacher_id.toString() !== newTeacher._id.toString()) {
+      const assignedSubjectTeacherId = subject.teacher_id?._id || subject.teacher_id;
+      if (!assignedSubjectTeacherId) {
         throw new AppError(
-          `Cannot change teacher: Subject "${subject.name}" is assigned to ${subject.teacher_id.name}. Only the subject's assigned teacher can teach this slot.`,
+          `Subject "${subject.name}" does not have an assigned teacher yet. Please assign a teacher to this subject first.`,
+          400,
+          "SUBJECT_TEACHER_NOT_ASSIGNED",
+        );
+      }
+
+      if (assignedSubjectTeacherId.toString() !== newTeacher._id.toString()) {
+        const assignedTeacher = subject.teacher_id?.name
+          ? subject.teacher_id
+          : await Teacher.findOne({
+              _id: assignedSubjectTeacherId,
+              college_id: req.college_id,
+            })
+              .select("name")
+              .lean();
+        const assignedTeacherName = assignedTeacher?.name || "another teacher";
+        throw new AppError(
+          `Cannot change teacher: Subject "${subject.name}" is assigned to ${assignedTeacherName}. Only the subject's assigned teacher can teach this slot.`,
           403,
-          "TEACHER_SUBJECT_MISMATCH"
+          "TEACHER_SUBJECT_MISMATCH",
         );
       }
 
@@ -554,10 +590,32 @@ exports.deleteTimetableSlot = async (req, res) => {
       }
     }
 
-    /* STEP 5: Delete slot */
+    /* STEP 5: Delete slot & deactivate orphaned exceptions */
     // Capture timetable_id before deletion — slot document is gone after deleteOne().
     const timetableIdForCache = targetSlot.timetable_id;
     await targetSlot.deleteOne();
+
+    const slotIdsToDeactivate = [targetSlot._id];
+    if (String(slot._id) !== String(targetSlot._id)) {
+      slotIdsToDeactivate.push(slot._id);
+    }
+
+    await TimetableException.updateMany(
+      {
+        college_id: req.college_id,
+        timetable_id: timetableIdForCache,
+        slot_id: { $in: slotIdsToDeactivate },
+        isActive: true,
+      },
+      {
+        $set: {
+          isActive: false,
+          withdrawalReason: "Slot deleted from timetable",
+          withdrawnBy: req.user.id,
+          withdrawnAt: new Date(),
+        },
+      },
+    );
 
     // Invalidate schedule cache so the next student request rebuilds from MongoDB.
     // Called after DB write succeeds — never before.

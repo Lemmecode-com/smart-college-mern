@@ -323,8 +323,24 @@ describe("Teacher Exception Class/Day Selection & HOD Substitute Assignment", ()
     });
     mock.onGet(/\/subjects\/course\//).reply(200, []);
     mock.onGet("/teachers/department/dept-1").reply(200, [
-      { _id: "t1", name: "Prof. Deshmukh", employeeId: "E01" },
-      { _id: "t2", name: "Prof. Joshi", employeeId: "E02" },
+      {
+        _id: "t1",
+        name: "Prof. Deshmukh",
+        employeeId: "E01",
+        courses: [{ _id: "c1", name: "B.Sc" }],
+      },
+      {
+        _id: "t2",
+        name: "Prof. Joshi",
+        employeeId: "E02",
+        courses: [{ _id: "c1", name: "B.Sc" }],
+      },
+      {
+        _id: "t3",
+        name: "Prof. OtherCourse",
+        employeeId: "E03",
+        courses: [{ _id: "c2", name: "B.A." }],
+      },
     ]);
     mock
       .onPut("/timetable/exceptions/exc-cancelled-1/assign-substitute")
@@ -359,6 +375,7 @@ describe("Teacher Exception Class/Day Selection & HOD Substitute Assignment", ()
     });
 
     const dropdown = document.body.querySelector('[data-searchable-dropdown="true"]');
+    expect(dropdown.textContent).not.toContain("Prof. OtherCourse");
     const joshiOption = Array.from(dropdown.querySelectorAll("button")).find((b) =>
       b.textContent.includes("Prof. Joshi")
     );
@@ -409,7 +426,12 @@ describe("Teacher Exception Class/Day Selection & HOD Substitute Assignment", ()
     });
     mock.onGet(/\/timetable\/my-slots/).reply(200, { slots: [] });
     mock.onGet("/teachers/department/dept-1").reply(200, [
-      { _id: "t2", name: "Prof. Joshi", designation: "Assistant Professor" },
+      {
+        _id: "t2",
+        name: "Prof. Joshi",
+        designation: "Assistant Professor",
+        courses: [{ _id: "c1", name: "TY CSE" }],
+      },
     ]);
 
     await act(async () => {

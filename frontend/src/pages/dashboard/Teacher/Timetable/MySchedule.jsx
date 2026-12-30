@@ -1004,16 +1004,16 @@ export default function MySchedule() {
       const today = new Date();
       const todayStr = today.toISOString().split("T")[0];
       const res = await api.get("/attendance/sessions", {
-        params: { date: todayStr, status: "active" },
+        params: { date: todayStr, limit: 100 },
       });
       const sessionsList = Array.isArray(res.data)
         ? res.data
         : res.data?.sessions || [];
-      // Map sessions by slot_id
+      // Map OPEN sessions to activeSessions and CLOSED sessions to attendanceSessions
       const sessionsMap = {};
-      const attendanceMap = {};
+      const closedMap = {};
       sessionsList.forEach((session) => {
-        if (!session || session.status !== "OPEN") return;
+        if (!session) return;
         if (session.lectureDate) {
           const parsedDate = new Date(session.lectureDate);
           if (!Number.isNaN(parsedDate.getTime())) {
@@ -1025,11 +1025,14 @@ export default function MySchedule() {
         const rawSlotId = session.slot_id?._id || session.slot_id;
         if (!rawSlotId) return;
         const slotId = String(rawSlotId);
-        sessionsMap[slotId] = session;
-        attendanceMap[slotId] = session;
+        if (session.status === "OPEN") {
+          sessionsMap[slotId] = session;
+        } else if (session.status === "CLOSED") {
+          closedMap[slotId] = session;
+        }
       });
       setActiveSessions(sessionsMap);
-      setAttendanceSessions(attendanceMap);
+      setAttendanceSessions(closedMap);
       // Store in localStorage (scoped to user)
       if (isClient) {
         const uid = user?.id || user?.realId;
@@ -1040,7 +1043,7 @@ export default function MySchedule() {
           );
           localStorage.setItem(
             `${uid}_attendanceSessions_${todayStr}`,
-            JSON.stringify(attendanceMap),
+            JSON.stringify(closedMap),
           );
         }
       }
@@ -1206,12 +1209,7 @@ export default function MySchedule() {
         ...activeSessions,
         [slotId]: newSession,
       };
-      const newAttendanceSessions = {
-        ...attendanceSessions,
-        [slotId]: newSession,
-      };
       setActiveSessions(newActiveSessions);
-      setAttendanceSessions(newAttendanceSessions);
 
       // Store in localStorage (scoped to user)
       if (isClient) {
@@ -1221,10 +1219,6 @@ export default function MySchedule() {
           localStorage.setItem(
             `${uid}_activeSessions_${todayStr}`,
             JSON.stringify(newActiveSessions),
-          );
-          localStorage.setItem(
-            `${uid}_attendanceSessions_${todayStr}`,
-            JSON.stringify(newAttendanceSessions),
           );
         }
       }
@@ -1257,37 +1251,13 @@ export default function MySchedule() {
         icon: <FaExclamationTriangle />,
       });
 
-      // If error says attendance already exists, update the state
+      // If error says attendance already exists, refresh session state from backend
       if (
         message.toLowerCase().includes("already") ||
         message.toLowerCase().includes("exists") ||
         message.toLowerCase().includes("duplicate")
       ) {
-        const slotId = slot._id;
-        const newActiveSessions = {
-          ...activeSessions,
-          [slotId]: { _id: "existing", status: "active" },
-        };
-        const newAttendanceSessions = {
-          ...attendanceSessions,
-          [slotId]: { _id: "existing", status: "active" },
-        };
-        setActiveSessions(newActiveSessions);
-        setAttendanceSessions(newAttendanceSessions);
-        if (isClient) {
-          const uid = user?.id || user?.realId;
-          if (uid) {
-            const todayStr = today.toISOString().split("T")[0];
-            localStorage.setItem(
-              `${uid}_activeSessions_${todayStr}`,
-              JSON.stringify(newActiveSessions),
-            );
-            localStorage.setItem(
-              `${uid}_attendanceSessions_${todayStr}`,
-              JSON.stringify(newAttendanceSessions),
-            );
-          }
-        }
+        await loadActiveSessions();
       }
 
       // Close the modal on error
@@ -1603,6 +1573,14 @@ if (loading || !sessionsLoaded) {
                          hasActiveSession={
                            !!activeSessions[slot._id] || slot.hasOpenSession
                          }
+                         activeSessionId={
+                           activeSessions[slot._id]?._id ||
+                           slot.openSessionId ||
+                           null
+                         }
+                         onMarkAttendance={(sessionId) =>
+                           navigate(`/attendance/session/${sessionId}`)
+                         }
                          hasAttendanceSession={
                            !!attendanceSessions[slot._id] ||
                            slot.hasClosedSession
@@ -1728,6 +1706,8 @@ function ScheduleRow({
   creating,
   delay = 0,
   hasActiveSession,
+  activeSessionId,
+  onMarkAttendance,
   hasAttendanceSession,
   sessionTimer,
   styles,
@@ -1973,20 +1953,42 @@ function ScheduleRow({
               Starting Session...
             </motion.button>
           ) : buttonState === "active" ? (
-            <motion.div
+            <motion.button
+              type="button"
+              whileHover={
+                activeSessionId
+                  ? {
+                      y: -1,
+                      boxShadow: "0 6px 14px rgba(22, 163, 74, 0.28)",
+                    }
+                  : undefined
+              }
+              whileTap={activeSessionId ? { scale: 0.98 } : undefined}
+              onClick={() => {
+                if (activeSessionId && onMarkAttendance) {
+                  onMarkAttendance(activeSessionId);
+                }
+              }}
+              disabled={!activeSessionId}
               className="btn-action btn-active"
               style={{
-                cursor: "default",
+                cursor: activeSessionId ? "pointer" : "default",
               }}
             >
               <FaCheckCircle size={isMobile ? 18 : 20} />
-              <span>Attendance Active</span>
-            </motion.div>
+              <span>
+                {activeSessionId
+                  ? "Attendance Active — Mark Attendance"
+                  : "Attendance Active"}
+              </span>
+            </motion.button>
           ) : buttonState === "ended" ? (
             <div className="info-message info-error info-closed-panel">
               <FaLock size={16} />
               <span>
-                This class ended at {formatTime12Hour(endTime)}. Attendance session is closed.
+                {hasClosedSession && slotStatus !== "past"
+                  ? "Attendance has been completed and session is closed."
+                  : `This class ended at ${formatTime12Hour(endTime)}. Attendance session is closed.`}
               </span>
             </div>
           ) : buttonState === "cancelled" ? (

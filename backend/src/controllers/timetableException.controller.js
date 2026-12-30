@@ -15,6 +15,7 @@ const {
   validateExceptionForApproval,
   validateExceptionReferences,
   assertActiveTeacher,
+  assertSubstituteTeacherCourseMatch,
 } = require("../services/exceptionReferenceValidation.service");
 const { cache: scheduleCache } = require("../services/scheduleCache.service");
 const {
@@ -798,7 +799,7 @@ exports.createException = async (req, res, next) => {
     const populatedException = await TimetableException.findById(exception._id)
       .populate({
         path: "slot_id",
-        select: "day startTime endTime",
+        select: "day startTime endTime teacher_id",
         populate: {
           path: "subject_id",
           select: "name code"
@@ -1228,10 +1229,10 @@ exports.getExceptions = async (req, res, next) => {
     // 4️️ Execute query with pagination
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const exceptions = await TimetableException.find(query)
-      .populate("timetable_id", "name semester academicYear")
+      .populate("timetable_id", "name semester academicYear course_id")
       .populate({
         path: "slot_id",
-        select: "day startTime endTime",
+        select: "day startTime endTime teacher_id",
         populate: {
           path: "subject_id",
           select: "name code"
@@ -1504,7 +1505,7 @@ exports.updateException = async (req, res, next) => {
     )
       .populate({
         path: "slot_id",
-        select: "day startTime endTime",
+        select: "day startTime endTime teacher_id",
         populate: {
           path: "subject_id",
           select: "name code"
@@ -1581,9 +1582,9 @@ exports.withdrawException = async (req, res, next) => {
     const { exceptionId } = req.params;
     const { withdrawalReason } = req.body;
 
-    if (req.user.role !== "TEACHER") {
+    if (!["TEACHER", "HOD", "COLLEGE_ADMIN", "PRINCIPAL"].includes(req.user.role)) {
       throw new AppError(
-        "Only teachers can withdraw exception requests",
+        "Only teachers or academic authorities can withdraw exception requests",
         403,
         "UNAUTHORIZED_ROLE",
       );
@@ -1646,7 +1647,7 @@ exports.withdrawException = async (req, res, next) => {
     const populatedException = await TimetableException.findById(withdrawnException._id)
       .populate({
         path: "slot_id",
-        select: "day startTime endTime",
+        select: "day startTime endTime teacher_id",
         populate: {
           path: "subject_id",
           select: "name code"
@@ -1800,6 +1801,26 @@ exports.deleteException = async (req, res, next) => {
     exception.isActive = false;
     await exception.save();
 
+    // If deleting a substitute TEACHER_CHANGE exception, revert its linked COMPLETED CANCELLED exception back to APPROVED
+    if (exception.type === "TEACHER_CHANGE") {
+      await TimetableException.updateMany(
+        {
+          college_id: req.college_id,
+          timetable_id: timetable._id,
+          reassignedExceptionId: exception._id,
+          type: "CANCELLED",
+          status: "COMPLETED",
+          isActive: true,
+        },
+        {
+          $set: {
+            status: "APPROVED",
+            reassignedExceptionId: null,
+          },
+        },
+      );
+    }
+
     // 🗑️ Invalidate cache for this timetable
     scheduleCache.invalidateTimetable(timetable._id);
 
@@ -1940,6 +1961,31 @@ exports.approveException = async (req, res, next) => {
 
     if (existingDuplicateException) {
       throw duplicateExceptionError();
+    }
+
+    if (
+      exception.slot_id &&
+      ["CANCELLED", "TEACHER_CHANGE"].includes(exception.type)
+    ) {
+      const conflictingType =
+        exception.type === "CANCELLED" ? "TEACHER_CHANGE" : "CANCELLED";
+      const crossTypeConflict = await TimetableException.findOne({
+        _id: { $ne: exceptionId },
+        college_id: req.college_id,
+        timetable_id: exception.timetable_id,
+        slot_id: exception.slot_id,
+        exceptionDate: exception.exceptionDate,
+        type: conflictingType,
+        status: "APPROVED",
+        isActive: true,
+      });
+      if (crossTypeConflict) {
+        throw new AppError(
+          `An approved ${conflictingType} exception already exists for this slot on this date`,
+          409,
+          "CONFLICTING_EXCEPTION_EXISTS",
+        );
+      }
     }
 
     // 5️⃣ Perform atomic state transition APPROVED
@@ -2319,10 +2365,10 @@ exports.getPendingApprovals = async (req, res, next) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const pendingExceptions = await TimetableException.find(query)
-      .populate("timetable_id", "name semester academicYear")
+      .populate("timetable_id", "name semester academicYear course_id")
       .populate({
         path: "slot_id",
-        select: "day startTime endTime",
+        select: "day startTime endTime teacher_id",
         populate: {
           path: "subject_id",
           select: "name code"
@@ -2382,10 +2428,10 @@ exports.getMyExceptions = async (req, res, next) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
     const exceptions = await TimetableException.find(query)
-      .populate("timetable_id", "name semester academicYear")
+      .populate("timetable_id", "name semester academicYear course_id")
       .populate({
         path: "slot_id",
-        select: "day startTime endTime",
+        select: "day startTime endTime teacher_id",
         populate: {
           path: "subject_id",
           select: "name code"
@@ -2502,10 +2548,10 @@ exports.getApprovalHistory = async (req, res, next) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const historyExceptions = await TimetableException.find(baseQuery)
-      .populate("timetable_id", "name semester academicYear")
+      .populate("timetable_id", "name semester academicYear course_id")
       .populate({
         path: "slot_id",
-        select: "day startTime endTime",
+        select: "day startTime endTime teacher_id",
         populate: {
           path: "subject_id",
           select: "name code"
@@ -2870,6 +2916,8 @@ exports.assignSubstituteToCancelledException = async (req, res, next) => {
       );
     }
 
+    await assertSubstituteTeacherCourseMatch(slot, subTeacherDoc, req.college_id, timetable);
+
     const hasConflict = await exceptionValidationService.checkTeacherConflict(
       subTeacherDoc._id,
       exception.exceptionDate,
@@ -2936,7 +2984,7 @@ exports.assignSubstituteToCancelledException = async (req, res, next) => {
       },
       { new: true },
     )
-      .populate("timetable_id", "name semester academicYear")
+      .populate("timetable_id", "name semester academicYear course_id")
       .populate({
         path: "slot_id",
         select: "day startTime endTime",

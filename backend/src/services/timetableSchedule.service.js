@@ -160,6 +160,27 @@ function sortExceptionsByPriority(exceptions) {
  * @param {Array} slotExceptions - Exceptions for this specific slot
  * @returns {Object} Modified slot with exception metadata
  */
+const DAY_WIDE_EXCEPTION_TYPES = new Set(["HOLIDAY", "SPECIAL_EVENT", "EXAM"]);
+
+function isOrphanedPopulatedSlot(exc) {
+  return (
+    typeof exc?.populated === "function" &&
+    Boolean(exc.populated("slot_id")) &&
+    !exc.slot_id
+  );
+}
+
+function doesExceptionApplyToSlot(exc, slotIdStr) {
+  if (!exc || isOrphanedPopulatedSlot(exc)) return false;
+  if (!exc.slot_id) {
+    return DAY_WIDE_EXCEPTION_TYPES.has(exc.type);
+  }
+  const excSlotId = exc.slot_id._id
+    ? exc.slot_id._id.toString()
+    : exc.slot_id.toString();
+  return Boolean(slotIdStr && excSlotId === String(slotIdStr));
+}
+
 function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
   const dateStr = formatDate(date);
   const allRelevantExceptions = [...dateExceptions, ...slotExceptions];
@@ -217,10 +238,12 @@ function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
         if (hasValidSubstitute) {
           break;
         }
-        // Check if this exception applies to this specific slot
+        // Check if this exception applies to this specific slot (CANCELLED is always slot-scoped)
         if (
-          !exc.slot_id ||
-          (slotIdStr && (exc.slot_id._id || exc.slot_id).toString() === slotIdStr)
+          !isOrphanedPopulatedSlot(exc) &&
+          exc.slot_id &&
+          slotIdStr &&
+          (exc.slot_id._id || exc.slot_id).toString() === slotIdStr
         ) {
           resultSlot.status = SLOT_STATUS.CANCELLED;
           resultSlot.exception = {
@@ -902,6 +925,7 @@ module.exports = {
   groupExceptionsByDate,
   sortExceptionsByPriority,
   applyExceptionsToSlot,
+  doesExceptionApplyToSlot,
   EXCEPTION_PRIORITY,
   SLOT_STATUS,
 };

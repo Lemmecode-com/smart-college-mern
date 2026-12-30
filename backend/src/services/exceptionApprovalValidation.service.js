@@ -4,6 +4,7 @@ const TimetableException = require("../models/timetableException.model");
 const Teacher = require("../models/teacher.model");
 const Subject = require("../models/subject.model");
 const { checkTeacherConflict, checkRoomConflict } = require("./exceptionValidation.service");
+const { assertSubstituteTeacherCourseMatch } = require("./exceptionReferenceValidation.service");
 const AppError = require("../utils/AppError");
 
 async function validateExceptionForApproval(exceptionId, collegeId) {
@@ -63,6 +64,9 @@ async function validateExceptionForApproval(exceptionId, collegeId) {
     });
     if (!subTeacher)
       throw new AppError("Substitute teacher not found", 404, "TEACHER_NOT_FOUND");
+    if (exception.type === "TEACHER_CHANGE" && slot) {
+      await assertSubstituteTeacherCourseMatch(slot, subTeacher, collegeId, timetable);
+    }
     teacherIds.push(exception.substituteTeacher);
   }
 

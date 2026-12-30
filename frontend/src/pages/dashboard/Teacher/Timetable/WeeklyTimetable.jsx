@@ -9,6 +9,7 @@ import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import SearchableSelect from "../../../../components/SearchableSelect";
+import { filterEligibleSubstituteTeachers } from "../../../../utils/substituteEligibility.util";
 import { logger } from "../../../../utils/logger";
 import {
   FaCalendarAlt,
@@ -2611,17 +2612,23 @@ export default function WeeklyTimetable() {
                     substituteTeacher: e.target.value,
                   }))
                 }
-                options={teachers
-                  .filter(
-                    (t) =>
-                      String(t._id) !==
-                      String(substituteModal.slot?.teacher_id?._id || substituteModal.slot?.teacher_id || ""),
-                  )
-                  .map((t) => ({
-                    value: t._id,
-                    label: t.employeeId ? `${t.name} (${t.employeeId})` : t.name,
-                    keywords: `${t.name || ""} ${t.employeeId || ""}`.trim(),
-                  }))}
+                options={filterEligibleSubstituteTeachers(
+                  teachers,
+                  timetable?.course_id?._id ||
+                    timetable?.course_id ||
+                    substituteModal.slot?.timetable_id?.course_id?._id ||
+                    substituteModal.slot?.timetable_id?.course_id ||
+                    substituteModal.slot?.subject_id?.course_id?._id ||
+                    substituteModal.slot?.subject_id?.course_id ||
+                    null,
+                  substituteModal.slot?.teacher_id?._id ||
+                    substituteModal.slot?.teacher_id ||
+                    null,
+                ).map((t) => ({
+                  value: t._id,
+                  label: t.employeeId ? `${t.name} (${t.employeeId})` : t.name,
+                  keywords: `${t.name || ""} ${t.employeeId || ""}`.trim(),
+                }))}
                 placeholder="Select substitute teacher..."
                 searchPlaceholder="Search teacher..."
                 aria-label="Select substitute teacher"

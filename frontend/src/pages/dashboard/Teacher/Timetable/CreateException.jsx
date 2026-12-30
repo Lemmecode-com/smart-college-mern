@@ -16,6 +16,7 @@ import PageHeader from "../../../../components/PageHeader";
 import ApiError from "../../../../components/ApiError";
 import { logger } from "../../../../utils/logger";
 import SearchableSelect from "../../../../components/SearchableSelect";
+import { filterEligibleSubstituteTeachers } from "../../../../utils/substituteEligibility.util";
 import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import PageHero from "../../../../components/common/PageHero";
@@ -336,7 +337,7 @@ const fetchSubjectsForSearch = async (query) => {
       }
    };
 
-const fetchTeachersForSearch = async (query) => {
+const fetchDepartmentTeachers = async (query) => {
      try {
        const deptId =
          selectedTimetable?.department_id?._id ||
@@ -350,26 +351,58 @@ const fetchTeachersForSearch = async (query) => {
          ? res.data
          : res.data?.teachers || res.data?.data?.teachers || [];
        const q = (query || "").trim().toLowerCase();
-       const filtered = q
+       return q
          ? rawList.filter((t) =>
              `${t.name || ""} ${t.employeeId || ""} ${t.designation || ""}`
                .toLowerCase()
                .includes(q),
            )
          : rawList;
-       return filtered.map((t) => ({
-         value: t._id,
-         label: t.employeeId
-           ? `${t.name} (${t.employeeId})`
-           : t.designation
-             ? `${t.name} (${t.designation})`
-             : t.name,
-         keywords: `${t.name || ""} ${t.employeeId || ""}`.trim(),
-       }));
      } catch {
        return [];
      }
    };
+
+const formatTeacherOptions = (list) =>
+  list.map((t) => ({
+    value: t._id,
+    label: t.employeeId
+      ? `${t.name} (${t.employeeId})`
+      : t.designation
+        ? `${t.name} (${t.designation})`
+        : t.name,
+    keywords: `${t.name || ""} ${t.employeeId || ""}`.trim(),
+  }));
+
+const fetchTeachersForSearch = async (query) => {
+  const list = await fetchDepartmentTeachers(query);
+  return formatTeacherOptions(list);
+};
+
+const fetchSubstituteTeachersForSearch = async (query) => {
+  const list = await fetchDepartmentTeachers(query);
+  const selectedSlotsList = selectedSlotKeys
+    .map((key) =>
+      scheduledSlots.find((s) => `${s.date}__${s.slot_id}` === key),
+    )
+    .filter(Boolean);
+  const firstSelectedSlot = selectedSlotsList[0] || null;
+  const courseId =
+    selectedTimetable?.course_id?._id ||
+    selectedTimetable?.course_id ||
+    firstSelectedSlot?.subject?.course_id?._id ||
+    firstSelectedSlot?.subject?.course_id ||
+    null;
+  const origTeacherIds = selectedSlotsList
+    .map((s) => s?.teacher?._id || s?.teacher)
+    .filter(Boolean);
+  const eligible = filterEligibleSubstituteTeachers(
+    list,
+    courseId,
+    origTeacherIds,
+  );
+  return formatTeacherOptions(eligible);
+};
 
   // Handle form submit
   const handleSubmit = async (e) => {
@@ -1359,7 +1392,7 @@ if (loading) {
                             substituteTeacher: e.target.value,
                           }))
                         }
-                        fetchOptions={fetchTeachersForSearch}
+                        fetchOptions={fetchSubstituteTeachersForSearch}
                         placeholder="Search teacher by name..."
                         aria-label="Select substitute teacher"
                         style={{ minHeight: "44px" }}
