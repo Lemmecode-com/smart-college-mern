@@ -19,6 +19,18 @@ const getExpiryCondition = () => ({
   ],
 });
 
+/**
+ * Enforces explicit role-level audience restriction when `targetRoles` is set.
+ * Notifications without `targetRoles` (legacy/manual) remain backwards-compatible.
+ */
+const getTargetRolesCondition = (normalizedRole) => ({
+  $or: [
+    { targetRoles: { $exists: false } },
+    { targetRoles: { $size: 0 } },
+    { targetRoles: normalizedRole },
+  ],
+});
+
 const getStudentTargetCondition = ({ userId, studentProfile }) => ({
   $or: [
     { target: "ALL" },
@@ -170,6 +182,7 @@ const getNotificationVisibilityQuery = async ({
       ...baseQuery,
       $and: [
         getExpiryCondition(),
+        getTargetRolesCondition(normalizedRole),
         {
           $or: [
             // Explicit individual targeting — no date restriction
@@ -219,10 +232,16 @@ const getNotificationVisibilityQuery = async ({
       ...baseQuery,
       $and: [
         getExpiryCondition(),
+        getTargetRolesCondition(normalizedRole),
         {
           $or: [
             { createdByRole: "COLLEGE_ADMIN", ...teacherTargetCondition },
             { createdByRole: "HOD", ...getHodScopedTeacherCondition({ teacherProfile, userId: userObjectId }) },
+            {
+              createdByRole: "SYSTEM",
+              target: "INDIVIDUAL",
+              target_users: userObjectId,
+            },
             {
               createdByRole: "TEACHER",
               $or: [
@@ -264,9 +283,15 @@ const getNotificationVisibilityQuery = async ({
       ...baseQuery,
       $and: [
         getExpiryCondition(),
+        getTargetRolesCondition(normalizedRole),
         {
           $or: [
             { createdByRole: "COLLEGE_ADMIN", $or: adminTargetConditions },
+            {
+              createdByRole: "SYSTEM",
+              target: "INDIVIDUAL",
+              target_users: userObjectId,
+            },
             {
               createdByRole: "TEACHER",
               target: "INDIVIDUAL",
@@ -331,7 +356,13 @@ const getNotificationVisibilityQuery = async ({
           target: "INDIVIDUAL",
           target_users: userObjectId,
         },
-        { createdByRole: "TEACHER" },
+        {
+          createdByRole: "TEACHER",
+          $or: [
+            { target: { $ne: "INDIVIDUAL" } },
+            { target: "INDIVIDUAL", target_users: userObjectId },
+          ],
+        },
       ],
     };
 
@@ -341,7 +372,13 @@ const getNotificationVisibilityQuery = async ({
       ...baseQuery,
       ...(includeOwnBroadcasts
         ? { $or: adminVisibility.$or }
-        : { $and: [getExpiryCondition(), adminVisibility] }),
+        : {
+            $and: [
+              getExpiryCondition(),
+              getTargetRolesCondition(normalizedRole),
+              adminVisibility,
+            ],
+          }),
     };
   }
 
@@ -366,13 +403,23 @@ const getNotificationVisibilityQuery = async ({
           target: "INDIVIDUAL",
           target_users: userObjectId,
         },
-        { createdByRole: "TEACHER" },
+        {
+          createdByRole: "TEACHER",
+          $or: [
+            { target: { $ne: "INDIVIDUAL" } },
+            { target: "INDIVIDUAL", target_users: userObjectId },
+          ],
+        },
       ],
     };
 
     return {
       ...baseQuery,
-      $and: [getExpiryCondition(), principalVisibility],
+      $and: [
+        getExpiryCondition(),
+        getTargetRolesCondition(normalizedRole),
+        principalVisibility,
+      ],
     };
   }
 
@@ -384,6 +431,7 @@ const getNotificationVisibilityQuery = async ({
       ...baseQuery,
       $and: [
         getExpiryCondition(),
+        getTargetRolesCondition(normalizedRole),
         {
           $or: [
             { target: "INDIVIDUAL", target_users: userObjectId },
@@ -403,6 +451,7 @@ const getNotificationVisibilityQuery = async ({
       ...baseQuery,
       $and: [
         getExpiryCondition(),
+        getTargetRolesCondition(normalizedRole),
         {
           createdByRole: "SYSTEM",
           type: "ENQUIRY",
@@ -451,6 +500,7 @@ const getNotificationVisibilityQuery = async ({
       ...baseQuery,
       $and: [
         getExpiryCondition(),
+        getTargetRolesCondition(normalizedRole),
         {
           $or: [
             // COLLEGE_ADMIN & TEACHER: college-wide per target rules (via linked students)

@@ -131,6 +131,11 @@ const teacherSchema = new mongoose.Schema(
       required: true,
     },
 
+    specialization: {
+      type: String,
+      trim: true,
+    },
+
     experienceYears: {
       type: Number,
       required: true,

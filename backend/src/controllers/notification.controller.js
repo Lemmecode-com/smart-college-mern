@@ -623,13 +623,12 @@ exports.getAdminNotifications = async (req, res, next) => {
         // Step 8A: SYSTEM enquiry alerts addressed to this user.
         myNotifications.push(n);
         enquiryNotifications.push(n);
-      } else if (n.createdByRole === "SYSTEM" && isTargetedToSelf) {
-        // System alerts (e.g. FEE dispute/mismatch alerts to ACCOUNTANT)
+      } else if (isTargetedToSelf) {
+        // Any notification explicitly addressed to this user (SYSTEM, TEACHER, HOD, etc.)
         myNotifications.push(n);
       } else if (
         n.createdByRole === "COLLEGE_ADMIN" &&
         (creatorIdStr === req.user.id ||
-          isTargetedToSelf ||
           (n.target === "ALL" && STAFF_ALL_READER_ROLES.has(req.user.role)))
       ) {
         myNotifications.push(n);

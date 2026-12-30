@@ -7,6 +7,7 @@ import ApiError from "../components/ApiError";
 import ConfirmModal from "../components/ConfirmModal";
 import Pagination from "../components/Pagination";
 import Breadcrumb from "../components/Breadcrumb";
+import { getDashboardPath } from "./Sidebar/config/navigation.config";
 import PageHero from "../components/common/PageHero";
 import NotificationCard from "../components/NotificationCard";
 import {
@@ -206,7 +207,16 @@ export default function NotificationListPage({ role = "college-admin" }) {
     role === "college-admin" && READ_ONLY_ADMIN_ROLES.has(user?.role)
       ? "admin-readonly"
       : role;
-  const config = ROLE_CONFIG[effectiveRole] || ROLE_CONFIG["college-admin"];
+  const config = useMemo(() => {
+    const baseConfig =
+      ROLE_CONFIG[effectiveRole] || ROLE_CONFIG["college-admin"];
+    return {
+      ...baseConfig,
+      dashboardRoute: user?.role
+        ? getDashboardPath(user.role)
+        : baseConfig.dashboardRoute,
+    };
+  }, [effectiveRole, user?.role]);
   const navigate = useNavigate();
 
   const [primaryNotes, setPrimaryNotes] = useState([]);
@@ -805,32 +815,34 @@ export default function NotificationListPage({ role = "college-admin" }) {
               >
                 <PrimaryIcon className="me-1" /> {config.primaryLabel}
               </button>
-              <button
-                className={`tab-btn ${activeTab === "secondary" ? "active" : ""}`}
-                onClick={() => setActiveTab("secondary")}
-                style={{
-                  flex: "1 1 auto",
-                  minWidth: "120px",
-                  padding: "0.625rem 1rem",
-                  border: "2px solid #e2e8f0",
-                  borderRadius: "10px",
-                  backgroundColor:
-                    activeTab === "secondary"
-                      ? BRAND_COLORS.primary.main
-                      : "white",
-                  color: activeTab === "secondary" ? "white" : "#64748b",
-                  fontWeight: 600,
-                  fontSize: "0.9rem",
-                  cursor: "pointer",
-                  transition: "all 0.3s ease",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "0.375rem",
-                }}
-              >
-                <SecondaryIcon className="me-1" /> {config.secondaryLabel}
-              </button>
+              {config.secondaryLabel && SecondaryIcon && (
+                <button
+                  className={`tab-btn ${activeTab === "secondary" ? "active" : ""}`}
+                  onClick={() => setActiveTab("secondary")}
+                  style={{
+                    flex: "1 1 auto",
+                    minWidth: "120px",
+                    padding: "0.625rem 1rem",
+                    border: "2px solid #e2e8f0",
+                    borderRadius: "10px",
+                    backgroundColor:
+                      activeTab === "secondary"
+                        ? BRAND_COLORS.primary.main
+                        : "white",
+                    color: activeTab === "secondary" ? "white" : "#64748b",
+                    fontWeight: 600,
+                    fontSize: "0.9rem",
+                    cursor: "pointer",
+                    transition: "all 0.3s ease",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "0.375rem",
+                  }}
+                >
+                  <SecondaryIcon className="me-1" /> {config.secondaryLabel}
+                </button>
+              )}
               {config.tertiaryLabel && (
                 <button
                   className={`tab-btn ${activeTab === "tertiary" ? "active" : ""}`}

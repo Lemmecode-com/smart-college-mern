@@ -320,6 +320,11 @@ export default function ViewTeacher() {
                       icon={<FaGraduationCap />}
                     />
                     <DetailRow 
+                      label="Specialization" 
+                      value={teacher.specialization || "N/A"} 
+                      icon={<FaGraduationCap />}
+                    />
+                    <DetailRow 
                       label="Experience" 
                       value={`${teacher.experienceYears || 0} Years`} 
                       icon={<FaClock />}

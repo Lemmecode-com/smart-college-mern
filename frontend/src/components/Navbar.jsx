@@ -799,8 +799,12 @@ export default function NavbarComponent({
                 {/* Footer */}
                 <div className="dropdown-footer">
                   <button
+                    type="button"
                     className="btn btn-sm btn-primary w-100"
-                    onClick={goToNotificationList}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      goToNotificationList();
+                    }}
                   >
                     View All Notifications →
                   </button>

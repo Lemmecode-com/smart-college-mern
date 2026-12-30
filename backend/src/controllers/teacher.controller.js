@@ -110,6 +110,7 @@ exports.createTeacher = async (req, res, next) => {
       email: rawEmail,
       designation,
       qualification,
+      specialization,
       experienceYears,
       department_id,
       course_id,
@@ -224,6 +225,9 @@ exports.createTeacher = async (req, res, next) => {
       employeeId: generatedEmployeeId,
       designation,
       qualification,
+      ...(specialization !== undefined && {
+        specialization: String(specialization).trim(),
+      }),
       experienceYears: Number(experienceYears),
       createdBy: req.user.id,
       // New fields

@@ -131,6 +131,7 @@ exports.sendPaymentDueReminders = async ({ collegeId = null } = {}) => {
               createdByRole: "SYSTEM",
               target: "INDIVIDUAL",
               target_users: [student.user_id],
+              targetRoles: ["STUDENT"],
               title,
               message,
               type: "FEE",

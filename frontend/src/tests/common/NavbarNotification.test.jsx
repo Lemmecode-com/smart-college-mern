@@ -2,6 +2,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import NavbarComponent from "../../components/Navbar";
+import NotificationListPage from "../../components/NotificationListPage";
 import { AuthContext } from "../../auth/AuthContext";
 import api from "../../api/axios";
 
@@ -11,6 +12,7 @@ const mockNavigate = vi.fn();
 vi.mock("react-router-dom", () => ({
   useNavigate: () => mockNavigate,
   useLocation: () => ({ pathname: "/super-admin/dashboard" }),
+  Link: ({ children, to, ...props }) => <a href={to} {...props}>{children}</a>,
 }));
 
 vi.mock("../../api/axios", () => ({
@@ -384,5 +386,80 @@ describe("NavbarComponent — Super Admin & College Admin Notifications (#587)",
       viewAllBtn.click();
     });
     expect(mockNavigate).toHaveBeenCalledWith("/notification/list");
+  });
+
+  it("8. PRINCIPAL navigates to /notification/list on View All Notifications click and NotificationListPage renders without crashing", async () => {
+    const principalUser = {
+      id: "prin-1",
+      name: "Dr. Principal",
+      email: "principal@college.edu",
+      role: "PRINCIPAL",
+      college_id: "col-1",
+    };
+
+    api.get.mockImplementation((url) => {
+      if (url === "/notifications/count/admin") {
+        return Promise.resolve({ data: { total: 1 } });
+      }
+      if (url === "/notifications/unread/bell") {
+        return Promise.resolve({
+          data: [
+            {
+              _id: "n-p1",
+              title: "College Notice",
+              message: "Meeting at 3 PM",
+              type: "GENERAL",
+            },
+          ],
+        });
+      }
+      if (url === "/notifications/admin/read") {
+        return Promise.resolve({
+          data: {
+            myNotifications: [
+              {
+                _id: "n-p1",
+                title: "College Notice",
+                message: "Meeting at 3 PM",
+                type: "GENERAL",
+                createdAt: new Date().toISOString(),
+              },
+            ],
+            staffNotifications: [],
+          },
+        });
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    await act(async () => {
+      root.render(
+        <AuthContext.Provider value={{ user: principalUser, logout: vi.fn() }}>
+          <NavbarComponent />
+        </AuthContext.Provider>
+      );
+    });
+
+    const bellBtn = container.querySelector(".notification-bell");
+    await act(async () => {
+      bellBtn.click();
+    });
+
+    const viewAllBtn = container.querySelector(".dropdown-footer button");
+    await act(async () => {
+      viewAllBtn.click();
+    });
+    expect(mockNavigate).toHaveBeenCalledWith("/notification/list");
+
+    await act(async () => {
+      root.render(
+        <AuthContext.Provider value={{ user: principalUser, logout: vi.fn() }}>
+          <NotificationListPage role="college-admin" />
+        </AuthContext.Provider>
+      );
+    });
+
+    expect(container.textContent).toContain("Notifications Center");
+    expect(container.textContent).toContain("College Notice");
   });
 });

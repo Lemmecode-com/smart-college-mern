@@ -658,6 +658,7 @@ async function notifyCollegeFinanceOfDispute({
       priority: "URGENT",
       target: "INDIVIDUAL",
       target_users: targets.map((u) => u._id),
+      targetRoles: [ROLE.COLLEGE_ADMIN, ROLE.ACCOUNTANT],
     });
   } catch (err) {
     logger.logError("Failed to create registration dispute notification", {
@@ -701,6 +702,7 @@ async function notifyCollegeFinanceOfMismatch({
       priority: "URGENT",
       target: "INDIVIDUAL",
       target_users: targets.map((u) => u._id),
+      targetRoles: [ROLE.ACCOUNTANT, ROLE.COLLEGE_ADMIN],
     });
   } catch (err) {
     logger.logError("Failed to create registration mismatch notification", {

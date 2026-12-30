@@ -930,6 +930,20 @@ export const navigationConfig = {
           },
         ],
       },
+      {
+        id: "principal-notifications",
+        title: "Notifications",
+        icon: FaBell,
+        defaultOpen: false,
+        items: [
+          {
+            path: "/notification/list",
+            icon: FaBell,
+            label: "Notifications List",
+            exact: true,
+          },
+        ],
+      },
     ],
   },
 

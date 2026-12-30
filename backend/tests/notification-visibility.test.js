@@ -626,4 +626,184 @@ describe("Notification Visibility - Teacher -> HOD Exception Workflow", () => {
       expect(populated.createdBy.email).toBe("xavier@xmen.edu");
     });
   });
+
+  describe("8. Strict targetRoles & Cross-Role Leak Prevention", () => {
+    it("Does not leak HOD-targeted INDIVIDUAL exception notifications to PRINCIPAL or COLLEGE_ADMIN", async () => {
+      const college = await createCollege({ code: "ROLE1" });
+      const teacherUser = await User.create({
+        college_id: college._id,
+        role: "TEACHER",
+        name: "Teacher One",
+        email: "t1@role1.edu",
+        password: "Password@123",
+      });
+      const hodUser = await User.create({
+        college_id: college._id,
+        role: "HOD",
+        name: "HOD One",
+        email: "hod1@role1.edu",
+        password: "Password@123",
+      });
+      const principalUser = await User.create({
+        college_id: college._id,
+        role: "PRINCIPAL",
+        name: "Principal One",
+        email: "prin1@role1.edu",
+        password: "Password@123",
+      });
+      const adminUser = await User.create({
+        college_id: college._id,
+        role: "COLLEGE_ADMIN",
+        name: "Admin One",
+        email: "adm1@role1.edu",
+        password: "Password@123",
+      });
+
+      const dept = await Department.create({
+        college_id: college._id,
+        name: "CS",
+        code: "CS",
+        type: "ACADEMIC",
+        startYear: 2020,
+        sanctionedStudentIntake: 60,
+        sanctionedFacultyCount: 10,
+        createdBy: adminUser._id,
+      });
+      const hodTeacher = await Teacher.create({
+        college_id: college._id,
+        user_id: hodUser._id,
+        department_id: dept._id,
+        name: "HOD One",
+        email: "hod1@role1.edu",
+        employeeId: "EMP-HOD-R1",
+        designation: "HOD",
+        qualification: "Ph.D",
+        experienceYears: 10,
+        createdBy: adminUser._id,
+      });
+
+      const hodOnlyNotif = await Notification.create({
+        college_id: college._id,
+        createdBy: teacherUser._id,
+        createdByRole: "TEACHER",
+        target: "INDIVIDUAL",
+        target_users: [hodUser._id],
+        targetRoles: ["HOD"],
+        title: "New Timetable Exception Request",
+        message: "Approval required.",
+        type: "ACADEMIC",
+      });
+
+      const hodQuery = await getNotificationVisibilityQuery({
+        collegeId: college._id,
+        role: "HOD",
+        userId: hodUser._id,
+        teacherProfile: hodTeacher,
+      });
+      const principalQuery = await getNotificationVisibilityQuery({
+        collegeId: college._id,
+        role: "PRINCIPAL",
+        userId: principalUser._id,
+      });
+      const adminQuery = await getNotificationVisibilityQuery({
+        collegeId: college._id,
+        role: "COLLEGE_ADMIN",
+        userId: adminUser._id,
+        includeOwnBroadcasts: false,
+      });
+
+      const hodDocs = await Notification.find(hodQuery);
+      const principalDocs = await Notification.find(principalQuery);
+      const adminDocs = await Notification.find(adminQuery);
+
+      expect(hodDocs.map((n) => n._id.toString())).toContain(hodOnlyNotif._id.toString());
+      expect(principalDocs.map((n) => n._id.toString())).not.toContain(hodOnlyNotif._id.toString());
+      expect(adminDocs.map((n) => n._id.toString())).not.toContain(hodOnlyNotif._id.toString());
+    });
+
+    it("Shows SYSTEM notifications with targetRoles: ['TEACHER'] only to TEACHER and not to PRINCIPAL or COLLEGE_ADMIN", async () => {
+      const college = await createCollege({ code: "ROLE2" });
+      const teacherUser = await User.create({
+        college_id: college._id,
+        role: "TEACHER",
+        name: "Teacher Two",
+        email: "t2@role2.edu",
+        password: "Password@123",
+      });
+      const principalUser = await User.create({
+        college_id: college._id,
+        role: "PRINCIPAL",
+        name: "Principal Two",
+        email: "prin2@role2.edu",
+        password: "Password@123",
+      });
+      const adminUser = await User.create({
+        college_id: college._id,
+        role: "COLLEGE_ADMIN",
+        name: "Admin Two",
+        email: "adm2@role2.edu",
+        password: "Password@123",
+      });
+      const dept = await Department.create({
+        college_id: college._id,
+        name: "IT",
+        code: "IT",
+        type: "ACADEMIC",
+        startYear: 2020,
+        sanctionedStudentIntake: 60,
+        sanctionedFacultyCount: 10,
+        createdBy: adminUser._id,
+      });
+      const teacherProfile = await Teacher.create({
+        college_id: college._id,
+        user_id: teacherUser._id,
+        department_id: dept._id,
+        name: "Teacher Two",
+        email: "t2@role2.edu",
+        employeeId: "EMP-T2-R2",
+        designation: "Assistant Professor",
+        qualification: "M.Tech",
+        experienceYears: 4,
+        createdBy: adminUser._id,
+      });
+
+      const sysTeacherNotif = await Notification.create({
+        college_id: college._id,
+        createdBy: null,
+        createdByRole: "SYSTEM",
+        target: "INDIVIDUAL",
+        target_users: [teacherUser._id],
+        targetRoles: ["TEACHER"],
+        title: "Attendance Session Auto-Closed",
+        message: "Your attendance session was auto-closed.",
+        type: "ATTENDANCE",
+      });
+
+      const teacherQuery = await getNotificationVisibilityQuery({
+        collegeId: college._id,
+        role: "TEACHER",
+        userId: teacherUser._id,
+        teacherProfile,
+      });
+      const principalQuery = await getNotificationVisibilityQuery({
+        collegeId: college._id,
+        role: "PRINCIPAL",
+        userId: principalUser._id,
+      });
+      const adminQuery = await getNotificationVisibilityQuery({
+        collegeId: college._id,
+        role: "COLLEGE_ADMIN",
+        userId: adminUser._id,
+        includeOwnBroadcasts: false,
+      });
+
+      const teacherDocs = await Notification.find(teacherQuery);
+      const principalDocs = await Notification.find(principalQuery);
+      const adminDocs = await Notification.find(adminQuery);
+
+      expect(teacherDocs.map((n) => n._id.toString())).toContain(sysTeacherNotif._id.toString());
+      expect(principalDocs.map((n) => n._id.toString())).not.toContain(sysTeacherNotif._id.toString());
+      expect(adminDocs.map((n) => n._id.toString())).not.toContain(sysTeacherNotif._id.toString());
+    });
+  });
 });

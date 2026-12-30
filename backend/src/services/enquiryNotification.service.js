@@ -157,6 +157,9 @@ const notifyNewEnquiry = async ({ enquiry, config, college } = {}) => {
             createdByRole: "SYSTEM",
             target: "INDIVIDUAL",
             target_users: [recipient._id],
+            targetRoles: recipient.role
+              ? [recipient.role]
+              : ["COLLEGE_ADMIN", "ADMISSION_OFFICER"],
             title,
             message,
             type: "ENQUIRY",

@@ -129,6 +129,25 @@ const notificationSchema = new mongoose.Schema(
       },
     ],
 
+    // Explicit role-level audience restriction (used for auto-generated & targeted alerts)
+    targetRoles: [
+      {
+        type: String,
+        enum: [
+          "SUPER_ADMIN",
+          "COLLEGE_ADMIN",
+          "PRINCIPAL",
+          "HOD",
+          "TEACHER",
+          "STUDENT",
+          "PARENT_GUARDIAN",
+          "ACCOUNTANT",
+          "ADMISSION_OFFICER",
+          "EXAM_COORDINATOR",
+        ],
+      },
+    ],
+
     // Optional metadata
     actionUrl: String, // frontend redirect
     promotionDecisionId: {
@@ -193,6 +212,7 @@ notificationSchema.index({ college_id: 1, target: 1, isActive: 1 }); // Exact ma
 notificationSchema.index({ college_id: 1, isActive: 1, createdAt: -1 }); // Active notifications sorted
 // Index for INDIVIDUAL targeting
 notificationSchema.index({ college_id: 1, target_users: 1 }); // Individual user targeting
+notificationSchema.index({ college_id: 1, targetRoles: 1 }); // Role-scoped visibility filtering
 // Unique index to prevent duplicate notifications for same workflow action
 notificationSchema.index(
   {

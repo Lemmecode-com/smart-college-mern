@@ -112,6 +112,7 @@ export default function AddTeacher() {
     email: "",
     designation: "",
     qualification: "",
+    specialization: "",
     experienceYears: "",
     department_id: "",
     course_id: "",
@@ -341,6 +342,9 @@ export default function AddTeacher() {
       fd.append("email", formData.email.trim());
       fd.append("designation", formData.designation.trim());
       fd.append("qualification", formData.qualification.trim());
+      if (formData.specialization.trim()) {
+        fd.append("specialization", formData.specialization.trim());
+      }
       fd.append("experienceYears", String(formData.experienceYears));
       fd.append("department_id", formData.department_id);
       fd.append("course_id", formData.course_id);
@@ -372,6 +376,7 @@ export default function AddTeacher() {
         email: "",
         designation: "",
         qualification: "",
+        specialization: "",
         experienceYears: "",
         department_id: "",
         course_id: "",
@@ -740,6 +745,22 @@ export default function AddTeacher() {
                             onChange={handleChange}
                             className="form-control"
                             placeholder="e.g., Ph.D. Computer Science"
+                          />
+                        </FormField>
+                      </div>
+
+                      <div className="col-12 col-md-6 col-lg-4">
+                        <FormField
+                          icon={<FaGraduationCap />}
+                          label="Specialization"
+                        >
+                          <input
+                            type="text"
+                            name="specialization"
+                            value={formData.specialization}
+                            onChange={handleChange}
+                            className="form-control"
+                            placeholder="e.g., Quantum Optics / Machine Learning"
                           />
                         </FormField>
                       </div>
