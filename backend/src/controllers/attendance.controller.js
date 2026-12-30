@@ -1559,6 +1559,42 @@ exports.getAttendanceReport = async (req, res) => {
    GET STUDENT ATTENDANCE REPORT (PRODUCTION GRADE)
    GET /attendance/student
 ========================================================= */
+function parseStudentReportFilters({ startDate, endDate, subjectId }) {
+  let subjectObjectId = null;
+  if (subjectId) {
+    if (!mongoose.Types.ObjectId.isValid(String(subjectId))) {
+      throw new AppError("Invalid subjectId", 400, "INVALID_SUBJECT_ID");
+    }
+    subjectObjectId = new mongoose.Types.ObjectId(String(subjectId));
+  }
+
+  let startBound = null;
+  let endBound = null;
+  if (startDate) {
+    const bounds = getISTDayBounds(String(startDate));
+    if (!bounds) {
+      throw new AppError("Invalid startDate", 400, "INVALID_DATE_RANGE");
+    }
+    startBound = bounds.start;
+  }
+  if (endDate) {
+    const bounds = getISTDayBounds(String(endDate));
+    if (!bounds) {
+      throw new AppError("Invalid endDate", 400, "INVALID_DATE_RANGE");
+    }
+    endBound = bounds.end;
+  }
+  if (startBound && endBound && startBound >= endBound) {
+    throw new AppError(
+      "Start date must be before or equal to end date",
+      400,
+      "INVALID_DATE_RANGE",
+    );
+  }
+
+  return { subjectObjectId, startBound, endBound };
+}
+
 exports.getStudentAttendanceReport = async (req, res) => {
    try {
      const student = req.student;
@@ -1568,6 +1604,21 @@ exports.getStudentAttendanceReport = async (req, res) => {
      }
 
      const { startDate, endDate, subjectId } = req.query;
+     const { subjectObjectId, startBound, endBound } =
+       parseStudentReportFilters({ startDate, endDate, subjectId });
+
+     const dateFilter = {};
+     if (startBound) dateFilter.$gte = startBound;
+     if (endBound) dateFilter.$lt = endBound;
+     const hasDateFilter = Boolean(startBound || endBound);
+
+     const todayBounds = getISTDayBounds(new Date());
+     const todayExprDateConditions = [
+       { $gte: ["$session.lectureDate", todayBounds.start] },
+       { $lt: ["$session.lectureDate", todayBounds.end] },
+       ...(startBound ? [{ $gte: ["$session.lectureDate", startBound] }] : []),
+       ...(endBound ? [{ $lt: ["$session.lectureDate", endBound] }] : []),
+     ];
 
      const [reportData, todayData] = await Promise.all([
        AttendanceRecord.aggregate([
@@ -1597,8 +1648,8 @@ exports.getStudentAttendanceReport = async (req, res) => {
          { $unwind: { path: "$subject", preserveNullAndEmptyArrays: true } },
          {
            $match: {
-             ...(startDate && endDate ? { "session.lectureDate": { $gte: new Date(startDate), $lte: new Date(endDate) } } : {}),
-             ...(subjectId ? { "session.subject_id": new mongoose.Types.ObjectId(subjectId) } : {}),
+             ...(hasDateFilter ? { "session.lectureDate": dateFilter } : {}),
+             ...(subjectObjectId ? { "session.subject_id": subjectObjectId } : {}),
            },
          },
          {
@@ -1641,26 +1692,8 @@ exports.getStudentAttendanceReport = async (req, res) => {
                  { $eq: ["$session.college_id", req.college_id] },
                  { $eq: ["$session.department_id", student.department_id] },
                  { $eq: ["$session.course_id", student.course_id] },
-                 ...(startDate && endDate ? [{ $gte: ["$session.lectureDate", new Date(startDate)] }, { $lte: ["$session.lectureDate", new Date(endDate)] }] : []),
-                 ...(subjectId ? [{ $eq: ["$session.subject_id", new mongoose.Types.ObjectId(subjectId)] }] : []),
-                 {
-                   $gte: [
-                     "$session.lectureDate",
-                     { $dateTrunc: { date: new Date(), unit: "day" } },
-                   ],
-                 },
-                 {
-                   $lt: [
-                     "$session.lectureDate",
-                     {
-                       $dateAdd: {
-                         startDate: { $dateTrunc: { date: new Date(), unit: "day" } },
-                         unit: "day",
-                         amount: 1,
-                       },
-                     },
-                   ],
-                 },
+                 ...(subjectObjectId ? [{ $eq: ["$session.subject_id", subjectObjectId] }] : []),
+                 ...todayExprDateConditions,
                ],
              },
            },
@@ -1680,6 +1713,7 @@ exports.getStudentAttendanceReport = async (req, res) => {
             subjectId: { $first: "$subject._id" },
             subjectName: { $first: "$subject.name" },
             subjectCode: { $first: "$subject.code" },
+            date: { $first: "$session.lectureDate" },
             lectureNumber: { $first: "$session.lectureNumber" },
             startTime: { $first: "$session.slotSnapshot.startTime" },
             endTime: { $first: "$session.slotSnapshot.endTime" },
@@ -1692,6 +1726,8 @@ exports.getStudentAttendanceReport = async (req, res) => {
     ]);
 
     const sessionReport = reportData.map((item) => ({
+      sessionId: item._id,
+      subjectId: item.subjectId || null,
       date: item.date,
       subject: item.subjectName || "Unknown",
       subjectCode: item.subjectCode || "N/A",
@@ -1733,7 +1769,8 @@ exports.getStudentAttendanceReport = async (req, res) => {
     }
 
     const subjectBreakdown = Object.values(subjectMap).map((sub) => {
-      const percentage = sub.total > 0 ? ((sub.present / sub.total) * 100).toFixed(2) : 0;
+      const percentage =
+        sub.total > 0 ? Number(((sub.present / sub.total) * 100).toFixed(2)) : 0;
       return {
         ...sub,
         percentage,
@@ -1742,6 +1779,8 @@ exports.getStudentAttendanceReport = async (req, res) => {
     });
 
     const todayReport = todayData.map((item) => ({
+      sessionId: item._id,
+      subjectId: item.subjectId || null,
       date: item.date,
       subject: item.subjectName || "Unknown",
       subjectCode: item.subjectCode || "N/A",
@@ -1758,13 +1797,20 @@ exports.getStudentAttendanceReport = async (req, res) => {
         totalLectures: total,
         present,
         absent,
-        percentage: total > 0 ? ((present / total) * 100).toFixed(2) : 0,
+        percentage:
+          total > 0 ? Number(((present / total) * 100).toFixed(2)) : 0,
       },
       sessions: sessionReport,
       subjectWise: subjectBreakdown,
       today: todayReport,
     });
   } catch (error) {
+    if (error instanceof AppError) {
+      return res.status(error.statusCode).json({
+        message: error.message,
+        code: error.code,
+      });
+    }
     console.error(error);
     res.status(500).json({
       message: "Failed to load attendance report",
@@ -2191,6 +2237,8 @@ exports.getStudentAttendanceReportPDF = async (req, res, next) => {
     }
 
     const { startDate, endDate, subjectId } = req.query;
+    const { subjectObjectId, startBound, endBound } =
+      parseStudentReportFilters({ startDate, endDate, subjectId });
 
     // Fetch college info
     const college = await College.findById(student.college_id).select(
@@ -2208,16 +2256,15 @@ exports.getStudentAttendanceReportPDF = async (req, res, next) => {
       course_id: student.course_id?._id || student.course_id,
     };
 
-    if (startDate && endDate) {
+    if (startBound || endBound) {
       sessionQuery.lectureDate = {
-        $gte: new Date(startDate),
-        $lte: new Date(endDate),
+        ...(startBound && { $gte: startBound }),
+        ...(endBound && { $lt: endBound }),
       };
     }
 
-    if (subjectId) {
-      sessionQuery.subject_id =
-        new mongoose.Types.ObjectId(subjectId);
+    if (subjectObjectId) {
+      sessionQuery.subject_id = subjectObjectId;
     }
 
     const sessions = await AttendanceSession.find(sessionQuery)
