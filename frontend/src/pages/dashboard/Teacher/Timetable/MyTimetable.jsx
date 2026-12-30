@@ -94,7 +94,15 @@ const groupScheduleByWeekday = (schedule, assignedTeacherId, startDate, endDate)
         const slotTeacherId = typeof slot.teacher_id === "string"
           ? slot.teacher_id
           : slot.teacher_id?._id;
-        if (String(slotTeacherId || "") !== String(assignedTeacherId)) return;
+        const subTeacherId = typeof slot.exception?.substituteTeacher === "string"
+          ? slot.exception.substituteTeacher
+          : slot.exception?.substituteTeacher?._id;
+        if (
+          String(slotTeacherId || "") !== String(assignedTeacherId) &&
+          String(subTeacherId || "") !== String(assignedTeacherId)
+        ) {
+          return;
+        }
       }
       grouped[dayCode].push(slot);
     });
@@ -297,9 +305,12 @@ export default function MyTimetable() {
       const firstAssignedSlot = allSlots.find((slot) => slot.timetable_id);
       if (currentTimetableIds.length > 0) {
         const currentTimetableId = currentTimetableIds[0];
-        const currentTeacherId = typeof firstAssignedSlot.teacher_id === "string"
-          ? firstAssignedSlot.teacher_id
-          : firstAssignedSlot.teacher_id?._id;
+        const currentTeacherId =
+          res.data?.teacherId ||
+          res.data?.teacher?._id ||
+          (typeof firstAssignedSlot?.teacher_id === "string"
+            ? firstAssignedSlot.teacher_id
+            : firstAssignedSlot?.teacher_id?._id);
         setTimetableId(currentTimetableId);
         setTimetableIds(currentTimetableIds);
         setAssignedTeacherId(currentTeacherId || null);
@@ -356,9 +367,12 @@ export default function MyTimetable() {
         const firstAssignedSlot = allSlots.find((slot) => slot.timetable_id);
         if (currentTimetableIds.length > 0) {
           currentTimetableId = currentTimetableIds[0];
-          currentTeacherId = typeof firstAssignedSlot.teacher_id === "string"
-            ? firstAssignedSlot.teacher_id
-            : firstAssignedSlot.teacher_id?._id;
+          currentTeacherId =
+            weeklyRes.data?.teacherId ||
+            weeklyRes.data?.teacher?._id ||
+            (typeof firstAssignedSlot?.teacher_id === "string"
+              ? firstAssignedSlot.teacher_id
+              : firstAssignedSlot?.teacher_id?._id);
           setTimetableId(currentTimetableId);
           setTimetableIds(currentTimetableIds);
           setAssignedTeacherId(currentTeacherId || null);

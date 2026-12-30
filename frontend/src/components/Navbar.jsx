@@ -738,9 +738,9 @@ export default function NavbarComponent({
                         key={n._id}
                         className="notification-card"
                         role="menuitem"
-                        onClick={async () => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           setNotifOpen(false);
-                          await markAsRead(n._id);
                           const isSafeInternalUrl = (url) => {
                             if (!url || typeof url !== "string") return false;
                             const trimmed = url.trim();
@@ -748,9 +748,22 @@ export default function NavbarComponent({
                             if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) || /javascript:/i.test(trimmed)) return false;
                             return true;
                           };
-                          const destination = isSafeInternalUrl(n.actionUrl)
+                          const rawActionUrl = isSafeInternalUrl(n.actionUrl)
                             ? n.actionUrl.trim()
-                            : `/notification/view/${n._id}`;
+                            : null;
+                          const isHodOnlyAction =
+                            rawActionUrl?.startsWith("/hod/") &&
+                            user?.role !== "HOD";
+                          const isExceptionPageForNonTeacher =
+                            rawActionUrl?.startsWith("/timetable/exceptions") &&
+                            !["TEACHER", "HOD"].includes(user?.role);
+                          const destination =
+                            rawActionUrl &&
+                            !isHodOnlyAction &&
+                            !isExceptionPageForNonTeacher
+                              ? rawActionUrl
+                              : `/notification/view/${n._id}`;
+                          markAsRead(n._id);
                           navigate(destination);
                         }}
                         style={{ cursor: "pointer" }}

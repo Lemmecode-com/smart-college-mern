@@ -980,6 +980,7 @@ exports.getWeeklyTimetableForTeacher = async (req, res) => {
       {
         weekly,
         timetableIds,
+        teacherId: teacher._id,
         weekRange: {
           start: monday.toISOString().split("T")[0],
           end: sunday.toISOString().split("T")[0],
@@ -1077,6 +1078,7 @@ exports.getStudentTimetable = async (req, res) => {
     }
 
     // Fetch exceptions for this week
+    const TimetableExceptionModel = require("../models/timetableException.model");
     const {
       applyExceptionsToSlot,
       doesExceptionApplyToSlot,
