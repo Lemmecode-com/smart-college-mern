@@ -316,6 +316,9 @@ const ChildAttendance = lazy(
   () => import("./pages/dashboard/Parent/ChildAttendance"),
 );
 const ChildFees = lazy(() => import("./pages/dashboard/Parent/ChildFees"));
+const ChildResults = lazy(
+  () => import("./pages/dashboard/Parent/ChildResults"),
+);
 const ParentPaymentSuccess = lazy(
   () => import("./pages/dashboard/Parent/ParentPaymentSuccess"),
 );
@@ -1302,6 +1305,14 @@ function AppContent({
                 }
               />
               <Route
+                path="/dashboard/parent/child/:childId/results"
+                element={
+                  <ProtectedRoute allowedRoles={["PARENT_GUARDIAN"]}>
+                    <ChildResults />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
                 path="/parent/student/:studentId/profile"
                 element={
                   <ProtectedRoute allowedRoles={["PARENT_GUARDIAN"]}>
@@ -1322,6 +1333,14 @@ function AppContent({
                 element={
                   <ProtectedRoute allowedRoles={["PARENT_GUARDIAN"]}>
                     <ChildFees />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/parent/student/:studentId/results"
+                element={
+                  <ProtectedRoute allowedRoles={["PARENT_GUARDIAN"]}>
+                    <ChildResults />
                   </ProtectedRoute>
                 }
               />

@@ -1,9 +1,14 @@
 import React, { useContext, useEffect, useState, useRef, useMemo } from "react";
 import PropTypes from "prop-types";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
-import { getMyResults, getMyConsolidatedResult } from "../../../api/results";
+import {
+  getMyResults,
+  getMyConsolidatedResult,
+  getChildResults,
+  getChildConsolidatedResult,
+} from "../../../api/results";
 import Loading from "../../../components/Loading";
 import Breadcrumb from "../../../components/Breadcrumb";
 import PageHeader from "../../../components/PageHeader";
@@ -69,9 +74,12 @@ const AUTH_ERROR_CODES = new Set([
   "STUDENT_NOT_FOUND",
 ]);
 
-export default function StudentResults() {
+export default function StudentResults({ mode = "student" }) {
   const { user } = useContext(AuthContext);
   const navigate = useNavigate();
+  const { childId, studentId: paramStudentId } = useParams();
+  const isParentView = mode === "parent";
+  const targetStudentId = isParentView ? (childId || paramStudentId) : null;
   const loadTimeoutRef = useRef(null);
 
   const [results, setResults] = useState([]);
@@ -172,9 +180,13 @@ export default function StudentResults() {
     [allBacklogResults]
   );
 
-  // Fetch student published results and profile metadata
+  // Fetch published results and profile metadata
   useEffect(() => {
-    if (!user || user.role !== "STUDENT") {
+    const hasAccess = isParentView
+      ? user?.role === "PARENT_GUARDIAN" && Boolean(targetStudentId)
+      : user?.role === "STUDENT";
+
+    if (!user || !hasAccess) {
       setLoading(false);
       return;
     }
@@ -205,11 +217,15 @@ export default function StudentResults() {
         setConsolidatedLoading(true);
         setConsolidatedError(null);
 
-        // Concurrently fetch authoritative results, student profile metadata, and consolidated status
+        // Concurrently fetch authoritative results, profile metadata, and consolidated status
         const [resultsRes, profileRes, consolidatedRes] = await Promise.allSettled([
-          getMyResults(),
-          api.get("/students/my-profile"),
-          getMyConsolidatedResult(),
+          isParentView ? getChildResults(targetStudentId) : getMyResults(),
+          isParentView
+            ? api.get(`/parent/student/${targetStudentId}/profile`)
+            : api.get("/students/my-profile"),
+          isParentView
+            ? getChildConsolidatedResult(targetStudentId)
+            : getMyConsolidatedResult(),
         ]);
 
         if (!isMounted) return;
@@ -233,7 +249,16 @@ export default function StudentResults() {
         }
 
         if (profileRes.status === "fulfilled" && profileRes.value?.data) {
-          setStudentProfile(profileRes.value.data);
+          if (isParentView) {
+            const rawChild = profileRes.value.data?.data || profileRes.value.data;
+            setStudentProfile({
+              student: rawChild,
+              course: rawChild?.course_id || null,
+              college: rawChild?.college_id || null,
+            });
+          } else {
+            setStudentProfile(profileRes.value.data);
+          }
         }
 
         // Handle consolidated result evaluation (non-fatal if it fails)
@@ -313,7 +338,7 @@ export default function StudentResults() {
         clearTimeout(loadTimeoutRef.current);
       }
     };
-  }, [retryCount, user]);
+  }, [retryCount, user, isParentView, targetStudentId]);
 
   const handleRetry = () => {
     setRetryCount((prev) => prev + 1);
@@ -323,7 +348,9 @@ export default function StudentResults() {
     try {
       setConsolidatedLoading(true);
       setConsolidatedError(null);
-      const res = await getMyConsolidatedResult();
+      const res = isParentView
+        ? await getChildConsolidatedResult(targetStudentId)
+        : await getMyConsolidatedResult();
       const cData = res?.data ?? res;
       setConsolidatedResult(cData);
     } catch (err) {
@@ -342,19 +369,35 @@ export default function StudentResults() {
   };
 
   const handleGoBack = () => {
+    if (isParentView) {
+      navigate(
+        targetStudentId
+          ? `/dashboard/parent/child/${targetStudentId}`
+          : "/dashboard/parent/children"
+      );
+      return;
+    }
     navigate("/student/dashboard");
   };
 
   // Preview Result handler: maps data to marksheet format and opens modal
   const handlePreviewResult = (semesterResult) => {
-    const statement = mapResultToStatement(semesterResult, studentProfile, user);
+    const statement = mapResultToStatement(
+      semesterResult,
+      studentProfile,
+      isParentView ? null : user
+    );
     setActiveStatementData(statement);
     setPreviewModalOpen(true);
   };
 
   // Download PDF handler: opens modal with statement to trigger A4 generation
   const handleDownloadPdf = (semesterResult) => {
-    const statement = mapResultToStatement(semesterResult, studentProfile, user);
+    const statement = mapResultToStatement(
+      semesterResult,
+      studentProfile,
+      isParentView ? null : user
+    );
     setActiveStatementData(statement);
     setPreviewModalOpen(true);
   };
@@ -377,7 +420,11 @@ export default function StudentResults() {
 
     return {
       student: {
-        name: cData.student?.fullName || studentProfile?.student?.fullName || user?.name || "Student",
+        name:
+          cData.student?.fullName ||
+          studentProfile?.student?.fullName ||
+          (isParentView ? "Student" : user?.name) ||
+          "Student",
         enrollmentNumber: cData.student?.enrollmentNumber || studentProfile?.student?.enrollmentNumber || "—",
         motherName: cData.student?.motherName || studentProfile?.student?.motherName || "—",
         fatherName: cData.student?.fatherName || studentProfile?.student?.fatherName || "—",
@@ -408,12 +455,30 @@ export default function StudentResults() {
         overallResult: cData.isEligible ? "PASS" : "INCOMPLETE",
       },
     };
-  }, [consolidatedResult, studentProfile, results, courseConfig, user]);
+  }, [consolidatedResult, studentProfile, results, courseConfig, user, isParentView]);
 
   // Auth protection guard (rendered after all hooks have been declared)
-  if (!user || user.role !== "STUDENT") {
+  if (!user || (isParentView ? user.role !== "PARENT_GUARDIAN" : user.role !== "STUDENT")) {
     return null;
   }
+
+  const studentName = studentProfile?.student?.fullName || "";
+  const pageTitle = isParentView
+    ? (studentName ? `${studentName}'s Results` : "Child Results")
+    : "My Results";
+  const breadcrumbItems = isParentView
+    ? [
+        { label: "Dashboard", path: "/dashboard/parent" },
+        { label: "My Children", path: "/dashboard/parent/children" },
+        ...(targetStudentId
+          ? [{ label: studentName || "Child Profile", path: `/dashboard/parent/child/${targetStudentId}` }]
+          : []),
+        { label: "Results" },
+      ]
+    : [
+        { label: "Dashboard", path: "/student/dashboard" },
+        { label: "My Results" },
+      ];
 
   // Loading State
   if (loading) {
@@ -432,12 +497,7 @@ export default function StudentResults() {
   if (error) {
     return (
       <div className="student-results-page">
-        <Breadcrumb
-          items={[
-            { label: "Dashboard", path: "/student/dashboard" },
-            { label: "My Results" },
-          ]}
-        />
+        <Breadcrumb items={breadcrumbItems} />
         <ApiError
           title="Results Loading Error"
           message={error.message}
@@ -459,18 +519,13 @@ export default function StudentResults() {
     <div
       className="student-results-page"
       role="main"
-      aria-label="My Results"
+      aria-label={pageTitle}
     >
-      <Breadcrumb
-        items={[
-          { label: "Dashboard", path: "/student/dashboard" },
-          { label: "My Results" },
-        ]}
-      />
+      <Breadcrumb items={breadcrumbItems} />
 
       <PageHeader
         icon={FaFileAlt}
-        title="My Results"
+        title={pageTitle}
         subtitle="Academic Performance & Examination Records"
         actions={
           <div className="student-results-header-actions">

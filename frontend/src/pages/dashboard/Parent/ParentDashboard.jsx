@@ -27,6 +27,7 @@ import {
   FaExclamationCircle,
   FaMoneyCheckAlt,
   FaRegBell,
+  FaFileAlt,
 } from "react-icons/fa";
 
 const ACTIVE_STATUSES = ["APPROVED", "ENROLLED", "OFFER_MADE", "SEAT_CONFIRMED"];
@@ -180,6 +181,14 @@ export default function ParentDashboard() {
         icon: FaCalendarCheck,
         tone: "blue",
         onClick: () => navigate(singleChildId ? `/dashboard/parent/child/${singleChildId}/attendance` : "/dashboard/parent/children"),
+      },
+      {
+        key: "results",
+        title: "Child Results",
+        description: "View semester marks, grades, and overall results",
+        icon: FaFileAlt,
+        tone: "teal",
+        onClick: () => navigate(singleChildId ? `/dashboard/parent/child/${singleChildId}/results` : "/dashboard/parent/children"),
       },
       {
         key: "fees",

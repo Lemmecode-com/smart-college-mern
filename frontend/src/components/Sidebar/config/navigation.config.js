@@ -1222,6 +1222,13 @@ export const navigationConfig = {
             exact: false,
             dynamic: true,
           },
+          {
+            path: "/dashboard/parent/child/:childId/results",
+            icon: FaFileAlt,
+            label: "Child Results",
+            exact: false,
+            dynamic: true,
+          },
         ],
       },
       {

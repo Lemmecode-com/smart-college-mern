@@ -1,4 +1,4 @@
-﻿// Child Detail - Shows individual child profile, attendance, and fees
+// Child Detail - Shows individual child profile, attendance, and fees
 import { useContext, useEffect, useState } from "react";
 import { Navigate, useParams, useNavigate } from "react-router-dom";
 import { AuthContext } from "../../../auth/AuthContext";
@@ -360,6 +360,12 @@ export default function ChildDetail() {
                   label="Fees & Payments"
                   isActive={activeTab === "fees"}
                   onClick={() => handleTabChange("fees")}
+                />
+                <TabButton
+                  icon={<FaFileAlt />}
+                  label="Results"
+                  isActive={false}
+                  onClick={() => navigate(`/dashboard/parent/child/${childId}/results`)}
                 />
               </div>
 

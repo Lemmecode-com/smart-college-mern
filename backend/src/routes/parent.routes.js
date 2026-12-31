@@ -27,6 +27,12 @@ router.get("/student/:studentId/attendance", parentController.getChildAttendance
 // GET /api/parent/student/:studentId/fees — child fees
 router.get("/student/:studentId/fees", parentController.getChildFees);
 
+// GET /api/parent/student/:studentId/results — child published results
+router.get("/student/:studentId/results", parentController.getChildResults);
+
+// GET /api/parent/student/:studentId/consolidated-result — child consolidated result
+router.get("/student/:studentId/consolidated-result", parentController.getChildConsolidatedResult);
+
 router.post("/student/:studentId/link", parentController.linkStudentToParent);
 
 router.post("/student/:studentId/payments/create-order", parentController.createParentPaymentOrder);

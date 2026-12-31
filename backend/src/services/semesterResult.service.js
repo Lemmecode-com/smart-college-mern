@@ -495,19 +495,18 @@ exports.getResultById = async ({ resultId, collegeId }) =>
  * @param {ObjectId|string} params.userId     from auth middleware (User._id)
  * @returns {Promise<SemesterResult[]>}
  */
-exports.getMyResults = async ({ collegeId, userId }) => {
-  const student = await Student.findOne({
-    user_id: userId,
-    college_id: collegeId,
-  }).select("_id");
-
-  if (!student) {
-    throw new AppError("Student profile not found", 404, "STUDENT_NOT_FOUND");
-  }
-
+/**
+ * Published semester results & backlog attempts for a given student within a college.
+ *
+ * @param {Object} params
+ * @param {ObjectId|string} params.collegeId
+ * @param {ObjectId|string} params.studentId
+ * @returns {Promise<{ results: SemesterResult[], backlogResults: Object[] }>}
+ */
+exports.getPublishedResultsByStudentId = async ({ collegeId, studentId }) => {
   const regularResults = await SemesterResult.find({
     college_id: collegeId,
-    student_id: student._id,
+    student_id: studentId,
     status: RESULT_STATUS.PUBLISHED,
   })
     .populate("exam_id", "name semester academicYear status subjects")
@@ -528,7 +527,7 @@ exports.getMyResults = async ({ collegeId, userId }) => {
   // restricted to evaluated outcomes (PASS/FAIL) in published exams.
   const rawBacklogAttempts = await BacklogAttempt.find({
     college_id: collegeId,
-    student_id: student._id,
+    student_id: studentId,
     result_status: { $in: ["PASS", "FAIL"] },
     exam_id: { $in: publishedExamIds },
   })
@@ -635,7 +634,7 @@ exports.getMyResults = async ({ collegeId, userId }) => {
   // are represented so students see their active backlog status.
   const activeBacklogs = await Backlog.find({
     college_id: collegeId,
-    student_id: student._id,
+    student_id: studentId,
     status: { $in: ["OPEN", "ATTEMPTED"] },
   })
     .populate("subject_id", "name code subjectType")
@@ -737,6 +736,22 @@ exports.getMyResults = async ({ collegeId, userId }) => {
   };
 };
 
+exports.getMyResults = async ({ collegeId, userId }) => {
+  const student = await Student.findOne({
+    user_id: userId,
+    college_id: collegeId,
+  }).select("_id");
+
+  if (!student) {
+    throw new AppError("Student profile not found", 404, "STUDENT_NOT_FOUND");
+  }
+
+  return exports.getPublishedResultsByStudentId({
+    collegeId,
+    studentId: student._id,
+  });
+};
+
 /**
  * Authoritative Consolidated Academic Result Service
  *
@@ -777,6 +792,19 @@ exports.getMyResults = async ({ collegeId, userId }) => {
  * @param {ObjectId/string} params.userId
  * @returns {Promise<Object>} Consolidated result evaluation and view model
  */
+exports.getConsolidatedResultByStudentId = async ({ collegeId, studentId }) => {
+  const student = await Student.findOne({
+    _id: studentId,
+    college_id: collegeId,
+  }).populate("course_id", "name code durationSemesters durationYears programLevel");
+
+  if (!student) {
+    throw new AppError("Student profile not found", 404, "STUDENT_NOT_FOUND");
+  }
+
+  return buildConsolidatedResultForStudent({ collegeId, student });
+};
+
 exports.getMyConsolidatedResult = async ({ collegeId, userId }) => {
   const student = await Student.findOne({
     user_id: userId,
@@ -786,6 +814,11 @@ exports.getMyConsolidatedResult = async ({ collegeId, userId }) => {
   if (!student) {
     throw new AppError("Student profile not found", 404, "STUDENT_NOT_FOUND");
   }
+
+  return buildConsolidatedResultForStudent({ collegeId, student });
+};
+
+async function buildConsolidatedResultForStudent({ collegeId, student }) {
 
   if (!student.course_id) {
     throw new AppError("Student has no assigned course", 404, "COURSE_NOT_FOUND");

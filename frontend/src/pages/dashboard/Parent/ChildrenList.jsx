@@ -22,7 +22,8 @@ import {
   FaChild,
   FaArrowRight,
   FaExclamationTriangle,
-  FaSyncAlt
+  FaSyncAlt,
+  FaFileAlt,
 } from "react-icons/fa";
 
 // Brand Color Palette - Matching Application Theme
@@ -277,6 +278,22 @@ export default function ChildrenList() {
         ["APPROVED", "ENROLLED"].includes(child.status),
       onClick: (child) =>
         navigate(`/dashboard/parent/child/${child._id}/fees`),
+    },
+    {
+      key: "results",
+      label: "Results",
+      text: "Results",
+      icon: FaFileAlt,
+      style: {
+        minWidth: "90px",
+        gap: "5px",
+        fontWeight: 600,
+        background: "linear-gradient(to right, #1a4b6d, #2a6b8d)",
+      },
+      show: (child) =>
+        ["APPROVED", "ENROLLED"].includes(child.status),
+      onClick: (child) =>
+        navigate(`/dashboard/parent/child/${child._id}/results`),
     },
   ],
 };

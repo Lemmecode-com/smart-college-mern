@@ -15,6 +15,7 @@ const {
 const logger = require("../utils/logger");
 const { buildFrontendUrl } = require("../utils/urlBuilder");
 const { getActiveStudentFee } = require("../services/studentFee.service");
+const SemesterResultService = require("../services/semesterResult.service");
 
 function normalizeStatus(status) {
   return String(status || "").toUpperCase();
@@ -712,6 +713,90 @@ exports.updateMyProfile = async (req, res, next) => {
         },
       },
       message: "Profile updated successfully",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /api/parent/student/:studentId/results
+ * Get published semester results and backlog attempts for a linked student.
+ */
+exports.getChildResults = async (req, res, next) => {
+  try {
+    const { studentId } = req.params;
+    const linkedIds = req.linkedStudentIds || [];
+
+    if (!linkedIds.includes(studentId)) {
+      return next(
+        new AppError("Access denied: Student not linked to your account", 403, "NOT_AUTHORIZED"),
+      );
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(studentId)) {
+      return next(new AppError("Invalid student ID", 400, "INVALID_STUDENT_ID"));
+    }
+
+    const student = await Student.findOne({
+      _id: studentId,
+      college_id: req.college_id,
+    }).select("_id");
+
+    if (!student) {
+      return next(new AppError("Student not found", 404, "STUDENT_NOT_FOUND"));
+    }
+
+    const outcome = await SemesterResultService.getPublishedResultsByStudentId({
+      collegeId: req.college_id,
+      studentId: student._id,
+    });
+
+    const regularResults = Array.isArray(outcome)
+      ? outcome
+      : outcome.results || [];
+    const backlogResults = Array.isArray(outcome)
+      ? []
+      : outcome.backlogResults || [];
+
+    res.json({
+      success: true,
+      data: regularResults,
+      regularResults,
+      backlogResults,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /api/parent/student/:studentId/consolidated-result
+ * Get consolidated academic result for a linked student.
+ */
+exports.getChildConsolidatedResult = async (req, res, next) => {
+  try {
+    const { studentId } = req.params;
+    const linkedIds = req.linkedStudentIds || [];
+
+    if (!linkedIds.includes(studentId)) {
+      return next(
+        new AppError("Access denied: Student not linked to your account", 403, "NOT_AUTHORIZED"),
+      );
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(studentId)) {
+      return next(new AppError("Invalid student ID", 400, "INVALID_STUDENT_ID"));
+    }
+
+    const data = await SemesterResultService.getConsolidatedResultByStudentId({
+      collegeId: req.college_id,
+      studentId,
+    });
+
+    res.json({
+      success: true,
+      data,
     });
   } catch (error) {
     next(error);

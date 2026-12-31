@@ -23,6 +23,12 @@ export const getMyResults = () =>
 export const getMyConsolidatedResult = () =>
   api.get(`${BASE}/my-consolidated-result`).then((r) => r.data);
 
+export const getChildResults = (studentId) =>
+  api.get(`/parent/student/${studentId}/results`).then((r) => r.data);
+
+export const getChildConsolidatedResult = (studentId) =>
+  api.get(`/parent/student/${studentId}/consolidated-result`).then((r) => r.data);
+
 // ── Exam-level Coordinator workflow ──────────────────────────────────────
 
 export const getResultsByExam = (examId) =>
