@@ -2,6 +2,7 @@ const jwt = require("jsonwebtoken");
 const AppError = require("../utils/AppError");
 const TokenBlacklist = require("../models/tokenBlacklist.model");
 const User = require("../models/user.model");
+const Teacher = require("../models/teacher.model");
 const AuthSession = require("../models/authSession.model");
 const { toOpaqueId } = require("../utils/opaqueId");
 const logger = require("../utils/logger");
@@ -52,9 +53,22 @@ module.exports = async (req, res, next) => {
     }
 
     // Fetch user from database to check isActive status
-    const user = await User.findById(decoded.id).select(
+    let user = await User.findById(decoded.id).select(
       "isActive role college_id",
     );
+
+    if (!user && decoded.role === "TEACHER") {
+      const teacher = await Teacher.findById(decoded.id).select(
+        "status college_id",
+      );
+      if (teacher) {
+        user = {
+          isActive: teacher.status === "ACTIVE",
+          role: "TEACHER",
+          college_id: teacher.college_id,
+        };
+      }
+    }
 
     if (!user) {
       return next(
@@ -105,18 +119,28 @@ module.exports = async (req, res, next) => {
     }
 
     req.sessionId = sessionId;
+    req.tokenExp = decoded.exp || null;
 
     // Attach user info to request
     req.user = {
       id: decoded.id,
       opaqueId: toOpaqueId(decoded.id),
-      role: decoded.role,
+      role: user.role,
       college_id: decoded.college_id || null,
       sessionId,
     };
 
     next();
   } catch (error) {
+    if (error.name === "TokenExpiredError") {
+      return next(
+        new AppError(
+          "Token has expired. Please refresh or login again.",
+          401,
+          "TOKEN_EXPIRED",
+        ),
+      );
+    }
     // JWT verification failed
     return next(new AppError("Invalid or expired token", 401, "INVALID_TOKEN"));
   }

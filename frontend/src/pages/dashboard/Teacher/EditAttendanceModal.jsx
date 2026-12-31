@@ -4,6 +4,7 @@ import api from "../../../api/axios";
 import { toast } from "react-toastify";
 import { FaCheckCircle, FaExclamationTriangle, FaTimes, FaUsers, FaSearch, FaUndo, FaSave, FaUserCheck, FaUserTimes, FaChevronLeft } from "react-icons/fa";
 import Loading from "../../../components/Loading";
+import AttendanceToggle from "../../../components/AttendanceToggle";
 
 export default function EditAttendanceModal() {
   const { sessionId } = useParams();
@@ -30,12 +31,10 @@ export default function EditAttendanceModal() {
         setStudents(studentsRes.data);
         setSessionInfo(sessionRes.data);
         
-        // Pre-fill with existing attendance
+        // Pre-fill with existing attendance or default to PRESENT
         const existingAttendance = {};
         studentsRes.data.forEach(student => {
-          if (student.attendanceStatus) {
-            existingAttendance[student._id] = student.attendanceStatus;
-          }
+          existingAttendance[student._id] = student.attendanceStatus || "PRESENT";
         });
         setAttendance(existingAttendance);
       } catch (err) {
@@ -175,7 +174,22 @@ export default function EditAttendanceModal() {
     }, 300);
   };
 
-  if (loading) return <Loading size="sm" text="Loading students..." />;
+  if (loading) {
+    return (
+      <div className="parent-portal-wrapper">
+        <div
+          className="parent-portal-container parent-loading-container"
+          style={{ minHeight: "70vh" }}
+        >
+          <Loading
+            size="md"
+            color="primary"
+            text="Loading students..."
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div 
@@ -325,26 +339,13 @@ export default function EditAttendanceModal() {
                         </div>
                       </td>
                       <td className="cell-status">
-                        <div className="attendance-buttons">
-                          <button
-                            type="button"
-                            className={`attendance-btn present ${attendance[student._id] === 'PRESENT' ? 'active' : ''}`}
-                            onClick={() => updateAttendance(student._id, 'PRESENT')}
-                            title="Mark Present"
-                            aria-label={`Mark ${student.fullName} as present`}
-                          >
-                            <FaCheckCircle />
-                          </button>
-                          <button
-                            type="button"
-                            className={`attendance-btn absent ${attendance[student._id] === 'ABSENT' ? 'active' : ''}`}
-                            onClick={() => updateAttendance(student._id, 'ABSENT')}
-                            title="Mark Absent"
-                            aria-label={`Mark ${student.fullName} as absent`}
-                          >
-                            <FaTimesCircle />
-                          </button>
-                        </div>
+                        <AttendanceToggle
+                          studentId={student._id}
+                          studentName={student.fullName}
+                          status={attendance[student._id]}
+                          onStatusChange={updateAttendance}
+                          disabled={saving}
+                        />
                       </td>
                     </tr>
                   ))

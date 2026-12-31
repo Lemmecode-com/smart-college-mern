@@ -4,6 +4,7 @@ const AppError = require("../utils/AppError");
 const logger = require("../utils/logger");
 const { sendParentAccountCreatedEmail } = require("./email.service");
 const { buildFrontendUrl } = require("../utils/urlBuilder");
+const normalizeEmail = require("../utils/normalizeEmail");
 
 /**
  * Parent Creation Service
@@ -34,11 +35,12 @@ class ParentCreationService {
       }
 
       // Create father user if email and name provided
-      if (student.fatherEmail && student.fatherName && student.fatherEmail.trim()) {
+      const fatherEmailNormalized = normalizeEmail(student.fatherEmail);
+      if (fatherEmailNormalized && student.fatherName) {
         try {
           // Check if user already exists (by email)
           const existingFather = await User.findOne({
-            email: student.fatherEmail,
+            email: fatherEmailNormalized,
           });
 
           if (!existingFather) {
@@ -47,7 +49,7 @@ class ParentCreationService {
 
             const fatherUser = await User.create({
               name: student.fatherName,
-              email: student.fatherEmail,
+              email: fatherEmailNormalized,
               mobileNumber: student.fatherMobile || "",
               password: tempPassword, // Will be hashed by User model pre-save hook
               role: "PARENT_GUARDIAN",
@@ -124,11 +126,12 @@ class ParentCreationService {
       }
 
       // Create mother user if email and name provided
-      if (student.motherEmail && student.motherName && student.motherEmail.trim()) {
+      const motherEmailNormalized = normalizeEmail(student.motherEmail);
+      if (motherEmailNormalized && student.motherName) {
         try {
           // Check if user already exists (by email)
           const existingMother = await User.findOne({
-            email: student.motherEmail,
+            email: motherEmailNormalized,
           });
 
           if (!existingMother) {
@@ -137,7 +140,7 @@ class ParentCreationService {
 
             const motherUser = await User.create({
               name: student.motherName,
-              email: student.motherEmail,
+              email: motherEmailNormalized,
               mobileNumber: student.motherMobile || "",
               password: tempPassword, // Will be hashed by User model pre-save hook
               role: "PARENT_GUARDIAN",
@@ -268,6 +271,14 @@ class ParentCreationService {
         totalParentsProcessed: parentUsers.length
       });
 
+      const hasParentEmail = Boolean(
+        (student.fatherEmail && student.fatherEmail.trim()) ||
+        (student.motherEmail && student.motherEmail.trim())
+      );
+      const warning = !hasParentEmail
+        ? "Parent email was not provided; parent accounts skipped."
+        : null;
+
       return {
         count: createdCount,
         parents: parentUsers.map(parent => ({
@@ -276,7 +287,8 @@ class ParentCreationService {
           relation: parent.relation,
           tempPassword: parent.tempPassword,
           userId: parent.user._id
-        }))
+        })),
+        warning
       };
 
     } catch (error) {

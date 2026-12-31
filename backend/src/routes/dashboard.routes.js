@@ -22,7 +22,7 @@ router.get(
   auth,
   role(ROLE.STUDENT),
   collegeMiddleware,
-  // studentMiddleware,
+  studentMiddleware,
   studentDashboard,
 );
 

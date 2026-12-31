@@ -69,7 +69,10 @@ export default function AddEditSlotModal({
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setForm(prev => ({ ...prev, [name]: value }));
+    setForm(prev => ({
+      ...prev,
+      [name]: name === "room" ? value.toUpperCase() : value,
+    }));
   };
 
   const handleSubmit = async (e) => {
@@ -79,6 +82,7 @@ export default function AddEditSlotModal({
     try {
       const payload = {
         ...form,
+        room: form.room ? form.room.trim().toUpperCase() : "",
         timetable_id: timetableId,
         day: form.day,
         startTime: form.startTime,

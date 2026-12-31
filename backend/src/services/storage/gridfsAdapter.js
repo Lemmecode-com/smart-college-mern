@@ -120,16 +120,8 @@ class GridFSStorageAdapter extends StorageService {
     }
 
     const objectId = this._toObjectId(fileId);
-
-    return new Promise((resolve, reject) => {
-      bucket.delete(objectId, (err) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(true);
-        }
-      });
-    });
+    await bucket.delete(objectId);
+    return true;
   }
 
   async fileExists(fileId) {
@@ -140,16 +132,8 @@ class GridFSStorageAdapter extends StorageService {
     }
 
     const objectId = this._toObjectId(fileId);
-
-    return new Promise((resolve, reject) => {
-      bucket.find({ _id: objectId }).toArray((err, files) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(files && files.length > 0);
-        }
-      });
-    });
+    const files = await bucket.find({ _id: objectId }).toArray();
+    return Boolean(files && files.length > 0);
   }
 }
 

@@ -19,6 +19,7 @@ const {
   updateNotification,
   deleteNotification,
   getAdminNotificationCount,
+  getSuperAdminNotificationCount,
   getTeacherNotificationCount,
   getHodNotificationCount,
   getStudentNotificationCount,
@@ -58,7 +59,17 @@ router.post(
 router.get(
   "/admin/read",
   auth,
-  role(ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL),
+  // Role-specific visibility is enforced inside notificationVisibility.service:
+  // ADMISSION_OFFICER -> targeted SYSTEM enquiry alerts only;
+  // ACCOUNTANT / EXAM_COORDINATOR -> targeted INDIVIDUAL + college-wide ALL;
+  // PRINCIPAL -> college-wide ALL + targeted alerts + TEACHER notices.
+  role(
+    ROLE.COLLEGE_ADMIN,
+    ROLE.PRINCIPAL,
+    ROLE.ADMISSION_OFFICER,
+    ROLE.ACCOUNTANT,
+    ROLE.EXAM_COORDINATOR,
+  ),
   collegeMiddleware,
   getAdminNotifications,
 );
@@ -87,13 +98,28 @@ router.get(
   getStudentNotifications,
 );
 
-// Admin
+// Admin / Staff read-only inbox count
 router.get(
   "/count/admin",
   auth,
-  role(ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL),
+  role(
+    ROLE.COLLEGE_ADMIN,
+    ROLE.PRINCIPAL,
+    ROLE.ADMISSION_OFFICER,
+    ROLE.ACCOUNTANT,
+    ROLE.EXAM_COORDINATOR,
+  ),
   collegeMiddleware,
   getAdminNotificationCount,
+);
+
+// Super Admin
+router.get(
+  "/count/super-admin",
+  auth,
+  role(ROLE.SUPER_ADMIN),
+  collegeMiddleware,
+  getSuperAdminNotificationCount,
 );
 
 // Teacher

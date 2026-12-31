@@ -6,6 +6,7 @@ const path = require("path");
 const AttendanceSession = require("../models/attendanceSession.model");
 const AttendanceRecord = require("../models/attendanceRecord.model");
 const TimetableSlot = require("../models/timetableSlot.model");
+const TimetableException = require("../models/timetableException.model");
 const Student = require("../models/student.model");
 const Teacher = require("../models/teacher.model");
 const Course = require("../models/course.model");
@@ -20,7 +21,163 @@ const {
   isPastDate,
   isFutureDate,
   isToday,
+  getISTDayBounds,
 } = require("../utils/date.utils");
+const {
+  filterSlotsForDateAcrossTimetables,
+} = require("../utils/timetableWeek.util");
+
+/**
+ * Find an active, approved HOLIDAY exception blocking a slot on the given IST date.
+ * - Full-day holiday: type "HOLIDAY", slot_id: null, status: "APPROVED", isActive: true
+ * - Single-slot holiday: type "HOLIDAY", slot_id: slotId, status: "APPROVED", isActive: true
+ */
+async function findBlockingHolidayException({
+  collegeId,
+  timetableId = null,
+  slotId = null,
+  date,
+}) {
+  const bounds = getISTDayBounds(date);
+  if (!bounds) return null;
+
+  let resolvedTimetableId = timetableId;
+  if (!resolvedTimetableId && slotId) {
+    // Query outside the transaction session to avoid MongoDB IX lock contention during index creation
+    const slotDoc = await TimetableSlot.findOne({
+      _id: slotId,
+      college_id: collegeId,
+    })
+      .select("timetable_id")
+      .lean();
+    resolvedTimetableId = slotDoc?.timetable_id || null;
+  }
+
+  const slotOrFullDay = slotId
+    ? [{ slot_id: null }, { slot_id: slotId }]
+    : [{ slot_id: null }];
+
+  const query = {
+    college_id: collegeId,
+    type: "HOLIDAY",
+    status: "APPROVED",
+    isActive: true,
+    exceptionDate: { $gte: bounds.start, $lt: bounds.end },
+    $or: resolvedTimetableId
+      ? slotOrFullDay
+      : slotId
+        ? [{ slot_id: slotId }]
+        : [{ slot_id: null }],
+  };
+
+  if (resolvedTimetableId) {
+    query.timetable_id = resolvedTimetableId;
+  }
+
+  const holiday = await TimetableException.findOne(query)
+    .select("type reason slot_id timetable_id exceptionDate")
+    .sort({ slot_id: 1 })
+    .lean();
+
+  return holiday ? { holiday, bounds } : null;
+}
+
+function buildHolidayBlockMessage(holiday, istDateStr) {
+  const scopeLabel = holiday?.slot_id
+    ? "this slot is marked as a holiday"
+    : "it is marked as a full-day holiday";
+  const reasonSuffix = holiday?.reason ? `: ${holiday.reason}` : "";
+  return `Attendance is blocked on ${istDateStr} because ${scopeLabel}${reasonSuffix}`;
+}
+
+async function resolveSlotAttendanceExceptions({
+  collegeId,
+  timetableId = null,
+  slotId = null,
+  date,
+}) {
+  const bounds = getISTDayBounds(date);
+  if (!bounds) return null;
+
+  let resolvedTimetableId = timetableId;
+  let slotDoc = null;
+  if (slotId) {
+    slotDoc = await TimetableSlot.findOne({
+      _id: slotId,
+      college_id: collegeId,
+    })
+      .select("timetable_id teacher_id")
+      .lean();
+    if (!resolvedTimetableId) {
+      resolvedTimetableId = slotDoc?.timetable_id || null;
+    }
+  }
+
+  const slotOrFullDay = slotId
+    ? [{ slot_id: null }, { slot_id: slotId }]
+    : [{ slot_id: null }];
+
+  const query = {
+    college_id: collegeId,
+    type: { $in: ["CANCELLED", "TEACHER_CHANGE"] },
+    status: { $in: ["APPROVED", "COMPLETED"] },
+    isActive: true,
+    exceptionDate: { $gte: bounds.start, $lt: bounds.end },
+    $or: resolvedTimetableId
+      ? slotOrFullDay
+      : slotId
+        ? [{ slot_id: slotId }]
+        : [{ slot_id: null }],
+  };
+
+  if (resolvedTimetableId) {
+    query.timetable_id = resolvedTimetableId;
+  }
+
+  const exceptions = await TimetableException.find(query)
+    .select(
+      "type status reason slot_id timetable_id exceptionDate substituteTeacher reassignedExceptionId",
+    )
+    .populate("substituteTeacher", "name")
+    .lean();
+
+  const teacherChange = slotId
+    ? exceptions.find(
+        (exc) =>
+          exc.type === "TEACHER_CHANGE" &&
+          exc.status === "APPROVED" &&
+          exc.slot_id &&
+          exc.slot_id.toString() === slotId.toString(),
+      ) || null
+    : null;
+
+  const cancelled = !teacherChange
+    ? exceptions.find(
+        (exc) =>
+          exc.type === "CANCELLED" &&
+          (exc.status === "APPROVED" ||
+            (exc.status === "COMPLETED" && exc.reassignedExceptionId)) &&
+          (!exc.slot_id ||
+            (slotId && exc.slot_id.toString() === slotId.toString())),
+      ) || null
+    : null;
+
+  return { bounds, slotDoc, teacherChange, cancelled };
+}
+
+function buildCancelledBlockMessage(cancelled, istDateStr) {
+  const scopeLabel = cancelled?.slot_id
+    ? "this class is cancelled"
+    : "classes are cancelled";
+  const reasonSuffix = cancelled?.reason ? `: ${cancelled.reason}` : "";
+  return `Attendance is blocked on ${istDateStr} because ${scopeLabel}${reasonSuffix}`;
+}
+
+function buildReplacedTeacherBlockMessage(teacherChange, istDateStr) {
+  const subName = teacherChange?.substituteTeacher?.name;
+  const subSuffix = subName ? ` (${subName})` : "";
+  return `Attendance is blocked on ${istDateStr} because a substitute teacher${subSuffix} is assigned to this class`;
+}
 
 /* =========================================================
    CREATE ATTENDANCE SESSION (Teacher)
@@ -54,9 +211,15 @@ exports.createAttendanceSession = async (req, res, next) => {
     const userEmail = req.user.email;
 
     // Resolve teacher
-    let teacher = await Teacher.findOne({ user_id: userId }).session(session);
+    let teacher = await Teacher.findOne({
+      user_id: userId,
+      college_id: collegeId,
+    }).session(session);
     if (!teacher && userEmail) {
-      teacher = await Teacher.findOne({ email: userEmail }).session(session);
+      teacher = await Teacher.findOne({
+        email: userEmail,
+        college_id: collegeId,
+      }).session(session);
     }
 
     console.log(
@@ -104,23 +267,6 @@ exports.createAttendanceSession = async (req, res, next) => {
       );
     }
 
-    // ✅ STRICT VALIDATION: Teacher MUST be the subject's assigned teacher
-    if (slot.subject_id.teacher_id.toString() !== teacher._id.toString()) {
-      console.log("🔴 [CREATE SESSION] Teacher mismatch:", {
-        slotTeacherId: slot.subject_id.teacher_id.toString(),
-        currentTeacherId: teacher._id.toString(),
-      });
-      throw new AppError(
-        `Access denied: You are not the assigned teacher for "${slot.subject_id.name}". Only the subject's assigned teacher can start attendance sessions.`,
-        403,
-        "NOT_SUBJECT_TEACHER",
-      );
-    }
-
-    console.log(
-      `✅ [CREATE SESSION] Teacher validation passed: ${teacher.name} is assigned to ${slot.subject_id.name}`,
-    );
-
     // ✅ DATE VALIDATION 1: Check if date is provided
     if (!lectureDate) {
       throw new AppError("Lecture date is required", 400, "MISSING_DATE");
@@ -165,6 +311,84 @@ exports.createAttendanceSession = async (req, res, next) => {
       );
     }
 
+    // ✅ HOLIDAY VALIDATION: Block approved & active HOLIDAY exceptions on this IST date
+    const holidayMatch = await findBlockingHolidayException({
+      collegeId,
+      timetableId: slot.timetable_id,
+      slotId: slot._id,
+      date: lectureDate,
+    });
+    if (holidayMatch) {
+      throw new AppError(
+        buildHolidayBlockMessage(
+          holidayMatch.holiday,
+          holidayMatch.bounds.istDateStr,
+        ),
+        400,
+        "ATTENDANCE_BLOCKED_HOLIDAY",
+      );
+    }
+
+    // ✅ EXCEPTION VALIDATION (CANCELLED & TEACHER_CHANGE on IST date)
+    const exceptionInfo = await resolveSlotAttendanceExceptions({
+      collegeId,
+      timetableId: slot.timetable_id,
+      slotId: slot._id,
+      date: lectureDate,
+    });
+    if (exceptionInfo?.cancelled) {
+      throw new AppError(
+        buildCancelledBlockMessage(
+          exceptionInfo.cancelled,
+          exceptionInfo.bounds.istDateStr,
+        ),
+        400,
+        "ATTENDANCE_BLOCKED_CANCELLED",
+      );
+    }
+
+    const approvedSubstitute = exceptionInfo?.teacherChange || null;
+    if (approvedSubstitute) {
+      const substituteId = (
+        approvedSubstitute.substituteTeacher?._id ||
+        approvedSubstitute.substituteTeacher
+      )?.toString();
+      if (substituteId !== teacher._id.toString()) {
+        const isOriginalTeacher =
+          slot.subject_id?.teacher_id?.toString() === teacher._id.toString() ||
+          slot.teacher_id?.toString() === teacher._id.toString();
+        if (isOriginalTeacher) {
+          throw new AppError(
+            buildReplacedTeacherBlockMessage(
+              approvedSubstitute,
+              exceptionInfo.bounds.istDateStr,
+            ),
+            403,
+            "ATTENDANCE_BLOCKED_REPLACED_TEACHER",
+          );
+        }
+        throw new AppError(
+          `Access denied: You are not the assigned substitute teacher for "${slot.subject_id.name}" on ${exceptionInfo.bounds.istDateStr}.`,
+          403,
+          "NOT_SUBJECT_TEACHER",
+        );
+      }
+    } else if (slot.subject_id.teacher_id.toString() !== teacher._id.toString()) {
+      console.log("🔴 [CREATE SESSION] Teacher mismatch:", {
+        slotTeacherId: slot.subject_id.teacher_id.toString(),
+        currentTeacherId: teacher._id.toString(),
+      });
+      throw new AppError(
+        `Access denied: You are not the assigned teacher for "${slot.subject_id.name}". Only the subject's assigned teacher can start attendance sessions.`,
+        403,
+        "NOT_SUBJECT_TEACHER",
+      );
+    }
+
+    console.log(
+      `✅ [CREATE SESSION] Teacher validation passed: ${teacher.name} for ${slot.subject_id.name}`,
+    );
+
     // Prevent duplicate (within transaction for atomicity)
     const existing = await AttendanceSession.findOne({
       slot_id,
@@ -190,8 +414,12 @@ exports.createAttendanceSession = async (req, res, next) => {
       subject_id: slotWithDetails.subject_id._id,
       subject_name: slotWithDetails.subject_id.name,
       subject_code: slotWithDetails.subject_id.code,
-      teacher_id: slotWithDetails.teacher_id._id,
-      teacher_name: slotWithDetails.teacher_id.name,
+      teacher_id: approvedSubstitute
+        ? teacher._id
+        : slotWithDetails.teacher_id._id,
+      teacher_name: approvedSubstitute
+        ? teacher.name
+        : slotWithDetails.teacher_id.name,
       day: slotWithDetails.day,
       startTime: slotWithDetails.startTime,
       endTime: slotWithDetails.endTime,
@@ -223,7 +451,7 @@ exports.createAttendanceSession = async (req, res, next) => {
           department_id: slot.department_id,
           course_id: slot.course_id,
           subject_id: slot.subject_id,
-          teacher_id: slot.teacher_id,
+          teacher_id: teacher._id,
           slot_id: slot._id,
           lectureDate: new Date(lectureDate),
           lectureNumber,
@@ -313,6 +541,12 @@ exports.getAttendanceSessions = async (req, res, next) => {
     } else {
       // Regular teacher sees only their own sessions
       filter.teacher_id = teacher._id;
+    }
+
+    if (req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date))) {
+      const startOfDay = new Date(`${req.query.date}T00:00:00.000Z`);
+      const endOfDay = new Date(`${req.query.date}T23:59:59.999Z`);
+      filter.lectureDate = { $gte: startOfDay, $lte: endOfDay };
     }
 
     // 4️⃣ Get total count
@@ -557,7 +791,6 @@ exports.markAttendance = async (req, res, next) => {
     const attendanceSession = await AttendanceSession.findOne({
       _id: req.params.sessionId,
       college_id: collegeId,
-      teacher_id: teacher._id,
       status: "OPEN",
     }).session(session);
 
@@ -567,6 +800,95 @@ exports.markAttendance = async (req, res, next) => {
         404,
         "SESSION_NOT_FOUND",
       );
+    }
+
+    // ✅ HOLIDAY VALIDATION: Block attendance marking on approved & active holidays
+    const holidayMatch = await findBlockingHolidayException({
+      collegeId,
+      slotId: attendanceSession.slot_id,
+      date: attendanceSession.lectureDate,
+    });
+    if (holidayMatch) {
+      throw new AppError(
+        buildHolidayBlockMessage(
+          holidayMatch.holiday,
+          holidayMatch.bounds.istDateStr,
+        ),
+        400,
+        "ATTENDANCE_BLOCKED_HOLIDAY",
+      );
+    }
+
+    // ✅ EXCEPTION VALIDATION (CANCELLED & TEACHER_CHANGE on IST date)
+    const exceptionInfo = await resolveSlotAttendanceExceptions({
+      collegeId,
+      slotId: attendanceSession.slot_id,
+      date: attendanceSession.lectureDate,
+    });
+    const isSessionOwner =
+      attendanceSession.teacher_id.toString() === teacher._id.toString();
+
+    if (exceptionInfo?.cancelled && isSessionOwner) {
+      throw new AppError(
+        buildCancelledBlockMessage(
+          exceptionInfo.cancelled,
+          exceptionInfo.bounds.istDateStr,
+        ),
+        400,
+        "ATTENDANCE_BLOCKED_CANCELLED",
+      );
+    }
+
+    if (exceptionInfo?.teacherChange) {
+      const substituteId = (
+        exceptionInfo.teacherChange.substituteTeacher?._id ||
+        exceptionInfo.teacherChange.substituteTeacher
+      )?.toString();
+      if (teacher._id.toString() !== substituteId) {
+        if (isSessionOwner) {
+          throw new AppError(
+            buildReplacedTeacherBlockMessage(
+              exceptionInfo.teacherChange,
+              exceptionInfo.bounds.istDateStr,
+            ),
+            403,
+            "ATTENDANCE_BLOCKED_REPLACED_TEACHER",
+          );
+        }
+        throw new AppError(
+          "Session not found or closed",
+          404,
+          "SESSION_NOT_FOUND",
+        );
+      }
+    } else {
+      if (!isSessionOwner) {
+        throw new AppError(
+          "Session not found or closed",
+          404,
+          "SESSION_NOT_FOUND",
+        );
+      }
+      if (exceptionInfo?.cancelled) {
+        throw new AppError(
+          buildCancelledBlockMessage(
+            exceptionInfo.cancelled,
+            exceptionInfo.bounds.istDateStr,
+          ),
+          400,
+          "ATTENDANCE_BLOCKED_CANCELLED",
+        );
+      }
+      if (
+        exceptionInfo?.slotDoc?.teacher_id &&
+        exceptionInfo.slotDoc.teacher_id.toString() !== teacher._id.toString()
+      ) {
+        throw new AppError(
+          "Access denied: You are no longer assigned as substitute for this class",
+          403,
+          "NOT_SUBJECT_TEACHER",
+        );
+      }
     }
 
     // ✅ Prevent duplicate attendance save
@@ -625,6 +947,27 @@ exports.markAttendance = async (req, res, next) => {
     // Execute all operations in a single bulkWrite for atomicity
     const result = await AttendanceRecord.bulkWrite(operations, { session });
 
+    // Recompute presentCount and absentCount from persisted records
+    const presentCount = await AttendanceRecord.countDocuments({
+      session_id: attendanceSession._id,
+      college_id: collegeId,
+      status: "PRESENT",
+    }).session(session);
+
+    const absentCount = await AttendanceRecord.countDocuments({
+      session_id: attendanceSession._id,
+      college_id: collegeId,
+      status: "ABSENT",
+    }).session(session);
+
+    const total = presentCount + absentCount;
+    attendanceSession.presentCount = presentCount;
+    attendanceSession.absentCount = absentCount;
+    if (total > attendanceSession.totalStudents) {
+      attendanceSession.totalStudents = total;
+    }
+    await attendanceSession.save({ session });
+
     // Commit transaction
     await session.commitTransaction();
 
@@ -678,6 +1021,44 @@ exports.editAttendance = async (req, res, next) => {
       );
     }
 
+    // Validate payload entries: non-empty, valid ObjectId, unique student_id, valid status
+    const seenStudentIds = new Set();
+    for (const item of attendance) {
+      if (!item || !item.student_id || !item.status) {
+        throw new AppError(
+          `Invalid attendance data for student: ${item?.student_id || "unknown"}`,
+          400,
+          "INVALID_ATTENDANCE_DATA",
+        );
+      }
+
+      const studentIdStr = item.student_id.toString();
+      if (!mongoose.Types.ObjectId.isValid(studentIdStr)) {
+        throw new AppError(
+          `Invalid student ID: ${item.student_id}`,
+          400,
+          "INVALID_STUDENT_ID",
+        );
+      }
+
+      if (seenStudentIds.has(studentIdStr)) {
+        throw new AppError(
+          `Duplicate student ID in attendance payload: ${item.student_id}`,
+          400,
+          "DUPLICATE_STUDENT_IN_PAYLOAD",
+        );
+      }
+      seenStudentIds.add(studentIdStr);
+
+      if (!["PRESENT", "ABSENT"].includes(item.status)) {
+        throw new AppError(
+          `Invalid status "${item.status}" for student: ${item.student_id}`,
+          400,
+          "INVALID_STATUS",
+        );
+      }
+    }
+
     // Resolve teacher
     const teacher = await Teacher.findOne({
       user_id: req.user.id,
@@ -688,42 +1069,151 @@ exports.editAttendance = async (req, res, next) => {
       throw new AppError("Teacher profile not found", 403, "TEACHER_NOT_FOUND");
     }
 
-    // Validate session
+    // Validate session belongs to college
     const attendanceSession = await AttendanceSession.findOne({
       _id: req.params.sessionId,
       college_id: collegeId,
-      teacher_id: teacher._id,
-      status: "OPEN",
     }).session(session);
 
     if (!attendanceSession) {
       throw new AppError(
-        "Session not found or already closed",
+        "Attendance session not found",
         404,
         "SESSION_NOT_FOUND",
       );
+    }
+
+    // Distinguish closed sessions safely without cross-tenant info leakage
+    const isSessionOwner =
+      attendanceSession.teacher_id.toString() === teacher._id.toString();
+
+    // ✅ EXCEPTION VALIDATION (CANCELLED & TEACHER_CHANGE on IST date)
+    const exceptionInfo = await resolveSlotAttendanceExceptions({
+      collegeId,
+      slotId: attendanceSession.slot_id,
+      date: attendanceSession.lectureDate,
+    });
+
+    if (exceptionInfo?.teacherChange) {
+      const substituteId = (
+        exceptionInfo.teacherChange.substituteTeacher?._id ||
+        exceptionInfo.teacherChange.substituteTeacher
+      )?.toString();
+      if (teacher._id.toString() !== substituteId) {
+        if (isSessionOwner) {
+          throw new AppError(
+            buildReplacedTeacherBlockMessage(
+              exceptionInfo.teacherChange,
+              exceptionInfo.bounds.istDateStr,
+            ),
+            403,
+            "ATTENDANCE_BLOCKED_REPLACED_TEACHER",
+          );
+        }
+        throw new AppError(
+          "Attendance session not found",
+          404,
+          "SESSION_NOT_FOUND",
+        );
+      }
+    } else if (!isSessionOwner) {
+      throw new AppError(
+        "Attendance session not found",
+        404,
+        "SESSION_NOT_FOUND",
+      );
+    }
+
+    if (attendanceSession.status !== "OPEN") {
+      throw new AppError(
+        "Attendance session is closed and cannot be edited",
+        400,
+        "SESSION_CLOSED",
+      );
+    }
+
+    // ✅ HOLIDAY VALIDATION: Block attendance editing on approved & active holidays
+    const holidayMatch = await findBlockingHolidayException({
+      collegeId,
+      slotId: attendanceSession.slot_id,
+      date: attendanceSession.lectureDate,
+    });
+    if (holidayMatch) {
+      throw new AppError(
+        buildHolidayBlockMessage(
+          holidayMatch.holiday,
+          holidayMatch.bounds.istDateStr,
+        ),
+        400,
+        "ATTENDANCE_BLOCKED_HOLIDAY",
+      );
+    }
+
+    if (exceptionInfo?.cancelled) {
+      throw new AppError(
+        buildCancelledBlockMessage(
+          exceptionInfo.cancelled,
+          exceptionInfo.bounds.istDateStr,
+        ),
+        400,
+        "ATTENDANCE_BLOCKED_CANCELLED",
+      );
+    }
+
+    if (
+      !exceptionInfo?.teacherChange &&
+      exceptionInfo?.slotDoc?.teacher_id &&
+      exceptionInfo.slotDoc.teacher_id.toString() !== teacher._id.toString()
+    ) {
+      throw new AppError(
+        "Access denied: You are no longer assigned as substitute for this class",
+        403,
+        "NOT_SUBJECT_TEACHER",
+      );
+    }
+
+    // Validate all students belong to the session's course/college roster
+    const validStudents = await Student.find({
+      college_id: collegeId,
+      course_id: attendanceSession.course_id,
+      status: { $in: ["APPROVED", "ENROLLED"] },
+    })
+      .select("_id")
+      .session(session);
+
+    const validStudentIdSet = new Set(
+      validStudents.map((s) => s._id.toString()),
+    );
+
+    // Also include students who already have an AttendanceRecord in this session
+    const existingRecords = await AttendanceRecord.find({
+      session_id: attendanceSession._id,
+      college_id: collegeId,
+    })
+      .select("student_id")
+      .session(session);
+
+    existingRecords.forEach((r) => {
+      if (r.student_id) {
+        validStudentIdSet.add(r.student_id.toString());
+      }
+    });
+
+    for (const item of attendance) {
+      const studentIdStr = item.student_id.toString();
+      if (!validStudentIdSet.has(studentIdStr)) {
+        throw new AppError(
+          `Student ${item.student_id} is not enrolled in this session's course roster`,
+          400,
+          "STUDENT_NOT_IN_ROSTER",
+        );
+      }
     }
 
     const operations = [];
     const timestamp = new Date();
 
     for (const item of attendance) {
-      if (!item.student_id || !item.status) {
-        throw new AppError(
-          `Invalid attendance data for student: ${item.student_id}`,
-          400,
-          "INVALID_ATTENDANCE_DATA",
-        );
-      }
-
-      if (!["PRESENT", "ABSENT"].includes(item.status)) {
-        throw new AppError(
-          `Invalid status "${item.status}" for student: ${item.student_id}`,
-          400,
-          "INVALID_STATUS",
-        );
-      }
-
       operations.push({
         updateOne: {
           filter: {
@@ -732,11 +1222,19 @@ exports.editAttendance = async (req, res, next) => {
             college_id: collegeId,
           },
           update: {
-            status: item.status,
-            markedBy: teacher._id,
-            lastModified: timestamp,
-            lastModifiedBy: teacher._id,
+            $set: {
+              status: item.status,
+              lastModified: timestamp,
+              lastModifiedBy: teacher._id,
+            },
+            $setOnInsert: {
+              college_id: collegeId,
+              session_id: attendanceSession._id,
+              student_id: item.student_id,
+              markedBy: teacher._id,
+            },
           },
+          upsert: true,
         },
       });
     }
@@ -744,12 +1242,42 @@ exports.editAttendance = async (req, res, next) => {
     // Execute all operations in a single bulkWrite for atomicity
     const result = await AttendanceRecord.bulkWrite(operations, { session });
 
+    // Recompute presentCount and absentCount from persisted AttendanceRecord documents
+    const presentCount = await AttendanceRecord.countDocuments({
+      session_id: attendanceSession._id,
+      college_id: collegeId,
+      status: "PRESENT",
+    }).session(session);
+
+    const absentCount = await AttendanceRecord.countDocuments({
+      session_id: attendanceSession._id,
+      college_id: collegeId,
+      status: "ABSENT",
+    }).session(session);
+
+    const total = presentCount + absentCount;
+    const percentage =
+      total > 0 ? parseFloat(((presentCount / total) * 100).toFixed(1)) : 0;
+
+    attendanceSession.presentCount = presentCount;
+    attendanceSession.absentCount = absentCount;
+    if (total > attendanceSession.totalStudents) {
+      attendanceSession.totalStudents = total;
+    }
+    await attendanceSession.save({ session });
+
     // Commit transaction
     await session.commitTransaction();
 
     res.status(200).json({
       message: "Attendance updated successfully",
-      updatedCount: result.modifiedCount,
+      updatedCount: result.modifiedCount + result.upsertedCount,
+      summary: {
+        total,
+        present: presentCount,
+        absent: absentCount,
+        percentage,
+      },
       timestamp,
     });
   } catch (error) {
@@ -1031,6 +1559,42 @@ exports.getAttendanceReport = async (req, res) => {
    GET STUDENT ATTENDANCE REPORT (PRODUCTION GRADE)
    GET /attendance/student
 ========================================================= */
+function parseStudentReportFilters({ startDate, endDate, subjectId }) {
+  let subjectObjectId = null;
+  if (subjectId) {
+    if (!mongoose.Types.ObjectId.isValid(String(subjectId))) {
+      throw new AppError("Invalid subjectId", 400, "INVALID_SUBJECT_ID");
+    }
+    subjectObjectId = new mongoose.Types.ObjectId(String(subjectId));
+  }
+
+  let startBound = null;
+  let endBound = null;
+  if (startDate) {
+    const bounds = getISTDayBounds(String(startDate));
+    if (!bounds) {
+      throw new AppError("Invalid startDate", 400, "INVALID_DATE_RANGE");
+    }
+    startBound = bounds.start;
+  }
+  if (endDate) {
+    const bounds = getISTDayBounds(String(endDate));
+    if (!bounds) {
+      throw new AppError("Invalid endDate", 400, "INVALID_DATE_RANGE");
+    }
+    endBound = bounds.end;
+  }
+  if (startBound && endBound && startBound >= endBound) {
+    throw new AppError(
+      "Start date must be before or equal to end date",
+      400,
+      "INVALID_DATE_RANGE",
+    );
+  }
+
+  return { subjectObjectId, startBound, endBound };
+}
+
 exports.getStudentAttendanceReport = async (req, res) => {
    try {
      const student = req.student;
@@ -1040,6 +1604,21 @@ exports.getStudentAttendanceReport = async (req, res) => {
      }
 
      const { startDate, endDate, subjectId } = req.query;
+     const { subjectObjectId, startBound, endBound } =
+       parseStudentReportFilters({ startDate, endDate, subjectId });
+
+     const dateFilter = {};
+     if (startBound) dateFilter.$gte = startBound;
+     if (endBound) dateFilter.$lt = endBound;
+     const hasDateFilter = Boolean(startBound || endBound);
+
+     const todayBounds = getISTDayBounds(new Date());
+     const todayExprDateConditions = [
+       { $gte: ["$session.lectureDate", todayBounds.start] },
+       { $lt: ["$session.lectureDate", todayBounds.end] },
+       ...(startBound ? [{ $gte: ["$session.lectureDate", startBound] }] : []),
+       ...(endBound ? [{ $lt: ["$session.lectureDate", endBound] }] : []),
+     ];
 
      const [reportData, todayData] = await Promise.all([
        AttendanceRecord.aggregate([
@@ -1069,8 +1648,8 @@ exports.getStudentAttendanceReport = async (req, res) => {
          { $unwind: { path: "$subject", preserveNullAndEmptyArrays: true } },
          {
            $match: {
-             ...(startDate && endDate ? { "session.lectureDate": { $gte: new Date(startDate), $lte: new Date(endDate) } } : {}),
-             ...(subjectId ? { "session.subject_id": new mongoose.Types.ObjectId(subjectId) } : {}),
+             ...(hasDateFilter ? { "session.lectureDate": dateFilter } : {}),
+             ...(subjectObjectId ? { "session.subject_id": subjectObjectId } : {}),
            },
          },
          {
@@ -1113,26 +1692,8 @@ exports.getStudentAttendanceReport = async (req, res) => {
                  { $eq: ["$session.college_id", req.college_id] },
                  { $eq: ["$session.department_id", student.department_id] },
                  { $eq: ["$session.course_id", student.course_id] },
-                 ...(startDate && endDate ? [{ $gte: ["$session.lectureDate", new Date(startDate)] }, { $lte: ["$session.lectureDate", new Date(endDate)] }] : []),
-                 ...(subjectId ? [{ $eq: ["$session.subject_id", new mongoose.Types.ObjectId(subjectId)] }] : []),
-                 {
-                   $gte: [
-                     "$session.lectureDate",
-                     { $dateTrunc: { date: new Date(), unit: "day" } },
-                   ],
-                 },
-                 {
-                   $lt: [
-                     "$session.lectureDate",
-                     {
-                       $dateAdd: {
-                         startDate: { $dateTrunc: { date: new Date(), unit: "day" } },
-                         unit: "day",
-                         amount: 1,
-                       },
-                     },
-                   ],
-                 },
+                 ...(subjectObjectId ? [{ $eq: ["$session.subject_id", subjectObjectId] }] : []),
+                 ...todayExprDateConditions,
                ],
              },
            },
@@ -1152,6 +1713,7 @@ exports.getStudentAttendanceReport = async (req, res) => {
             subjectId: { $first: "$subject._id" },
             subjectName: { $first: "$subject.name" },
             subjectCode: { $first: "$subject.code" },
+            date: { $first: "$session.lectureDate" },
             lectureNumber: { $first: "$session.lectureNumber" },
             startTime: { $first: "$session.slotSnapshot.startTime" },
             endTime: { $first: "$session.slotSnapshot.endTime" },
@@ -1164,6 +1726,8 @@ exports.getStudentAttendanceReport = async (req, res) => {
     ]);
 
     const sessionReport = reportData.map((item) => ({
+      sessionId: item._id,
+      subjectId: item.subjectId || null,
       date: item.date,
       subject: item.subjectName || "Unknown",
       subjectCode: item.subjectCode || "N/A",
@@ -1205,7 +1769,8 @@ exports.getStudentAttendanceReport = async (req, res) => {
     }
 
     const subjectBreakdown = Object.values(subjectMap).map((sub) => {
-      const percentage = sub.total > 0 ? ((sub.present / sub.total) * 100).toFixed(2) : 0;
+      const percentage =
+        sub.total > 0 ? Number(((sub.present / sub.total) * 100).toFixed(2)) : 0;
       return {
         ...sub,
         percentage,
@@ -1214,6 +1779,8 @@ exports.getStudentAttendanceReport = async (req, res) => {
     });
 
     const todayReport = todayData.map((item) => ({
+      sessionId: item._id,
+      subjectId: item.subjectId || null,
       date: item.date,
       subject: item.subjectName || "Unknown",
       subjectCode: item.subjectCode || "N/A",
@@ -1230,13 +1797,20 @@ exports.getStudentAttendanceReport = async (req, res) => {
         totalLectures: total,
         present,
         absent,
-        percentage: total > 0 ? ((present / total) * 100).toFixed(2) : 0,
+        percentage:
+          total > 0 ? Number(((present / total) * 100).toFixed(2)) : 0,
       },
       sessions: sessionReport,
       subjectWise: subjectBreakdown,
       today: todayReport,
     });
   } catch (error) {
+    if (error instanceof AppError) {
+      return res.status(error.statusCode).json({
+        message: error.message,
+        code: error.code,
+      });
+    }
     console.error(error);
     res.status(500).json({
       message: "Failed to load attendance report",
@@ -1402,48 +1976,164 @@ exports.getTodaySlotsForTeacher = async (req, res, next) => {
       hod_id: teacher._id,
     });
 
-    // Get today's day name
-    const today = new Date();
-    const todayDayName = getDayName(today);
-    const todayStr = today.toISOString().split("T")[0];
+    // Get today's IST date bounds and weekday name
+    const istBounds = getISTDayBounds(new Date());
+    const todayDayName = istBounds.dayName;
+    const todayStr = istBounds.istDateStr;
 
-    console.log(`📅 Today: ${todayStr} (${todayDayName})`);
+    console.log(`📅 Today (IST): ${todayStr} (${todayDayName})`);
     console.log(`📊 User role: ${req.user.role}, Is HOD: ${!!isHod}`);
 
-    // Build query based on role
+    const substituteAssignmentsToday = await TimetableException.find({
+      college_id: collegeId,
+      type: "TEACHER_CHANGE",
+      status: "APPROVED",
+      isActive: true,
+      substituteTeacher: teacher._id,
+      exceptionDate: { $gte: istBounds.start, $lt: istBounds.end },
+    })
+      .select("slot_id")
+      .lean();
+
+    const substituteSlotIds = substituteAssignmentsToday
+      .map((e) => e.slot_id)
+      .filter(Boolean);
+
+    // Build query based on role (include today's approved substitute slots)
     const slotQuery = isHod
       ? {
           college_id: collegeId,
-          department_id: teacher.department_id,
           day: todayDayName,
+          ...(substituteSlotIds.length > 0
+            ? {
+                $or: [
+                  { department_id: teacher.department_id },
+                  { _id: { $in: substituteSlotIds } },
+                ],
+              }
+            : { department_id: teacher.department_id }),
         }
       : {
           college_id: collegeId,
-          teacher_id: teacher._id,
           day: todayDayName,
+          ...(substituteSlotIds.length > 0
+            ? {
+                $or: [
+                  { teacher_id: teacher._id },
+                  { _id: { $in: substituteSlotIds } },
+                ],
+              }
+            : { teacher_id: teacher._id }),
         };
 
     const slots = await TimetableSlot.find(slotQuery)
       .populate("subject_id", "name code")
       .populate("teacher_id", "name")
-      .populate("timetable_id", "name status semester academicYear")
+      .populate("timetable_id", "name status semester academicYear customizedWeeks")
       .populate("course_id", "name")
       .sort({ startTime: 1 });
 
-    // Filter only slots from PUBLISHED timetables
-    const publishedSlots = slots.filter(
-      (slot) => slot.timetable_id?.status === "PUBLISHED",
+    // Filter only slots from PUBLISHED timetables and active for today's week
+    const publishedSlots = filterSlotsForDateAcrossTimetables(
+      slots.filter((slot) => slot.timetable_id?.status === "PUBLISHED"),
+      today,
     );
+
+    const publishedTimetableIds = [
+      ...new Set(
+        publishedSlots
+          .map((slot) => slot.timetable_id?._id?.toString())
+          .filter(Boolean),
+      ),
+    ];
+
+    const todayExceptions = publishedTimetableIds.length
+      ? await TimetableException.find({
+          college_id: collegeId,
+          timetable_id: { $in: publishedTimetableIds },
+          type: { $in: ["HOLIDAY", "CANCELLED", "TEACHER_CHANGE"] },
+          status: { $in: ["APPROVED", "COMPLETED"] },
+          isActive: true,
+          exceptionDate: { $gte: istBounds.start, $lt: istBounds.end },
+        })
+          .select(
+            "timetable_id slot_id type status reason exceptionDate substituteTeacher reassignedExceptionId",
+          )
+          .populate("substituteTeacher", "name")
+          .lean()
+      : [];
 
     // Check if attendance session already exists for each slot
     const slotsWithSessionStatus = await Promise.all(
       publishedSlots.map(async (slot) => {
+        const slotTimetableId = slot.timetable_id?._id?.toString();
+        const slotIdStr = slot._id.toString();
+        const matchedHoliday =
+          todayExceptions.find(
+            (exc) =>
+              exc.type === "HOLIDAY" &&
+              exc.status === "APPROVED" &&
+              exc.timetable_id?.toString() === slotTimetableId &&
+              exc.slot_id?.toString() === slotIdStr,
+          ) ||
+          todayExceptions.find(
+            (exc) =>
+              exc.type === "HOLIDAY" &&
+              exc.status === "APPROVED" &&
+              exc.timetable_id?.toString() === slotTimetableId &&
+              !exc.slot_id,
+          ) ||
+          null;
+
+        const matchedSubstitute =
+          todayExceptions.find(
+            (exc) =>
+              exc.type === "TEACHER_CHANGE" &&
+              exc.status === "APPROVED" &&
+              exc.timetable_id?.toString() === slotTimetableId &&
+              exc.slot_id?.toString() === slotIdStr,
+          ) || null;
+
+        const matchedCancelled = !matchedSubstitute
+          ? todayExceptions.find(
+              (exc) =>
+                exc.type === "CANCELLED" &&
+                (exc.status === "APPROVED" ||
+                  (exc.status === "COMPLETED" && exc.reassignedExceptionId)) &&
+                exc.timetable_id?.toString() === slotTimetableId &&
+                exc.slot_id?.toString() === slotIdStr,
+            ) ||
+            todayExceptions.find(
+              (exc) =>
+                exc.type === "CANCELLED" &&
+                (exc.status === "APPROVED" ||
+                  (exc.status === "COMPLETED" && exc.reassignedExceptionId)) &&
+                exc.timetable_id?.toString() === slotTimetableId &&
+                !exc.slot_id,
+            ) ||
+            null
+          : null;
+
+        const subTeacherId = matchedSubstitute
+          ? (
+              matchedSubstitute.substituteTeacher?._id ||
+              matchedSubstitute.substituteTeacher
+            )?.toString()
+          : null;
+        const isSubstitute = Boolean(
+          matchedSubstitute && subTeacherId === teacher._id.toString(),
+        );
+        const isReplacedTeacher = Boolean(
+          matchedSubstitute && subTeacherId !== teacher._id.toString(),
+        );
+
         // Check for existing sessions today for this slot
         const existingSessions = await AttendanceSession.find({
+          college_id: collegeId,
           slot_id: slot._id,
           lectureDate: {
-            $gte: new Date(todayStr),
-            $lt: new Date(new Date(todayStr).getTime() + 24 * 60 * 60 * 1000),
+            $gte: istBounds.start,
+            $lt: istBounds.end,
           },
         });
 
@@ -1455,17 +2145,66 @@ exports.getTodaySlotsForTeacher = async (req, res, next) => {
         );
         const sessionCount = existingSessions.length;
 
+        const slotObj = slot.toObject();
+        if (matchedSubstitute?.substituteTeacher) {
+          slotObj.teacher_id = matchedSubstitute.substituteTeacher;
+        }
+
+        const exceptionPayload = matchedHoliday
+          ? {
+              exceptionId: matchedHoliday._id,
+              type: "HOLIDAY",
+              reason: matchedHoliday.reason,
+            }
+          : matchedCancelled
+            ? {
+                exceptionId: matchedCancelled._id,
+                type: "CANCELLED",
+                reason: matchedCancelled.reason,
+              }
+            : matchedSubstitute
+              ? {
+                  exceptionId: matchedSubstitute._id,
+                  type: "TEACHER_CHANGE",
+                  reason: matchedSubstitute.reason,
+                  substituteTeacher: matchedSubstitute.substituteTeacher,
+                }
+              : null;
+
         return {
-          ...slot.toObject(),
-          canStartAttendance: !hasOpenSession && !hasClosedSession,
+          ...slotObj,
+          canStartAttendance:
+            !matchedHoliday &&
+            !matchedCancelled &&
+            !isReplacedTeacher &&
+            !hasOpenSession &&
+            !hasClosedSession,
           hasOpenSession,
           hasClosedSession,
+          isHoliday: Boolean(matchedHoliday),
+          isCancelled: Boolean(matchedCancelled),
+          isSubstitute,
+          isReplaced: isReplacedTeacher,
+          holidayReason: matchedHoliday?.reason || null,
+          cancelledReason: matchedCancelled?.reason || null,
+          status: matchedHoliday
+            ? "HOLIDAY"
+            : matchedCancelled
+              ? "CANCELLED"
+              : "SCHEDULED",
+          exception: exceptionPayload,
           sessionCount,
-          message: hasOpenSession
-            ? "Attendance session already open"
-            : hasClosedSession
-              ? `Attendance already closed (${sessionCount} sessions)`
-              : "Can start attendance",
+          message: matchedHoliday
+            ? buildHolidayBlockMessage(matchedHoliday, todayStr)
+            : matchedCancelled
+              ? buildCancelledBlockMessage(matchedCancelled, todayStr)
+              : isReplacedTeacher
+                ? buildReplacedTeacherBlockMessage(matchedSubstitute, todayStr)
+                : hasOpenSession
+                  ? "Attendance session already open"
+                  : hasClosedSession
+                    ? `Attendance already closed (${sessionCount} sessions)`
+                    : "Can start attendance",
         };
       }),
     );
@@ -1498,6 +2237,8 @@ exports.getStudentAttendanceReportPDF = async (req, res, next) => {
     }
 
     const { startDate, endDate, subjectId } = req.query;
+    const { subjectObjectId, startBound, endBound } =
+      parseStudentReportFilters({ startDate, endDate, subjectId });
 
     // Fetch college info
     const college = await College.findById(student.college_id).select(
@@ -1515,16 +2256,15 @@ exports.getStudentAttendanceReportPDF = async (req, res, next) => {
       course_id: student.course_id?._id || student.course_id,
     };
 
-    if (startDate && endDate) {
+    if (startBound || endBound) {
       sessionQuery.lectureDate = {
-        $gte: new Date(startDate),
-        $lte: new Date(endDate),
+        ...(startBound && { $gte: startBound }),
+        ...(endBound && { $lt: endBound }),
       };
     }
 
-    if (subjectId) {
-      sessionQuery.subject_id =
-        new mongoose.Types.ObjectId(subjectId);
+    if (subjectObjectId) {
+      sessionQuery.subject_id = subjectObjectId;
     }
 
     const sessions = await AttendanceSession.find(sessionQuery)

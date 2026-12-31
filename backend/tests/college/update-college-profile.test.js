@@ -164,4 +164,112 @@ describe("College Admin - Save Profile Edits (DASH-07)", () => {
     expect(unchangedCollege.name).toBe("Mixed College");
     expect(unchangedCollege.contactNumber).toBe("9999999999");
   });
+
+  it("should block direct college code update via profile edit", async () => {
+    const college = await createCollege({
+      code: "dash10",
+      name: "Immutable Code College",
+      email: "immutable@test.com",
+      contactNumber: "9999999999",
+      address: "Immutable Address",
+      establishedYear: 2014,
+    });
+
+    const admin = await createUser({
+      email: "admin.dash10@test.com",
+      password: "Test@123",
+      role: "COLLEGE_ADMIN",
+      college_id: college._id,
+      isActive: true,
+    });
+
+    const agent = request.agent(app);
+    await agent
+      .post("/api/auth/login")
+      .send({ email: admin.email, password: "Test@123" })
+      .expect(200);
+
+    const res = await agent
+      .put("/api/college/edit/my-college")
+      .send({
+        code: "NEWCODE-99",
+      })
+      .expect(400);
+
+    expect(res.body.success).toBe(false);
+    expect(res.body.code).toBe("COLLEGE_CODE_CHANGE_NOT_ALLOWED");
+
+    const unchangedCollege = await College.findById(college._id);
+    expect(unchangedCollege.code).toBe("dash10");
+    expect(unchangedCollege.registrationUrl).toBe(college.registrationUrl);
+    expect(unchangedCollege.registrationQr).toBe(college.registrationQr);
+  });
+
+  it("should block college code update even when combined with other field updates", async () => {
+    const college = await createCollege({
+      code: "dash11",
+      name: "Combined Guard College",
+      email: "combined@test.com",
+      contactNumber: "9999999999",
+      address: "Combined Address",
+      establishedYear: 2015,
+    });
+
+    const admin = await createUser({
+      email: "admin.dash11@test.com",
+      password: "Test@123",
+      role: "COLLEGE_ADMIN",
+      college_id: college._id,
+      isActive: true,
+    });
+
+    const agent = request.agent(app);
+    await agent
+      .post("/api/auth/login")
+      .send({ email: admin.email, password: "Test@123" })
+      .expect(200);
+
+    const res = await agent
+      .put("/api/college/edit/my-college")
+      .field("name", "Should Not Update")
+      .field("code", "tampered-code")
+      .field("contactNumber", "8888888888")
+      .expect(400);
+
+    expect(res.body.success).toBe(false);
+    expect(res.body.code).toBe("COLLEGE_CODE_CHANGE_NOT_ALLOWED");
+
+    const unchangedCollege = await College.findById(college._id);
+    expect(unchangedCollege.code).toBe("dash11");
+    expect(unchangedCollege.name).toBe("Combined Guard College");
+    expect(unchangedCollege.contactNumber).toBe("9999999999");
+    expect(unchangedCollege.registrationUrl).toBe(college.registrationUrl);
+    expect(unchangedCollege.registrationQr).toBe(college.registrationQr);
+  });
+
+  it("should enforce schema-level immutability on College.code after creation", async () => {
+    const college = await createCollege({
+      code: "dash12",
+      name: "Schema Immutable College",
+      email: "schema@test.com",
+      contactNumber: "9999999999",
+      address: "Schema Address",
+      establishedYear: 2016,
+    });
+
+    // Attempt mutation via document.save()
+    college.code = "mutated-save";
+    await college.save();
+
+    let fetched = await College.findById(college._id);
+    expect(fetched.code).toBe("dash12");
+
+    // Attempt mutation via findByIdAndUpdate()
+    await College.findByIdAndUpdate(college._id, {
+      $set: { code: "mutated-update" },
+    });
+
+    fetched = await College.findById(college._id);
+    expect(fetched.code).toBe("dash12");
+  });
 });

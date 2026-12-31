@@ -12,6 +12,9 @@ const {
 } = require("../utils/encryption.util");
 const AppError = require("../utils/AppError");
 const logger = require("../utils/logger");
+const {
+  assertCanDisableOrDeleteGateway,
+} = require("../services/registrationPayment.service");
 
 /**
  * Get Stripe configuration for the current college
@@ -87,6 +90,10 @@ exports.toggleStripeActive = async (req, res, next) => {
         400,
         "VALIDATION_ERROR",
       );
+    }
+
+    if (isActive === false) {
+      await assertCanDisableOrDeleteGateway(collegeId, "stripe");
     }
 
     let config = await CollegePaymentConfig.findOne({
@@ -398,18 +405,24 @@ exports.deleteStripeConfig = async (req, res, next) => {
   try {
     const collegeId = req.college_id;
 
-    const config = await CollegePaymentConfig.findOneAndDelete({
+    const existingConfig = await CollegePaymentConfig.findOne({
       collegeId,
       gatewayCode: "stripe",
     });
 
-    if (!config) {
+    if (!existingConfig) {
       throw new AppError(
         "Stripe configuration not found",
         404,
         "CONFIG_NOT_FOUND",
       );
     }
+
+    if (existingConfig.isActive) {
+      await assertCanDisableOrDeleteGateway(collegeId, "stripe");
+    }
+
+    await CollegePaymentConfig.deleteOne({ _id: existingConfig._id });
 
     invalidateStripeInstanceCache(collegeId.toString());
     logger.logInfo("Stripe configuration deleted", { collegeId });

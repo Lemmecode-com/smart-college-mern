@@ -135,9 +135,10 @@ exports.autoCloseAttendanceSessions = async () => {
               await Notification.create({
                 college_id: session.college_id,
                 createdBy: session.teacher_id, // System notification
-                createdByRole: "COLLEGE_ADMIN",
+                createdByRole: "SYSTEM",
                 target: "INDIVIDUAL",
                 target_users: [teacher.user_id],
+                targetRoles: ["TEACHER", "HOD"],
                 title: "Attendance Session Auto-Closed",
                 message: `Your attendance session for ${session.slotSnapshot?.subject_name || 'the subject'} has been automatically closed. ${unmarkedCount > 0 ? `${unmarkedCount} unmarked students were marked as PRESENT.` : 'All students were marked.'}`,
                 type: "ATTENDANCE",

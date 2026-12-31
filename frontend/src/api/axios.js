@@ -27,6 +27,43 @@ const AUTH_ERROR_CODES = new Set([
 
 let responseInterceptor401CallCount = 0;
 
+// In-flight guard to deduplicate auth invalidation broadcasts when
+// multiple API requests return 401 simultaneously. Prevents N
+// broadcastAuthInvalidation() calls and N AuthContext listener
+// executions for a single session-expiry event.
+let authInvalidationInProgress = false;
+let authInvalidationTimeoutId = null;
+let refreshPromise = null;
+const tokenRefreshedListeners = new Set();
+
+const AUTH_INVALIDATION_TIMEOUT_MS = 30000;
+
+export function onTokenRefreshed(callback) {
+  tokenRefreshedListeners.add(callback);
+  return () => {
+    tokenRefreshedListeners.delete(callback);
+  };
+}
+
+function notifyTokenRefreshed() {
+  tokenRefreshedListeners.forEach((cb) => {
+    try {
+      cb();
+    } catch {
+      // Ignore listener errors
+    }
+  });
+}
+
+export function resetAuthInvalidationGuard() {
+  authInvalidationInProgress = false;
+  refreshPromise = null;
+  if (authInvalidationTimeoutId) {
+    clearTimeout(authInvalidationTimeoutId);
+    authInvalidationTimeoutId = null;
+  }
+}
+
 // Request interceptor - ensure credentials are always sent
 api.interceptors.request.use(
   (config) => {
@@ -73,10 +110,12 @@ api.interceptors.response.use(
           response.data = data[keys[0]];
         } else {
           // Keep the object structure for single object responses
+          // Preserve data.message if the entity itself contains a message property (e.g. Inquiry, Notification)
           response.data = {
             ...data,
             success,
-            message,
+            message: data.message !== undefined ? data.message : message,
+            apiMessage: message,
             pagination,
             error,
           };
@@ -96,13 +135,14 @@ api.interceptors.response.use(
   },
   (error) => {
     // 🔒 STANDARDIZE ERROR FORMAT
-    // Backend sends: { success: false, error: { code, message, details } }
-    // Transform to: { success: false, message, code, details }
+    // Backend sends: { success: false, error: { code, message, details, data } }
+    // Transform to: { success: false, message, code, details, data }
     if (error.response?.data?.error) {
       const { error: errorObj } = error.response.data;
       error.response.data.message = errorObj.message;
       error.response.data.code = errorObj.code;
       error.response.data.details = errorObj.details;
+      error.response.data.data = errorObj.data;
     }
 
     // Handle 401 errors globally
@@ -111,13 +151,70 @@ api.interceptors.response.use(
       const errorCode = error.response?.data?.code;
       const now = new Date().toISOString();
       const requestUrl = error.config?.url || "unknown";
+      const originalRequest = error.config;
 
       console.log(
-        `[AxiosResponseInterceptor] Time=${now} | URL=${requestUrl} | Status=401 | ErrorCode=${errorCode || "NONE"} | CallCount=${responseInterceptor401CallCount} | SkipBroadcast=${error.config?._skipAuthBroadcast || false}`
+        `[AxiosResponseInterceptor] Time=${now} | URL=${requestUrl} | Status=401 | ErrorCode=${errorCode || "NONE"} | CallCount=${responseInterceptor401CallCount} | SkipBroadcast=${originalRequest?._skipAuthBroadcast || false}`
       );
 
-      if (errorCode && AUTH_ERROR_CODES.has(errorCode) && !error.config?._skipAuthBroadcast) {
-        broadcastAuthInvalidation(errorCode);
+      const triggerAuthInvalidation = (codeToBroadcast) => {
+        if (!codeToBroadcast || !AUTH_ERROR_CODES.has(codeToBroadcast) || originalRequest?._skipAuthBroadcast) {
+          return;
+        }
+        if (authInvalidationInProgress) {
+          console.log(
+            `[AxiosResponseInterceptor] 401 deduplicated | URL=${requestUrl} | ErrorCode=${codeToBroadcast} | InFlightGuard=true`
+          );
+        } else {
+          authInvalidationInProgress = true;
+          authInvalidationTimeoutId = setTimeout(() => {
+            authInvalidationInProgress = false;
+            authInvalidationTimeoutId = null;
+          }, AUTH_INVALIDATION_TIMEOUT_MS);
+          broadcastAuthInvalidation(codeToBroadcast);
+        }
+      };
+
+      const canAttemptSilentRefresh =
+        errorCode === "TOKEN_EXPIRED" &&
+        originalRequest &&
+        !originalRequest._retry &&
+        !originalRequest._skipAuthRefresh &&
+        requestUrl !== "/auth/refresh" &&
+        requestUrl !== "/auth/logout" &&
+        requestUrl !== "/auth/login";
+
+      if (canAttemptSilentRefresh) {
+        originalRequest._retry = true;
+        if (!refreshPromise) {
+          refreshPromise = api
+            .post("/auth/refresh", null, {
+              _skipAuthBroadcast: true,
+              _skipAuthRefresh: true,
+            })
+            .then(() => {
+              notifyTokenRefreshed();
+            })
+            .finally(() => {
+              refreshPromise = null;
+            });
+        }
+
+        return refreshPromise
+          .then(() => api(originalRequest))
+          .catch((refreshError) => {
+            const refreshCode = refreshError?.response?.data?.code;
+            triggerAuthInvalidation(
+              refreshCode && AUTH_ERROR_CODES.has(refreshCode)
+                ? refreshCode
+                : errorCode,
+            );
+            return Promise.reject(error);
+          });
+      }
+
+      if (errorCode && AUTH_ERROR_CODES.has(errorCode) && !originalRequest?._skipAuthBroadcast) {
+        triggerAuthInvalidation(errorCode);
       }
     }
 

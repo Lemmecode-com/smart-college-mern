@@ -4,6 +4,7 @@ import api from "../../../api/axios";
 import Breadcrumb from "../../../components/Breadcrumb";
 import Loading from "../../../components/Loading";
 import ApiError from "../../../components/ApiError";
+import PageHeader from "../../../components/PageHeader";
 import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
 import {
@@ -144,23 +145,26 @@ export default function SuperAdminReports() {
   /* ================= LOADING STATE ================= */
   if (loading || !data) {
     return (
-      <div className="erp-loading-container">
-        <div className="erp-loading-spinner">
-          <div className="spinner-ring"></div>
-          <div className="spinner-ring"></div>
-          <div className="spinner-ring"></div>
+      <div className="parent-portal-wrapper">
+        <div
+          className="parent-portal-container parent-loading-container"
+          style={{ minHeight: "70vh" }}
+        >
+          <Loading
+            size="md"
+            color="primary"
+            text="Loading admission reports..."
+          />
         </div>
-        <h4 className="erp-loading-text">Loading admission reports...</h4>
-        <div className="loading-progress">
-          <div className="progress-bar"></div>
-        </div>
-        {renderSkeleton()}
       </div>
     );
   }
+  const totalApplications =
+    data.totalApplications ??
+    (data.approved || 0) + (data.pending || 0) + (data.rejected || 0);
 
   return (
-    <div className="erp-container">
+    <div className="erp-container" style={{ paddingTop: "0.5rem" }}>
       {/* BREADCRUMBS */}
       <Breadcrumb
         items={[
@@ -170,29 +174,21 @@ export default function SuperAdminReports() {
       />
 
       {/* HEADER */}
-      <div className="erp-page-header">
-        <div className="erp-header-content">
-          <div className="erp-header-icon blink-pulse">
-            <FaChartPie />
-          </div>
-          <div className="erp-header-text">
-            <h1 className="erp-page-title">Admission Analytics Dashboard</h1>
-            <p className="erp-page-subtitle">
-              Real-time admission status and analytics across all colleges
-            </p>
-          </div>
-        </div>
-        <div className="erp-header-actions">
+      <PageHeader
+        icon={FaChartPie}
+        title="Admission Analytics Dashboard"
+        subtitle="Real-time admission status and analytics across all colleges"
+        actions={
           <button
-            className="erp-btn erp-btn-secondary"
+            className="rpt-refresh-btn"
             onClick={fetchSummary}
             title="Refresh report data"
           >
-            <FaSyncAlt className="erp-btn-icon spin" />
+            <FaSyncAlt className="rpt-btn-icon" />
             <span>Refresh</span>
           </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* INFO BANNER */}
       <div className="info-banner animate-fade-in">
@@ -216,17 +212,11 @@ export default function SuperAdminReports() {
           </div>
           <div className="stat-card-body">
             <div className="stat-value">{data.totalStudents?.toLocaleString() || 0}</div>
-            <div className="stat-trend neutral">
-              <FaGraduationCap className="trend-icon" />
-              Across all colleges
-            </div>
-          </div>
-          <div className="stat-card-footer">
-            <div className="stat-footer-item">
-              <span className="footer-label">Growth (30d)</span>
-              <span className={`footer-value ${data.monthlyGrowth > 0 ? 'positive' : data.monthlyGrowth < 0 ? 'negative' : 'neutral'}`}>
-                {data.monthlyGrowth > 0 ? <FaArrowUp /> : data.monthlyGrowth < 0 ? <FaArrowDown /> : null} {data.monthlyGrowth ? `${data.monthlyGrowth > 0 ? '+' : ''}${data.monthlyGrowth}%` : '0%'}
-              </span>
+            <div className="stat-support neutral">
+              <FaGraduationCap className="support-icon" />
+              {data.totalStudents !== totalApplications
+                ? `${totalApplications.toLocaleString()} applications across colleges`
+                : "Across all colleges"}
             </div>
           </div>
         </div>
@@ -241,17 +231,9 @@ export default function SuperAdminReports() {
           </div>
           <div className="stat-card-body">
             <div className="stat-value approved">{data.approved?.toLocaleString() || 0}</div>
-            <div className="stat-trend positive">
-              <FaCheckCircle className="trend-icon" />
-              {data.approvedPercentage ?? 0}% of total
-            </div>
-          </div>
-          <div className="stat-card-footer">
-            <div className="stat-footer-item">
-              <span className="footer-label">Approval Rate</span>
-              <span className="footer-value positive">
-                <FaCheckCircle /> {data.approvedPercentage ?? 0}%
-              </span>
+            <div className="stat-support positive">
+              <FaCheckCircle className="support-icon" />
+              {data.approvedPercentage ?? 0}% of applications
             </div>
           </div>
         </div>
@@ -266,17 +248,9 @@ export default function SuperAdminReports() {
           </div>
           <div className="stat-card-body">
             <div className="stat-value pending">{data.pending?.toLocaleString() || 0}</div>
-            <div className="stat-trend warning">
-              <FaHourglassHalf className="trend-icon" />
+            <div className="stat-support warning">
+              <FaHourglassHalf className="support-icon" />
               Requires admin attention
-            </div>
-          </div>
-          <div className="stat-card-footer">
-            <div className="stat-footer-item">
-              <span className="footer-label">Avg. Processing Time</span>
-              <span className="footer-value warning">
-                <FaClock /> {data.avgProcessingTime ? `${data.avgProcessingTime} days` : 'N/A'}
-              </span>
             </div>
           </div>
         </div>
@@ -291,17 +265,9 @@ export default function SuperAdminReports() {
           </div>
           <div className="stat-card-body">
             <div className="stat-value rejected">{data.rejected?.toLocaleString() || 0}</div>
-            <div className="stat-trend negative">
-              <FaExclamationTriangle className="trend-icon" />
-              {data.rejectedPercentage ?? 0}% of total
-            </div>
-          </div>
-          <div className="stat-card-footer">
-            <div className="stat-footer-item">
-              <span className="footer-label">Rejection Rate</span>
-              <span className="footer-value negative">
-                <FaExclamationTriangle /> {data.rejectedPercentage ?? 0}%
-              </span>
+            <div className="stat-support negative">
+              <FaExclamationTriangle className="support-icon" />
+              {data.rejectedPercentage ?? 0}% of applications
             </div>
           </div>
         </div>
@@ -316,17 +282,9 @@ export default function SuperAdminReports() {
           </div>
           <div className="stat-card-body">
             <div className="stat-value">{data.totalColleges?.toLocaleString() || 0}</div>
-            <div className="stat-trend neutral">
-              <FaUniversity className="trend-icon" />
-              Registered institutions
-            </div>
-          </div>
-          <div className="stat-card-footer">
-            <div className="stat-footer-item">
-              <span className="footer-label">Active Colleges</span>
-              <span className="footer-value positive">
-                <FaCheckCircle /> {data.activeColleges || 0}
-              </span>
+            <div className="stat-support neutral">
+              <FaUniversity className="support-icon" />
+              {data.activeColleges || 0} active
             </div>
           </div>
         </div>
@@ -347,113 +305,142 @@ export default function SuperAdminReports() {
                 data.monthlyAdmissions?.toLocaleString() || 0
               )}
             </div>
-            <div className={`stat-trend ${data.monthlyGrowth > 0 ? 'positive' : data.monthlyGrowth < 0 ? 'negative' : 'neutral'}`}>
-              {data.monthlyGrowth > 0 ? <FaArrowUp className="trend-icon" /> : data.monthlyGrowth < 0 ? <FaArrowDown className="trend-icon" /> : null}
+            <div className={`stat-support ${data.monthlyGrowth > 0 ? 'positive' : data.monthlyGrowth < 0 ? 'negative' : 'neutral'}`}>
+              {data.monthlyGrowth > 0 ? <FaArrowUp className="support-icon" /> : data.monthlyGrowth < 0 ? <FaArrowDown className="support-icon" /> : null}
               {data.monthlyGrowth ? `${data.monthlyGrowth > 0 ? '+' : ''}${data.monthlyGrowth}%` : '+0%'} vs last month
             </div>
           </div>
-<div className="stat-card-footer">
-            <div className="stat-footer-item">
-              <span className="footer-label">Current Month</span>
-              <span className="footer-value monthly-footer-value">
-                <FaCalendarAlt />
-                <select
-                  className="month-selector"
-                  value={selectedMonth}
-                  onChange={(e) => {
-                    const month = Number(e.target.value);
-                    setSelectedMonth(month);
-                    fetchMonthlyAdmissions(month, selectedYear);
-                  }}
-                >
-                  {Array.from({ length: 12 }, (_, i) => (
-                    <option key={i} value={i}>
-                      {new Date(2025, i).toLocaleString("default", {
-                        month: "short",
-                      })}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  className="month-selector"
-                  value={selectedYear}
-                  onChange={(e) => {
-                    const year = Number(e.target.value);
-                    setSelectedYear(year);
-                    fetchMonthlyAdmissions(selectedMonth, year);
-                  }}
-                >
-                  {Array.from({ length: 5 }, (_, i) => (
-                    <option key={i} value={new Date().getFullYear() - 2 + i}>
-                      {new Date().getFullYear() - 2 + i}
-                    </option>
-                  ))}
-                </select>
-              </span>
-            </div>
+          <div className="stat-card-footer monthly-selectors-inline">
+            <FaCalendarAlt className="footer-icon" />
+            <select
+              className="month-selector"
+              value={selectedMonth}
+              onChange={(e) => {
+                const month = Number(e.target.value);
+                setSelectedMonth(month);
+                fetchMonthlyAdmissions(month, selectedYear);
+              }}
+            >
+              {Array.from({ length: 12 }, (_, i) => (
+                <option key={i} value={i}>
+                  {new Date(2025, i).toLocaleString("default", {
+                    month: "short",
+                  })}
+                </option>
+              ))}
+            </select>
+            <select
+              className="month-selector"
+              value={selectedYear}
+              onChange={(e) => {
+                const year = Number(e.target.value);
+                setSelectedYear(year);
+                fetchMonthlyAdmissions(selectedMonth, year);
+              }}
+            >
+              {Array.from({ length: 5 }, (_, i) => (
+                <option key={i} value={new Date().getFullYear() - 2 + i}>
+                  {new Date().getFullYear() - 2 + i}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
       </div>
 
-      {/* DETAILED METRICS SECTION */}
-      <div className="erp-card animate-fade-in">
-        <div className="erp-card-header">
-          <h3>
-            <FaChartPie className="erp-card-icon" />
-            Detailed Admission Metrics
-          </h3>
+      {/* DETAILED ADMISSION METRICS */}
+      <div className="detailed-metrics-panel animate-fade-in">
+        <div className="detailed-metrics-header">
+          <FaChartPie className="detailed-metrics-icon" aria-hidden="true" />
+          <h3 className="detailed-metrics-title">Detailed Admission Metrics</h3>
         </div>
-        <div className="erp-card-body">
-          <div className="metrics-grid">
-            <div className="metric-item">
-              <div className="metric-icon approved">
-                <FaCheckCircle />
-              </div>
-              <div className="metric-content">
-                <div className="metric-label">Approval Rate</div>
-                <div className="metric-value">
-                  {data.approvedPercentage ?? 0}%
-                </div>
-                <div className="metric-description">Percentage of approved applications</div>
-              </div>
+        <div className="detailed-metrics-grid">
+          {/* APPROVAL RATE */}
+          <div className="detailed-metric-col">
+            <div className="detailed-metric-label">Approval Rate</div>
+            <div className="detailed-metric-value-row">
+              <span className="detailed-metric-value approved" aria-live="polite">
+                {data.approvedPercentage ?? 0}%
+              </span>
             </div>
-            
-            <div className="metric-item">
-              <div className="metric-icon pending">
-                <FaHourglassHalf />
-              </div>
-              <div className="metric-content">
-                <div className="metric-label">Pending Rate</div>
-                <div className="metric-value">
-                  {data.pendingPercentage ?? 0}%
-                </div>
-                <div className="metric-description">Applications awaiting review</div>
-              </div>
+            <div className="detailed-metric-bar-wrapper">
+              <div
+                className="detailed-metric-bar approved"
+                role="progressbar"
+                aria-valuenow={Math.min(100, Math.max(0, data.approvedPercentage ?? 0))}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label={`Approval rate ${data.approvedPercentage ?? 0} percent`}
+                style={{ width: `${Math.min(100, Math.max(0, data.approvedPercentage ?? 0))}%` }}
+              ></div>
             </div>
-            
-            <div className="metric-item">
-              <div className="metric-icon rejected">
-                <FaExclamationTriangle />
-              </div>
-              <div className="metric-content">
-                <div className="metric-label">Rejection Rate</div>
-                <div className="metric-value">
-                  {data.rejectedPercentage ?? 0}%
-                </div>
-                <div className="metric-description">Applications not approved</div>
-              </div>
+            <div className="detailed-metric-desc">Percentage of approved applications</div>
+          </div>
+
+          {/* PENDING RATE */}
+          <div className="detailed-metric-col">
+            <div className="detailed-metric-label">Pending Rate</div>
+            <div className="detailed-metric-value-row">
+              <span className="detailed-metric-value pending" aria-live="polite">
+                {data.pendingPercentage ?? 0}%
+              </span>
             </div>
-            
-            <div className="metric-item">
-              <div className="metric-icon colleges">
-                <FaUniversity />
-              </div>
-              <div className="metric-content">
-                <div className="metric-label">Colleges Coverage</div>
-                <div className="metric-value">{data.activeColleges || 0}/{data.totalColleges || 0}</div>
-                <div className="metric-description">Active colleges out of total registered</div>
-              </div>
+            <div className="detailed-metric-bar-wrapper">
+              <div
+                className="detailed-metric-bar pending"
+                role="progressbar"
+                aria-valuenow={Math.min(100, Math.max(0, data.pendingPercentage ?? 0))}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label={`Pending rate ${data.pendingPercentage ?? 0} percent`}
+                style={{ width: `${Math.min(100, Math.max(0, data.pendingPercentage ?? 0))}%` }}
+              ></div>
             </div>
+            <div className="detailed-metric-desc">Applications awaiting review</div>
+          </div>
+
+          {/* REJECTION RATE */}
+          <div className="detailed-metric-col">
+            <div className="detailed-metric-label">Rejection Rate</div>
+            <div className="detailed-metric-value-row">
+              <span className="detailed-metric-value rejected" aria-live="polite">
+                {data.rejectedPercentage ?? 0}%
+              </span>
+            </div>
+            <div className="detailed-metric-bar-wrapper">
+              <div
+                className="detailed-metric-bar rejected"
+                role="progressbar"
+                aria-valuenow={Math.min(100, Math.max(0, data.rejectedPercentage ?? 0))}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label={`Rejection rate ${data.rejectedPercentage ?? 0} percent`}
+                style={{ width: `${Math.min(100, Math.max(0, data.rejectedPercentage ?? 0))}%` }}
+              ></div>
+            </div>
+            <div className="detailed-metric-desc">Applications not approved</div>
+          </div>
+
+          {/* COLLEGES COVERAGE */}
+          <div className="detailed-metric-col">
+            <div className="detailed-metric-label">Colleges Coverage</div>
+            <div className="detailed-metric-value-row">
+              <span className="detailed-metric-value colleges" aria-live="polite">
+                {data.activeColleges || 0} / {data.totalColleges || 0}
+              </span>
+            </div>
+            <div className="detailed-metric-bar-wrapper">
+              <div
+                className="detailed-metric-bar colleges"
+                role="progressbar"
+                aria-valuenow={data.totalColleges > 0 ? Math.min(100, Math.max(0, Math.round((data.activeColleges || 0) / data.totalColleges * 100))) : 0}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label={`College coverage ${data.totalColleges > 0 ? Math.round((data.activeColleges || 0) / data.totalColleges * 100) : 0} percent`}
+                style={{ width: `${data.totalColleges > 0 ? Math.min(100, Math.max(0, Math.round((data.activeColleges || 0) / data.totalColleges * 100))) : 0}%` }}
+              ></div>
+            </div>
+            <div className="detailed-metric-desc">Active colleges out of total registered</div>
           </div>
         </div>
       </div>
@@ -477,96 +464,40 @@ export default function SuperAdminReports() {
       {/* STYLES */}
       <style>{`
         .erp-container {
-          padding: 1.5rem;
+          padding: 0 12px 1.5rem;
           background: #f5f7fa;
           min-height: 100vh;
           animation: fadeIn 0.6s ease;
         }
         
-        .erp-page-header {
-          background: linear-gradient(135deg, #1a4b6d 0%, #0f3a4a 100%);
-          padding: 1.75rem;
-          border-radius: 16px;
-          margin-bottom: 1.5rem;
-          box-shadow: 0 8px 32px rgba(26, 75, 109, 0.3);
-          color: white;
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          animation: slideDown 0.6s ease;
-        }
-        
-        .erp-header-content {
-          display: flex;
-          align-items: center;
-          gap: 1.25rem;
-        }
-        
-        .erp-header-icon {
-          width: 56px;
-          height: 56px;
+        /* ================= PAGE HEADER REFRESH BUTTON ================= */
+        .rpt-refresh-btn {
+          min-height: 48px;
+          padding: 0 20px;
+          border: none;
+          border-radius: 10px;
           background: rgba(255, 255, 255, 0.15);
-          border-radius: 12px;
-          display: flex;
+          color: #ffffff;
+          display: inline-flex;
           align-items: center;
           justify-content: center;
-          font-size: 1.75rem;
-        }
-        
-        .erp-page-title {
-          margin: 0;
-          font-size: 1.75rem;
-          font-weight: 700;
-        }
-        
-        .erp-page-subtitle {
-          margin: 0.375rem 0 0 0;
-          opacity: 0.85;
-          font-size: 1rem;
-        }
-        
-        .erp-header-actions {
-          display: flex;
-          gap: 0.75rem;
-        }
-        
-        .erp-header-actions .erp-btn {
-          background: white;
-          color: #1a4b6d;
-          border: none;
-          padding: 0.75rem 1.25rem;
+          gap: 8px;
+          font-size: 14px;
           font-weight: 600;
-          border-radius: 8px;
-          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-          transition: all 0.3s ease;
-          display: flex;
-          align-items: center;
-          gap: 0.5rem;
+          cursor: pointer;
+          transition: all 0.15s ease;
+          white-space: nowrap;
+          border: 1px solid rgba(255, 255, 255, 0.25);
         }
-        
-        .erp-header-actions .erp-btn:hover {
-          transform: translateY(-2px);
-          box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
-        }
-        
-        .erp-btn-outline-primary {
-          background: transparent;
-          border: 2px solid white;
-          color: white;
-        }
-        
-        .erp-btn-outline-primary:hover {
-          background: rgba(255, 255, 255, 0.15);
-        }
-        
-        .erp-btn-secondary {
-          background: rgba(255, 255, 255, 0.15);
-          color: white;
-          border: none;
-        }
-        
-        .erp-btn-secondary:hover {
+
+        .rpt-refresh-btn:hover {
           background: rgba(255, 255, 255, 0.25);
+          transform: translateY(-2px);
+        }
+
+        .rpt-btn-icon {
+          font-size: 14px;
+          flex-shrink: 0;
         }
         
         /* INFO BANNER */
@@ -583,8 +514,8 @@ export default function SuperAdminReports() {
         }
         
         .info-icon {
-          width: 40px;
-          height: 40px;
+          width: 38px;
+          height: 38px;
           border-radius: 50%;
           background: rgba(33, 150, 243, 0.15);
           display: flex;
@@ -596,7 +527,7 @@ export default function SuperAdminReports() {
         
         .info-content {
           flex: 1;
-          font-size: 0.95rem;
+          font-size: 0.85rem;
           color: #0d47a1;
           line-height: 1.5;
         }
@@ -608,302 +539,321 @@ export default function SuperAdminReports() {
         /* STATS GRID */
         .stats-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-          gap: 0.5rem;
-          margin-bottom: 1.5rem;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          grid-auto-rows: 1fr;
+          gap: 0.75rem;
+          margin-bottom: 1.25rem;
         }
         
         .stat-card {
           background: white;
-          border-radius: 16px;
-          box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-          overflow: hidden;
-          transition: all 0.3s ease;
+          border: 1px solid #dce6ef;
+          border-radius: 12px;
+          box-shadow: 0 2px 6px rgba(14, 55, 70, 0.05);
+          transition: border-color 200ms ease, box-shadow 200ms ease;
           display: flex;
           flex-direction: column;
-          animation: fadeIn 0.5s ease forwards;
+          animation: fadeIn 0.4s ease forwards;
+          height: 100%;
+          min-width: 0;
         }
         
         .stat-card:hover {
-          transform: translateY(-5px);
-          box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15);
+          border-color: #b9d1df;
+          box-shadow: 0 4px 10px rgba(14, 55, 70, 0.08);
         }
         
-        .stat-card:nth-child(1) { animation-delay: 0.1s; }
-        .stat-card:nth-child(2) { animation-delay: 0.2s; }
-        .stat-card:nth-child(3) { animation-delay: 0.3s; }
-        .stat-card:nth-child(4) { animation-delay: 0.4s; }
-        .stat-card:nth-child(5) { animation-delay: 0.5s; }
-        .stat-card:nth-child(6) { animation-delay: 0.6s; }
+        .stat-card:nth-child(1) { animation-delay: 0.05s; }
+        .stat-card:nth-child(2) { animation-delay: 0.1s; }
+        .stat-card:nth-child(3) { animation-delay: 0.15s; }
+        .stat-card:nth-child(4) { animation-delay: 0.2s; }
+        .stat-card:nth-child(5) { animation-delay: 0.25s; }
+        .stat-card:nth-child(6) { animation-delay: 0.3s; }
         
         .stat-card-header {
-          padding: 1.25rem 1.5rem;
+          padding: 10px 12px 6px;
           display: flex;
           align-items: center;
-          gap: 1rem;
-          border-bottom: 1px solid #f0f2f5;
+          gap: 8px;
         }
         
         .stat-icon-wrapper {
-          width: 48px;
-          height: 48px;
-          border-radius: 14px;
+          width: 26px;
+          height: 26px;
+          border-radius: 8px;
           display: flex;
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
-          font-size: 1.5rem;
+          font-size: 0.8rem;
         }
         
-        .stat-icon-wrapper.total { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
-        .stat-icon-wrapper.approved { background: linear-gradient(135deg, #4CAF50 0%, #43A047 100%); }
-        .stat-icon-wrapper.pending { background: linear-gradient(135deg, #FF9800 0%, #F57C00 100%); }
-        .stat-icon-wrapper.rejected { background: linear-gradient(135deg, #F44336 0%, #D32F2F 100%); }
-        .stat-icon-wrapper.colleges { background: linear-gradient(135deg, #2196F3 0%, #1976D2 100%); }
-        .stat-icon-wrapper.admissions { background: linear-gradient(135deg, #9C27B0 0%, #7B1FA2 100%); }
+        .stat-icon-wrapper.total { background: #eaf3f7; color: #164e63; }
+        .stat-icon-wrapper.approved { background: #ecfdf3; color: #15803d; }
+        .stat-icon-wrapper.pending { background: #fff7ed; color: #b45309; }
+        .stat-icon-wrapper.rejected { background: #fef2f2; color: #b91c1c; }
+        .stat-icon-wrapper.colleges { background: #ecfeff; color: #0e7490; }
+        .stat-icon-wrapper.admissions { background: #eaf8fc; color: #0e7490; }
         
         .stat-icon {
-          color: white;
-          font-size: 1.4rem;
+          color: currentColor;
+          font-size: 1.2rem;
         }
         
         .stat-title {
           font-weight: 600;
-          color: #2c3e50;
-          font-size: 1.05rem;
+          color: #334155;
+          font-size: 1.2rem;
+          line-height: 1.2;
+          min-width: 0;
+          overflow-wrap: anywhere;
         }
         
         .stat-card-body {
-          padding: 1.25rem 1.5rem;
-          flex: 1;
+          padding: 0 12px 8px;
           display: flex;
           flex-direction: column;
-          justify-content: center;
+          gap: 4px;
+          min-width: 0;
         }
         
         .stat-value {
-          font-size: 2.25rem;
-          font-weight: 800;
-          color: #1a4b6d;
-          line-height: 1;
-          margin-bottom: 0.5rem;
+          font-size: 2rem;
+          font-weight: 700;
+          color: #0e3746;
+          line-height: 1.1;
+          margin: 0;
+          overflow-wrap: anywhere;
+          margin-bottom: 10px;
         }
         
-        .stat-value.approved { color: #4CAF50; }
-        .stat-value.pending { color: #FF9800; }
-        .stat-value.rejected { color: #F44336; }
+        .stat-value.approved { color: #15803d; }
+        .stat-value.pending { color: #b45309; }
+        .stat-value.rejected { color: #b91c1c; }
         
-        .stat-trend {
-          display: flex;
+        .stat-support {
+          display: inline-flex;
           align-items: center;
-          gap: 0.5rem;
-          font-size: 0.9rem;
+          gap: 0.25rem;
+          font-size: 0.75rem;
           font-weight: 500;
+          line-height: 1.3;
+          white-space: normal;
+          overflow-wrap: anywhere;
         }
         
-        .stat-trend.positive { color: #4CAF50; }
-        .stat-trend.warning { color: #FF9800; }
-        .stat-trend.negative { color: #F44336; }
-        .stat-trend.neutral { color: #6c757d; }
+        .stat-support.positive { color: #15803d; }
+        .stat-support.warning { color: #b45309; }
+        .stat-support.negative { color: #b91c1c; }
+        .stat-support.neutral { color: #64748b; }
         
-        .trend-icon {
-          font-size: 0.95rem;
+        .support-icon {
+          font-size: 0.7rem;
+        }
+        
+        .monthly-loading {
+          font-size: 1rem;
+          color: #999;
+          font-weight: 400;
         }
         
         .stat-card-footer {
-          padding: 0.75rem 1.5rem;
-          background: #f8f9fa;
-          border-top: 1px solid #e9ecef;
-          font-size: 0.875rem;
+          padding: 0 12px 10px;
+          border-top: 0;
+          background: transparent;
+          margin-top: 4px;
         }
         
-        .stat-footer-item {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-        }
-        
-        .footer-label {
-          color: #6c757d;
-        }
-        
-        .footer-value {
-          font-weight: 600;
+        .monthly-selectors-inline {
           display: flex;
           align-items: center;
-          gap: 0.375rem;
+          gap: 6px;
+          flex-wrap: nowrap;
+          width: 100%;
+          min-width: 0;
         }
         
-        .footer-value.positive { color: #4CAF50; }
-        .footer-value.warning { color: #FF9800; }
-        .footer-value.negative { color: #F44336; }
-        
-        .monthly-footer-value {
-          gap: 0.5rem;
+        .monthly-selectors-inline .footer-icon {
+          color: #64748b;
+          font-size: 0.7rem;
+          flex: 0 0 auto;
         }
         
         .month-selector {
-          background: #f8f9fa;
-          border: 1px solid #dee2e6;
+          background: #fff;
+          border: 1px solid #dce6ef;
           border-radius: 6px;
-          padding: 0.15rem 0.4rem;
-          font-size: 0.8rem;
-          font-weight: 600;
-          color: #1a4b6d;
+          padding: 0.15rem 1rem 0.15rem 0.4rem;
+          font-size: 0.7rem;
+          font-weight: 500;
+          color: #164e63;
           cursor: pointer;
           outline: none;
-          margin-left: 0.375rem;
-          transition: border-color 0.2s ease, box-shadow 0.2s ease;
-          appearance: auto;
+          transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+          appearance: none;
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23667085' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+          background-repeat: no-repeat;
+          background-position: right 0.5rem center;
+          background-size: 12px;
+          min-width: 0;
+          width: 0;
+          flex: 1 1 0;
+          height: 26px;
         }
         
         .month-selector:hover {
-          border-color: #1a4b6d;
+          border-color: #9db9c9;
+          background-color: #f8fbfd;
         }
         
         .month-selector:focus {
-          border-color: #1a4b6d;
-          box-shadow: 0 0 0 2px rgba(26, 75, 109, 0.15);
+          border-color: #22b8e6;
+          box-shadow: 0 0 0 2px rgba(34, 184, 230, 0.18);
+          background-color: #fff;
+        }
+        
+        .month-selector:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
         }
         
         /* DETAILED METRICS */
-        .erp-card {
+        .detailed-metrics-panel {
           background: white;
-          border-radius: 16px;
-          box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-          margin-bottom: 1.5rem;
-          overflow: hidden;
+          border-radius: 12px;
+          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04), 0 0 0 1px rgba(0, 0, 0, 0.03);
+          border: 1px solid #e9ecef;
+          padding: 1rem 1.25rem;
+          margin-bottom: 1rem;
           animation: fadeIn 0.6s ease;
         }
         
-        .erp-card-header {
-          padding: 1.5rem 1.75rem;
-          background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
-          border-bottom: 1px solid #e9ecef;
+        .detailed-metrics-header {
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          margin-bottom: 1rem;
+          padding-bottom: 0.75rem;
+          border-bottom: 1px solid #f0f2f5;
         }
         
-        .erp-card-header h3 {
+        .detailed-metrics-icon {
+          color: #1a4b6d;
+          font-size: 1.1rem;
+          opacity: 0.7;
+        }
+        
+        .detailed-metrics-title {
           margin: 0;
-          font-size: 1.35rem;
-          font-weight: 700;
+          font-size: 1.05rem;
+          font-weight: 600;
           color: #1a4b6d;
-          display: flex;
-          align-items: center;
-          gap: 0.75rem;
         }
         
-        .erp-card-icon {
-          color: #1a4b6d;
-          font-size: 1.25rem;
-        }
-        
-        .erp-card-body {
-          padding: 1.5rem;
-        }
-        
-        .metrics-grid {
+        .detailed-metrics-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-          gap: 1.5rem;
-        }
-        
-        .metric-item {
-          display: flex;
-          align-items: center;
+          grid-template-columns: repeat(4, 1fr);
           gap: 1rem;
-          padding: 1.25rem;
-          background: #f8f9fa;
-          border-radius: 12px;
-          transition: all 0.3s ease;
         }
         
-        .metric-item:hover {
-          background: #f0f5ff;
-          transform: translateX(5px);
-        }
-        
-        .metric-icon {
-          width: 44px;
-          height: 44px;
-          border-radius: 12px;
+        .detailed-metric-col {
           display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 1.3rem;
+          flex-direction: column;
+          gap: 0.375rem;
+        }
+        
+        .detailed-metric-label {
+          font-size: 0.7rem;
+          color: #6c757d;
+          font-weight: 500;
+          text-transform: uppercase;
+          letter-spacing: 0.3px;
+        }
+        
+        .detailed-metric-value-row {
+          display: flex;
+          align-items: baseline;
+          gap: 0.5rem;
+        }
+        
+        .detailed-metric-value {
+          font-size: 1.4rem;
+          font-weight: 700;
+          line-height: 1.2;
+        }
+        
+        .detailed-metric-value.approved { color: #4CAF50; }
+        .detailed-metric-value.pending { color: #FF9800; }
+        .detailed-metric-value.rejected { color: #F44336; }
+        .detailed-metric-value.colleges { color: #2196F3; }
+        
+        .detailed-metric-bar-wrapper {
+          height: 7px;
+          background: #e9ecef;
+          border-radius: 4px;
+          overflow: hidden;
           flex-shrink: 0;
         }
         
-        .metric-icon.approved { background: rgba(76, 175, 80, 0.15); color: #4CAF50; }
-        .metric-icon.pending { background: rgba(255, 152, 0, 0.15); color: #FF9800; }
-        .metric-icon.rejected { background: rgba(244, 67, 54, 0.15); color: #F44336; }
-        .metric-icon.colleges { background: rgba(33, 150, 243, 0.15); color: #2196F3; }
-        
-        .metric-content {
-          flex: 1;
+        .detailed-metric-bar {
+          height: 100%;
+          border-radius: 4px;
+          transition: width 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+          width: 0;
         }
         
-        .metric-label {
-          font-size: 0.9rem;
+        .detailed-metric-bar.approved { background: #4CAF50; }
+        .detailed-metric-bar.pending { background: #FF9800; }
+        .detailed-metric-bar.rejected { background: #F44336; }
+        .detailed-metric-bar.colleges { background: #2196F3; }
+        
+        .detailed-metric-desc {
+          font-size: 0.7rem;
           color: #6c757d;
-          margin-bottom: 0.25rem;
-          font-weight: 500;
-        }
-        
-        .metric-value {
-          font-size: 1.5rem;
-          font-weight: 700;
-          color: #1a4b6d;
-          margin-bottom: 0.25rem;
-        }
-        
-        .metric-description {
-          font-size: 0.85rem;
-          color: #6c757d;
-          line-height: 1.4;
+          line-height: 1.3;
         }
         
         /* FOOTER NOTE */
         .footer-note {
           background: #e8f5e9;
-          border-radius: 12px;
-          padding: 1rem 1.5rem;
+          border-radius: 10px;
+          padding: 0.625rem 1rem;
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 1rem;
-          margin-top: 1rem;
-          border-left: 4px solid #4CAF50;
-          font-size: 0.9rem;
+          gap: 0.75rem;
+          margin-top: 0.75rem;
+          border-left: 3px solid #4CAF50;
+          font-size: 0.82rem;
           color: #1b5e20;
         }
         
         .note-icon {
-          font-size: 1.25rem;
+          font-size: 1.1rem;
           flex-shrink: 0;
         }
         
         .refresh-btn {
-          background: rgba(76, 175, 80, 0.15);
+          background: rgba(76, 175, 80, 0.12);
           border: none;
-          width: 36px;
-          height: 36px;
-          border-radius: 8px;
+          width: 32px;
+          height: 32px;
+          border-radius: 7px;
           display: flex;
           align-items: center;
           justify-content: center;
           color: #4CAF50;
           cursor: pointer;
-          transition: all 0.3s ease;
+          transition: background-color 0.15s ease;
           flex-shrink: 0;
         }
         
         .refresh-btn:hover {
-          background: rgba(76, 175, 80, 0.25);
-          transform: rotate(90deg);
+          background: rgba(76, 175, 80, 0.2);
         }
         
         .refresh-icon {
-          font-size: 1.1rem;
+          font-size: 1rem;
         }
         
         /* SKELETON LOADING */
@@ -1159,83 +1109,554 @@ export default function SuperAdminReports() {
           animation: fadeIn 0.6s ease;
         }
         
-        /* RESPONSIVE DESIGN */
-        @media (max-width: 992px) {
-          .stats-grid {
-            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-          }
-          
-          .erp-header-actions {
-            flex-direction: column;
-            width: 100%;
-          }
-          
-          .erp-header-actions .erp-btn {
-            width: 100%;
-            justify-content: center;
-          }
-          
-          .info-banner {
-            flex-direction: column;
-            text-align: center;
-            gap: 0.75rem;
-          }
-        }
-        
-        @media (max-width: 768px) {
-          .erp-container {
-            padding: 1rem;
-          }
-          
-          .erp-page-header {
-            padding: 1.5rem;
-            flex-direction: column;
-            align-items: flex-start;
-            gap: 1rem;
-          }
-          
-          .erp-header-actions {
-            width: 100%;
-            flex-direction: row;
-          }
-          
-          .erp-header-actions .erp-btn {
-            flex: 1;
-            justify-content: center;
-          }
-          
-          .stats-grid {
-            grid-template-columns: 1fr;
-          }
-          
-          .footer-note {
-            flex-direction: column;
-            text-align: center;
-            gap: 0.75rem;
-          }
-          
-          .refresh-btn {
-            align-self: center;
-          }
-        }
-        
-        @media (max-width: 480px) {
-          .stat-value {
-            font-size: 1.75rem;
-          }
-          
-          .erp-card-header h3 {
-            font-size: 1.25rem;
-          }
-          
-          .metric-value {
-            font-size: 1.25rem;
-          }
-          
-          .erp-page-title {
-            font-size: 1.5rem;
-          }
-        }
+/* =========================================================
+   RESPONSIVE DESIGN
+   Desktop layout remains unchanged
+   Tablet + Mobile only
+   ========================================================= */
+
+/* =========================
+   TABLET
+   769px - 991px
+   ========================= */
+@media (min-width: 769px) and (max-width: 991.98px) {
+
+  .erp-container {
+    padding: 1.25rem 12px;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* Info banner */
+  .info-banner {
+    padding: 1rem 1.25rem;
+    margin-bottom: 1.25rem;
+    gap: 0.9rem;
+  }
+
+  .info-content {
+    font-size: 0.92rem;
+    line-height: 1.5;
+  }
+
+  /* Stats - 2 columns */
+  .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+  }
+
+  .stat-card {
+    min-width: 0;
+    height: 100%;
+  }
+
+  .stat-card-header {
+    padding: 10px 12px 6px;
+    gap: 6px;
+  }
+
+  .stat-icon-wrapper {
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    border-radius: 8px;
+    font-size: 0.95rem;
+  }
+
+  .stat-title {
+    font-size: 0.78rem;
+    line-height: 1.2;
+  }
+
+  .stat-card-body {
+    padding: 0 12px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .stat-value {
+    font-size: 1.5rem;
+  }
+
+  .stat-support {
+    font-size: 0.65rem;
+  }
+
+  .support-icon {
+    font-size: 0.65rem;
+  }
+
+  .stat-card-footer {
+    padding: 0 12px 10px;
+  }
+
+  .monthly-selectors-inline {
+    gap: 6px;
+  }
+
+  .monthly-selectors-inline .footer-icon {
+    font-size: 0.7rem;
+  }
+
+  .month-selector {
+    font-size: 0.7rem;
+    padding: 0.15rem 1rem 0.15rem 0.4rem;
+    min-width: 0;
+    width: 0;
+    flex: 1 1 0;
+    height: 26px;
+    background-size: 10px;
+    background-position: right 0.4rem center;
+  }
+
+  /* Detailed metrics */
+  .detailed-metrics-panel {
+    padding: 0.875rem 1rem;
+    border-radius: 10px;
+  }
+  
+  .detailed-metrics-header {
+    margin-bottom: 0.875rem;
+    padding-bottom: 0.625rem;
+  }
+  
+  .detailed-metrics-icon {
+    font-size: 1rem;
+  }
+  
+  .detailed-metrics-title {
+    font-size: 0.95rem;
+  }
+  
+  .detailed-metrics-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.75rem;
+  }
+  
+  .detailed-metric-col {
+    gap: 0.3rem;
+  }
+  
+  .detailed-metric-label {
+    font-size: 0.65rem;
+  }
+  
+  .detailed-metric-value {
+    font-size: 1.25rem;
+  }
+  
+  .detailed-metric-bar-wrapper {
+    height: 6px;
+  }
+  
+  .detailed-metric-desc {
+    font-size: 0.65rem;
+  }
+
+  /* Footer note */
+  .footer-note {
+    padding: 0.75rem 1rem;
+    gap: 0.625rem;
+    border-radius: 8px;
+    border-left-width: 3px;
+  }
+}
+
+
+/* =========================
+   MOBILE
+   0px - 768px
+   ========================= */
+@media (max-width: 768px) {
+
+  .erp-container {
+    padding: 0.75rem 8px;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* INFO BANNER */
+  .info-banner {
+    padding: 1rem;
+    margin-bottom: 1rem;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+
+    text-align: center;
+    gap: 0.65rem;
+
+    border-radius: 12px;
+  }
+
+  .info-icon {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    font-size: 0.9rem;
+  }
+
+  .info-content {
+    width: 100%;
+    font-size: 0.9rem;
+    line-height: 1.5;
+  }
+
+  /* =========================
+STATS
+      ========================= */
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-auto-rows: 1fr;
+    gap: 0.625rem;
+    margin-bottom: 0.875rem;
+  }
+
+  .stat-card {
+    width: 100%;
+    min-width: 0;
+    border-radius: 12px;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .stat-card-header {
+    padding: 10px 12px 6px;
+    gap: 6px;
+  }
+
+  .stat-icon-wrapper {
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    border-radius: 8px;
+    font-size: 0.95rem;
+  }
+
+  .stat-title {
+    font-size: 0.78rem;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+
+  .stat-card-body {
+    padding: 0 12px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .stat-value {
+    font-size: 1.5rem;
+    line-height: 1.1;
+  }
+
+  .stat-support {
+    font-size: 0.65rem;
+  }
+
+  .support-icon {
+    font-size: 0.65rem;
+  }
+
+  .stat-card-footer {
+    padding: 0 12px 10px;
+  }
+
+  .monthly-selectors-inline {
+    gap: 6px;
+    justify-content: flex-start;
+  }
+
+  .monthly-selectors-inline .footer-icon {
+    font-size: 0.7rem;
+  }
+
+  .monthly-selectors-inline .month-selector {
+    font-size: 0.7rem;
+    padding: 0.15rem 1rem 0.15rem 0.4rem;
+    min-width: 0;
+    width: 0;
+    flex: 1 1 0;
+    height: 26px;
+    background-size: 10px;
+    background-position: right 0.4rem center;
+  }
+
+  /* =========================
+     DETAILED METRICS
+     ========================= */
+
+  .detailed-metrics-panel {
+    padding: 0.875rem 1rem;
+    border-radius: 10px;
+  }
+  
+  .detailed-metrics-header {
+    margin-bottom: 0.875rem;
+    padding-bottom: 0.625rem;
+  }
+  
+  .detailed-metrics-icon {
+    font-size: 1rem;
+  }
+  
+  .detailed-metrics-title {
+    font-size: 0.95rem;
+  }
+  
+  .detailed-metrics-grid {
+    grid-template-columns: 1fr;
+    gap: 0.625rem;
+  }
+  
+  .detailed-metric-col {
+    gap: 0.3rem;
+  }
+  
+  .detailed-metric-label {
+    font-size: 0.65rem;
+  }
+  
+  .detailed-metric-value {
+    font-size: 1.2rem;
+  }
+  
+  .detailed-metric-bar-wrapper {
+    height: 6px;
+  }
+  
+  .detailed-metric-desc {
+    font-size: 0.65rem;
+  }
+
+  /* =========================
+     FOOTER NOTE
+     ========================= */
+
+  .footer-note {
+    padding: 0.75rem 1rem;
+    margin-top: 0.625rem;
+    border-radius: 8px;
+    border-left-width: 3px;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+
+    text-align: center;
+    gap: 0.55rem;
+
+    font-size: 0.75rem;
+    line-height: 1.4;
+  }
+
+  .note-icon {
+    font-size: 1rem;
+  }
+
+  .refresh-btn {
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    border-radius: 6px;
+  }
+
+  /* Loading */
+  .erp-loading-container {
+    padding: 1rem;
+    gap: 1.25rem;
+  }
+
+  .erp-loading-text {
+    font-size: 1.1rem;
+    text-align: center;
+  }
+
+  .loading-progress {
+    width: 200px;
+  }
+
+  .skeleton-container {
+    padding: 0.75rem;
+  }
+
+  .skeleton-stats-grid {
+    grid-template-columns: 1fr;
+    gap: 0.85rem;
+  }
+
+  .skeleton-stat-card {
+    padding: 1rem;
+  }
+}
+
+
+/* =========================
+   SMALL MOBILE
+   0px - 480px
+   ========================= */
+@media (max-width: 480px) {
+
+  .erp-container {
+    padding: 0.6rem 8px;
+  }
+
+  /* Info */
+  .info-banner {
+    padding: 0.85rem;
+    gap: 0.55rem;
+  }
+
+  .info-icon {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+  }
+
+  .info-content {
+    font-size: 0.82rem;
+    line-height: 1.45;
+  }
+
+  /* Stats */
+  .stats-grid {
+    gap: 0.6rem;
+    grid-auto-rows: 1fr;
+  }
+
+  .stat-card {
+    border-radius: 12px;
+  }
+
+  .stat-card-header {
+    padding: 10px 12px 6px;
+    gap: 6px;
+  }
+
+  .stat-icon-wrapper {
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    border-radius: 8px;
+    font-size: 0.9rem;
+  }
+
+  .stat-title {
+    font-size: 0.75rem;
+  }
+
+  .stat-card-body {
+    padding: 0 12px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .stat-value {
+    font-size: 1.35rem;
+  }
+
+  .stat-support {
+    font-size: 0.65rem;
+  }
+
+  .support-icon {
+    font-size: 0.62rem;
+  }
+
+  .stat-card-footer {
+    padding: 0 12px 10px;
+  }
+
+  .monthly-selectors-inline {
+    gap: 6px;
+    justify-content: flex-start;
+  }
+
+  .monthly-selectors-inline .footer-icon {
+    font-size: 0.7rem;
+  }
+
+  .monthly-selectors-inline .month-selector {
+    font-size: 0.65rem;
+    padding: 0.15rem 1rem 0.15rem 0.35rem;
+    min-width: 0;
+    width: 0;
+    flex: 1 1 0;
+    height: 26px;
+    background-size: 9px;
+    background-position: right 0.35rem center;
+  }
+
+  /* Detailed metrics */
+  .detailed-metrics-panel {
+    padding: 0.75rem;
+    border-radius: 8px;
+  }
+  
+  .detailed-metrics-header {
+    margin-bottom: 0.75rem;
+    padding-bottom: 0.5rem;
+  }
+  
+  .detailed-metrics-icon {
+    font-size: 0.95rem;
+  }
+  
+  .detailed-metrics-title {
+    font-size: 0.9rem;
+  }
+  
+  .detailed-metrics-grid {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
+  
+  .detailed-metric-col {
+    gap: 0.25rem;
+  }
+  
+  .detailed-metric-label {
+    font-size: 0.62rem;
+  }
+  
+  .detailed-metric-value {
+    font-size: 1.1rem;
+  }
+  
+  .detailed-metric-bar-wrapper {
+    height: 5px;
+  }
+  
+  .detailed-metric-desc {
+    font-size: 0.62rem;
+  }
+
+  .metric-value {
+    font-size: 1.1rem;
+  }
+
+  .metric-description {
+    font-size: 0.7rem;
+  }
+
+  /* Footer */
+  .footer-note {
+    padding: 0.625rem 0.875rem;
+    border-radius: 7px;
+    border-left-width: 2px;
+    font-size: 0.72rem;
+    line-height: 1.35;
+  }
+}
       `}</style>
     </div>
   );

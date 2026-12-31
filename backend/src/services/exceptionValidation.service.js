@@ -1,7 +1,9 @@
 const TimetableSlot = require("../models/timetableSlot.model");
+const Timetable = require("../models/timetable.model");
 const TimetableException = require("../models/timetableException.model");
 const Leave = require("../models/leave.model");
 const { parseLocalDateSafe } = require("../utils/date.utils");
+const { normalizeWeekStartDate } = require("../utils/timetableWeek.util");
 
 
 /**
@@ -14,9 +16,118 @@ const { parseLocalDateSafe } = require("../utils/date.utils");
  */
 
 /* =========================================================
+   FIND TEACHER CONFLICT SLOT
+   Finds a conflicting TimetableSlot (returns the slot or null)
+   where the SAME teacher is double-booked on the same day/time,
+   scoped to the SAME active academic context.
+
+   Academic context mirrors the Timetable unique index + the
+   createTimetable / unarchive rules: college_id + semester +
+   academicYear, restricted to DRAFT/PUBLISHED timetables.
+
+   Division, course_id and department_id are intentionally NOT
+   conflict boundaries (a teacher cannot be in two rooms at once).
+
+   ARCHIVED timetables are excluded via the active-status filter
+   (status IN [DRAFT, PUBLISHED]), not as a bare
+   "status !== ARCHIVED" hack. semester + academicYear additionally
+   exclude different teaching periods (e.g. archived Semester 1
+   must not block current Semester 2).
+
+   NOTE: semester / academicYear / status live on Timetable, not on
+   TimetableSlot, so the parent Timetable is looked up to apply them.
+========================================================= */
+async function findTeacherConflictSlot({
+  collegeId,
+  teacherId,
+  day,
+  startTime,
+  endTime,
+  academicYear,
+  semester,
+  excludeSlotId = null,
+  weekStartDate = null,
+}) {
+  const slotQuery = {
+    college_id: collegeId,
+    teacher_id: teacherId,
+    day,
+    $expr: {
+      $and: [
+        { $lt: ["$startTime", endTime] },
+        { $gt: ["$endTime", startTime] },
+      ],
+    },
+  };
+
+  if (excludeSlotId) {
+    slotQuery._id = { $ne: excludeSlotId };
+  }
+
+  // 1️⃣ Candidate overlapping slots for this teacher/day/time (tenant-isolated).
+  //    find() auto-casts string ObjectIds, unlike aggregation $match.
+  const candidateSlots = await TimetableSlot.find(slotQuery).select(
+    "timetable_id weekStartDate",
+  );
+  if (candidateSlots.length === 0) return null;
+
+  // 2️⃣ Keep only those whose parent Timetable shares the SAME academic
+  //    context (semester + academicYear) AND is ACTIVE (DRAFT/PUBLISHED).
+  const timetableIds = [
+    ...new Set(candidateSlots.map((s) => s.timetable_id)),
+  ];
+
+  const matchingTimetables = await Timetable.find({
+    _id: { $in: timetableIds },
+    college_id: collegeId,
+    academicYear,
+    semester,
+    status: { $in: ["DRAFT", "PUBLISHED"] },
+  });
+
+  const ttList = Array.isArray(matchingTimetables)
+    ? matchingTimetables
+    : matchingTimetables
+      ? [matchingTimetables]
+      : [];
+  if (ttList.length === 0) return null;
+
+  const targetWeek = normalizeWeekStartDate(weekStartDate);
+  const ttById = new Map(ttList.map((tt) => [String(tt._id), tt]));
+
+  // 3️⃣ When checking a specific week, ignore slots belonging solely to OTHER weeks
+  //    (or legacy slots for timetables where targetWeek has already been customized).
+  for (const candidate of candidateSlots) {
+    const tt = ttById.get(String(candidate.timetable_id));
+    if (!tt) continue;
+
+    if (!targetWeek) {
+      return candidate;
+    }
+
+    if (candidate.weekStartDate) {
+      if (candidate.weekStartDate === targetWeek) {
+        return candidate;
+      }
+      continue;
+    }
+
+    const customWeeks = Array.isArray(tt.customizedWeeks) ? tt.customizedWeeks : [];
+    if (!customWeeks.includes(targetWeek)) {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+exports.findTeacherConflictSlot = findTeacherConflictSlot;
+
+/* =========================================================
    CHECK TEACHER CONFLICT
-   Checks if a teacher is already assigned to another class
-   on the same date and time
+   Checks if a teacher is already assigned to another class on
+   the same date and time, within the same active academic
+   context (academicYear + semester). Returns boolean.
 ========================================================= */
 exports.checkTeacherConflict = async (
   teacherId,
@@ -24,6 +135,8 @@ exports.checkTeacherConflict = async (
   startTime,
   endTime,
   collegeId,
+  academicYear,
+  semester,
 ) => {
   try {
     const dateObj = parseLocalDateSafe(date);
@@ -31,17 +144,16 @@ exports.checkTeacherConflict = async (
       .toLocaleDateString("en-US", { weekday: "short" })
       .toUpperCase();
 
-    // Check regular timetable slots
-    const slotConflict = await TimetableSlot.findOne({
-      college_id: collegeId,
-      teacher_id: teacherId,
+    // Check regular timetable slots (scoped to active academic context and week)
+    const slotConflict = await findTeacherConflictSlot({
+      collegeId,
+      teacherId,
       day: dayName,
-      $expr: {
-        $and: [
-          { $lt: ["$startTime", endTime] },
-          { $gt: ["$endTime", startTime] },
-        ],
-      },
+      startTime,
+      endTime,
+      academicYear,
+      semester,
+      weekStartDate: normalizeWeekStartDate(dateObj),
     });
 
     if (slotConflict) {

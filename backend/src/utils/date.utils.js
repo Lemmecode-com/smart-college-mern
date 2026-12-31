@@ -198,3 +198,45 @@ exports.parseLocalDateSafe = (dateValue) => {
 exports.parseDate = (dateString) => {
   return exports.parseLocalDateSafe(dateString);
 };
+
+const IST_OFFSET_MS = 330 * 60 * 1000;
+const IST_DAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+
+/**
+ * Convert a Date or YYYY-MM-DD / ISO string to its calendar date string in IST (UTC+05:30).
+ * @param {Date|string} dateInput
+ * @returns {string|null} YYYY-MM-DD in IST
+ */
+exports.getISTDateString = (dateInput) => {
+  if (
+    typeof dateInput === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())
+  ) {
+    return dateInput.trim();
+  }
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return null;
+  const ist = new Date(d.getTime() + IST_OFFSET_MS);
+  const year = ist.getUTCFullYear();
+  const month = String(ist.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(ist.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+/**
+ * Get UTC Date bounds [start, end) covering the full IST (UTC+05:30) calendar day.
+ * @param {Date|string} dateInput
+ * @returns {{ istDateStr: string, dayName: string, start: Date, end: Date }|null}
+ */
+exports.getISTDayBounds = (dateInput) => {
+  const istDateStr = exports.getISTDateString(dateInput);
+  if (!istDateStr) return null;
+  const [year, month, day] = istDateStr.split("-").map(Number);
+  const startUtcMs =
+    Date.UTC(year, month - 1, day, 0, 0, 0, 0) - IST_OFFSET_MS;
+  const start = new Date(startUtcMs);
+  const end = new Date(startUtcMs + 24 * 60 * 60 * 1000);
+  const istMidday = new Date(Date.UTC(year, month - 1, day, 12, 0, 0, 0));
+  const dayName = IST_DAYS[istMidday.getUTCDay()];
+  return { istDateStr, dayName, start, end };
+};

@@ -2,6 +2,7 @@ const router = require("express").Router();
 const auth = require("../middlewares/auth.middleware");
 const role = require("../middlewares/role.middleware");
 const collegeMiddleware = require("../middlewares/college.middleware");
+const studentMiddleware = require("../middlewares/student.middleware");
 
 const {
   createRazorpayOrder,
@@ -9,12 +10,13 @@ const {
   handleRazorpayPaymentFailure,
 } = require("../controllers/razorpay.payment.controller");
 
-// Add college middleware to set req.college_id
+// Add college and student approval middleware to set req.college_id & req.student
 router.post(
   "/create-order",
   auth,
   role("STUDENT"),
   collegeMiddleware,
+  studentMiddleware,
   createRazorpayOrder,
 );
 
@@ -23,6 +25,7 @@ router.post(
   auth,
   role("STUDENT"),
   collegeMiddleware,
+  studentMiddleware,
   verifyRazorpayPayment,
 );
 
@@ -31,6 +34,7 @@ router.post(
   auth,
   role("STUDENT"),
   collegeMiddleware,
+  studentMiddleware,
   handleRazorpayPaymentFailure,
 );
 

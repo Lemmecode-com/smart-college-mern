@@ -1,0 +1,73 @@
+.registration-link-page {
+  box-sizing: border-box;
+  display: flex;
+  min-height: 100vh;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: linear-gradient(145deg, #e8f6fd 0%, #cce8f6 100%);
+}
+
+.registration-link-card {
+  box-sizing: border-box;
+  width: min(100%, 40rem);
+  padding: clamp(1rem, 5vw, 2rem);
+  border: 1px solid #cbd5e1;
+  border-radius: 1rem;
+  background: #fff;
+  color: #0f172a;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.12);
+}
+
+.registration-link-card h1 {
+  margin: 0 0 0.65rem;
+  font-size: 1.35rem;
+}
+
+.registration-link-card p {
+  color: #334155;
+  line-height: 1.55;
+}
+
+.registration-link-card > button {
+  min-height: 2.7rem;
+  padding: 0.65rem 1rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: #0369a1;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.registration-link-card > button:focus-visible {
+  outline: 3px solid #0284c7;
+  outline-offset: 2px;
+}
+
+.registration-link-spinner {
+  width: 2rem;
+  height: 2rem;
+  margin: 0 auto 1rem;
+  border: 3px solid #bae6fd;
+  border-top-color: #0369a1;
+  border-radius: 50%;
+  animation: registration-link-spin 0.8s linear infinite;
+}
+
+@keyframes registration-link-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 375px) {
+  .registration-link-page {
+    padding: 0.65rem;
+  }
+
+  .registration-link-card {
+    border-radius: 0.75rem;
+  }
+}

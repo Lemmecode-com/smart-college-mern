@@ -32,6 +32,12 @@ const departmentSchema = new mongoose.Schema(
       default: "ACTIVE"
     },
 
+    isActive: {
+      type: Boolean,
+      default: true,
+      index: true
+    },
+
     hod_id: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Teacher",
@@ -50,12 +56,22 @@ const departmentSchema = new mongoose.Schema(
 
     sanctionedFacultyCount: {
       type: Number,
-      required: true
+      required: true,
+      min: [0, "Sanctioned Faculty Count cannot be negative"],
+      validate: {
+        validator: Number.isInteger,
+        message: "Sanctioned Faculty Count must be a whole number"
+      }
     },
 
     sanctionedStudentIntake: {
       type: Number,
-      required: true
+      required: true,
+      min: [0, "Sanctioned Student Intake cannot be negative"],
+      validate: {
+        validator: Number.isInteger,
+        message: "Sanctioned Student Intake must be a whole number"
+      }
     },
 
     createdBy: {

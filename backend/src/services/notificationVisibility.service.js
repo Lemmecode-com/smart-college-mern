@@ -19,6 +19,18 @@ const getExpiryCondition = () => ({
   ],
 });
 
+/**
+ * Enforces explicit role-level audience restriction when `targetRoles` is set.
+ * Notifications without `targetRoles` (legacy/manual) remain backwards-compatible.
+ */
+const getTargetRolesCondition = (normalizedRole) => ({
+  $or: [
+    { targetRoles: { $exists: false } },
+    { targetRoles: { $size: 0 } },
+    { targetRoles: normalizedRole },
+  ],
+});
+
 const getStudentTargetCondition = ({ userId, studentProfile }) => ({
   $or: [
     { target: "ALL" },
@@ -107,15 +119,50 @@ const getHodScopedTeacherCondition = ({ teacherProfile, userId }) => {
   };
 };
 
+/**
+ * Audiences that genuinely include a COLLEGE_ADMIN / PRINCIPAL recipient.
+ *
+ * Only `ALL` is a college-wide announcement the admin is a member of, and
+ * `INDIVIDUAL` counts only when the admin's own user id is in `target_users`
+ * (handled separately, because it matches on `target_users`, not on `target`).
+ *
+ * Every other audience (STUDENTS, PARENTS, TEACHERS, HOD, DEPARTMENT, COURSE,
+ * SEMESTER) explicitly excludes the admin. This is why a student-targeted fee
+ * deadline notice such as "Fee Payment Deadline Extended" must not surface in
+ * the admin's inbox / unread bell.
+ */
+const ADMIN_INBOX_TARGETS = ["ALL"];
+
 const getNotificationVisibilityQuery = async ({
   collegeId,
   role,
   userId,
   studentProfile = null,
   teacherProfile = null,
+  // Admin only. `true` (default) = management/outbox semantics, the admin sees
+  // every notification they authored. `false` = inbox/bell semantics, the admin
+  // only sees notifications whose audience actually includes them.
+  includeOwnBroadcasts = true,
 }) => {
   const userObjectId = toObjectId(userId, "User ID");
   const normalizedRole = String(role || "").toUpperCase();
+
+  if (normalizedRole === "SUPER_ADMIN") {
+    return {
+      college_id: null,
+      isActive: true,
+      $and: [
+        getExpiryCondition(),
+        {
+          $or: [
+            { target: "SUPER_ADMIN" },
+            { target: "INDIVIDUAL", target_users: userObjectId },
+          ],
+        },
+      ],
+    };
+  }
+
   const baseQuery = {
     college_id: toObjectId(collegeId, "College ID"),
     isActive: true,
@@ -135,6 +182,7 @@ const getNotificationVisibilityQuery = async ({
       ...baseQuery,
       $and: [
         getExpiryCondition(),
+        getTargetRolesCondition(normalizedRole),
         {
           $or: [
             // Explicit individual targeting — no date restriction
@@ -184,14 +232,20 @@ const getNotificationVisibilityQuery = async ({
       ...baseQuery,
       $and: [
         getExpiryCondition(),
+        getTargetRolesCondition(normalizedRole),
         {
           $or: [
             { createdByRole: "COLLEGE_ADMIN", ...teacherTargetCondition },
             { createdByRole: "HOD", ...getHodScopedTeacherCondition({ teacherProfile, userId: userObjectId }) },
             {
+              createdByRole: "SYSTEM",
+              target: "INDIVIDUAL",
+              target_users: userObjectId,
+            },
+            {
               createdByRole: "TEACHER",
               $or: [
-                { createdBy: userObjectId },
+                { createdBy: userObjectId, target: { $ne: "INDIVIDUAL" } },
                 ...(teacherProfile
                   ? [
                       { target: "ALL" },
@@ -229,17 +283,23 @@ const getNotificationVisibilityQuery = async ({
       ...baseQuery,
       $and: [
         getExpiryCondition(),
+        getTargetRolesCondition(normalizedRole),
         {
           $or: [
             { createdByRole: "COLLEGE_ADMIN", $or: adminTargetConditions },
+            {
+              createdByRole: "SYSTEM",
+              target: "INDIVIDUAL",
+              target_users: userObjectId,
+            },
             {
               createdByRole: "TEACHER",
               target: "INDIVIDUAL",
               target_users: userObjectId,
             },
-            // Own HOD notifications (HOD-created by this user). These are already
-            // department-scoped at creation time, so no extra dept filter needed.
-            { createdByRole: "HOD", createdBy: userObjectId },
+            // Own HOD notifications (HOD-created broadcasts by this user).
+            // INDIVIDUAL workflow notifications addressed to someone else do not echo.
+            { createdByRole: "HOD", createdBy: userObjectId, target: { $ne: "INDIVIDUAL" } },
             // HOD-created broadcasts from the same department (other HODs in the
             // same dept, or dept-scoped HOD-target notifications).
             ...(teacherProfile
@@ -261,12 +321,143 @@ const getNotificationVisibilityQuery = async ({
     };
   }
 
-  if (normalizedRole === "COLLEGE_ADMIN" || normalizedRole === "PRINCIPAL") {
+  if (normalizedRole === "COLLEGE_ADMIN") {
+    // An admin sees their own broadcasts in the management/outbox view, plus any
+    // INDIVIDUAL notification that explicitly addresses them. INDIVIDUAL
+    // notifications addressed to somebody else (e.g. a single student) are NOT
+    // echoed back to the sender — being the creator is not the same as being
+    // a recipient.
+    //
+    // Inbox/bell mode (includeOwnBroadcasts: false) additionally drops the
+    // author's own non-ALL broadcasts, because audiences such as STUDENTS,
+    // PARENTS, TEACHERS, HOD, DEPARTMENT, COURSE and SEMESTER do not contain
+    // the admin. Without this, an admin-authored student-only fee deadline
+    // notice was returned by the bell and the unread count.
+    const ownBroadcastTargetCondition = includeOwnBroadcasts
+      ? { $ne: "INDIVIDUAL" }
+      : { $in: ADMIN_INBOX_TARGETS };
+
+    const adminVisibility = {
+      $or: [
+        {
+          createdByRole: "COLLEGE_ADMIN",
+          createdBy: userObjectId,
+          target: ownBroadcastTargetCondition,
+        },
+        {
+          createdByRole: "COLLEGE_ADMIN",
+          target: "INDIVIDUAL",
+          target_users: userObjectId,
+        },
+        // Step 8A: SYSTEM enquiry alerts explicitly addressed to this admin.
+        {
+          createdByRole: "SYSTEM",
+          type: "ENQUIRY",
+          target: "INDIVIDUAL",
+          target_users: userObjectId,
+        },
+        {
+          createdByRole: "TEACHER",
+          $or: [
+            { target: { $ne: "INDIVIDUAL" } },
+            { target: "INDIVIDUAL", target_users: userObjectId },
+          ],
+        },
+      ],
+    };
+
+    // Expired notifications must never linger in the admin inbox / unread count.
+    // The management/outbox view intentionally keeps its existing behaviour.
     return {
       ...baseQuery,
+      ...(includeOwnBroadcasts
+        ? { $or: adminVisibility.$or }
+        : {
+            $and: [
+              getExpiryCondition(),
+              getTargetRolesCondition(normalizedRole),
+              adminVisibility,
+            ],
+          }),
+    };
+  }
+
+  if (normalizedRole === "PRINCIPAL") {
+    // Principal has read-only college oversight: receives college-wide ALL
+    // announcements from COLLEGE_ADMIN, INDIVIDUAL / SYSTEM alerts addressed
+    // directly to them, and TEACHER notices — while student-only, parent-only,
+    // or department/course/semester-only broadcasts remain excluded.
+    const principalVisibility = {
       $or: [
-        { createdByRole: "COLLEGE_ADMIN", createdBy: userObjectId },
-        { createdByRole: "TEACHER" },
+        {
+          createdByRole: "COLLEGE_ADMIN",
+          target: "ALL",
+        },
+        {
+          createdByRole: "COLLEGE_ADMIN",
+          target: "INDIVIDUAL",
+          target_users: userObjectId,
+        },
+        {
+          createdByRole: "SYSTEM",
+          target: "INDIVIDUAL",
+          target_users: userObjectId,
+        },
+        {
+          createdByRole: "TEACHER",
+          $or: [
+            { target: { $ne: "INDIVIDUAL" } },
+            { target: "INDIVIDUAL", target_users: userObjectId },
+          ],
+        },
+      ],
+    };
+
+    return {
+      ...baseQuery,
+      $and: [
+        getExpiryCondition(),
+        getTargetRolesCondition(normalizedRole),
+        principalVisibility,
+      ],
+    };
+  }
+
+  if (normalizedRole === "ACCOUNTANT" || normalizedRole === "EXAM_COORDINATOR") {
+    // Accountants and Exam Coordinators receive INDIVIDUAL alerts explicitly
+    // addressed to them (such as SYSTEM urgent registration payment dispute /
+    // mismatch alerts for ACCOUNTANT) plus college-wide ALL announcements.
+    return {
+      ...baseQuery,
+      $and: [
+        getExpiryCondition(),
+        getTargetRolesCondition(normalizedRole),
+        {
+          $or: [
+            { target: "INDIVIDUAL", target_users: userObjectId },
+            { createdByRole: "COLLEGE_ADMIN", target: "ALL" },
+          ],
+        },
+      ],
+    };
+  }
+
+  if (normalizedRole === "ADMISSION_OFFICER") {
+    // Step 8A (minimal, additive): admission officers may only see the
+    // SYSTEM enquiry alerts explicitly addressed to them. Every other
+    // role/behaviour is unchanged; the caller still scopes by college_id
+    // (baseQuery) and by this user's id (target_users).
+    return {
+      ...baseQuery,
+      $and: [
+        getExpiryCondition(),
+        getTargetRolesCondition(normalizedRole),
+        {
+          createdByRole: "SYSTEM",
+          type: "ENQUIRY",
+          target: "INDIVIDUAL",
+          target_users: userObjectId,
+        },
       ],
     };
   }
@@ -309,6 +500,7 @@ const getNotificationVisibilityQuery = async ({
       ...baseQuery,
       $and: [
         getExpiryCondition(),
+        getTargetRolesCondition(normalizedRole),
         {
           $or: [
             // COLLEGE_ADMIN & TEACHER: college-wide per target rules (via linked students)

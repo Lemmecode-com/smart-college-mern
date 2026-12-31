@@ -14,6 +14,7 @@ const {
 } = require("./email.service");
 const securityAuditService = require("./securityAudit.service");
 const { validateEmail } = require("../utils/validators");
+const normalizeEmail = require("../utils/normalizeEmail");
 
 /**
  * COLLEGE OFFICIAL EMAIL CHANGE SERVICE
@@ -49,7 +50,7 @@ exports.requestCollegeEmailChange = async (req, res, next) => {
     const authUser = req.user; // from JWT — never trust client
     const collegeId = req.college_id;
 
-    const normalizedNewEmail = newEmail.toLowerCase().trim();
+    const normalizedNewEmail = normalizeEmail(newEmail);
 
     // --- Validate email format ---
     if (!normalizedNewEmail || !validateEmail(normalizedNewEmail)) {
@@ -70,7 +71,7 @@ exports.requestCollegeEmailChange = async (req, res, next) => {
       });
     }
 
-    const currentCollegeEmail = college.email.toLowerCase().trim();
+    const currentCollegeEmail = normalizeEmail(college.email);
 
     // --- Reject same email ---
     if (normalizedNewEmail === currentCollegeEmail) {
@@ -227,7 +228,7 @@ exports.verifyCollegeEmailChange = async (req, res, next) => {
     const authUser = req.user;
     const collegeId = req.college_id;
 
-    const normalizedNewEmail = newEmail.toLowerCase().trim();
+    const normalizedNewEmail = normalizeEmail(newEmail);
 
     // --- Verify OTP (handles expiry, failedAttempts, maxAttempts) ---
     const otpResult = await verifyOTP(normalizedNewEmail, otp);
@@ -280,7 +281,7 @@ exports.verifyCollegeEmailChange = async (req, res, next) => {
       });
     }
 
-    const oldEmail = college.email.toLowerCase().trim();
+    const oldEmail = normalizeEmail(college.email);
 
     // --- Start MongoDB transaction ---
     session = await College.startSession();

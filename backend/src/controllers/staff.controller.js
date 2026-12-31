@@ -14,11 +14,45 @@ const STAFF_ROLES = [
   ROLE.ADMISSION_OFFICER,
   ROLE.EXAM_COORDINATOR,
   ROLE.PLATFORM_SUPPORT,
+  ROLE.TEACHER,
 ];
+exports.STAFF_ROLES = STAFF_ROLES;
 const AuditService = require("../services/auditLog.service");
 const securityAuditService = require("../services/securityAudit.service");
 const { sendStaffCredentialsEmail, sendEmailChangedNotification } = require("../services/email.service");
 const { validateAge, ageValidatorMessage } = require("../utils/validators");
+const teacherCreationService = require("../services/teacherCreation.service");
+const teacherSubjectAssignmentService = require("../services/teacherSubjectAssignment.service");
+const normalizeEmail = require("../utils/normalizeEmail");
+
+const parseSubjectIdList = (subjectIds, legacySubjectId = null) => {
+  const raw =
+    subjectIds !== undefined && subjectIds !== null
+      ? subjectIds
+      : legacySubjectId;
+
+  let list = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === "string") {
+    list = raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  } else if (raw) {
+    list = [raw];
+  }
+
+  const seen = new Set();
+  const deduped = [];
+  for (const id of list) {
+    const str = String(id || "").trim();
+    if (!str || seen.has(str)) continue;
+    seen.add(str);
+    deduped.push(str);
+  }
+  return deduped;
+};
 
 /**
  * Generate a random temporary password
@@ -41,12 +75,14 @@ const generateTempPassword = (length = 10) => {
       // Only COLLEGE_ADMIN can access this endpoint (enforced by middleware)
       const {
         name,
-        email,
+        email: rawEmail,
         role,
         departmentId,
         // Teaching assignment fields (optional, for HOD)
         courseId,
         subjectId,
+        // Subject assignment fields (optional, for TEACHER — multiple subjects)
+        subjectIds,
         // Extended profile fields (optional)
         mobileNumber,
         designation,
@@ -67,6 +103,7 @@ const generateTempPassword = (length = 10) => {
       } = req.body;
 
      // Validate required fields
+     const email = normalizeEmail(rawEmail);
      if (!name || !email || !role) {
        return next(new AppError("Name, email, and role are required", 400, "MISSING_FIELDS"));
      }
@@ -78,11 +115,13 @@ const generateTempPassword = (length = 10) => {
 
       // ─── HOD Teaching Assignment Validation ───
       let validatedCourseId = null;
-      let validatedSubjectId = null;
+      let validatedHodSubjectIds = [];
 
       if (role === "HOD") {
+        const requestedHodSubjectIds = parseSubjectIdList(subjectIds, subjectId);
+
         // Subject requires Course
-        if (subjectId && !courseId) {
+        if (requestedHodSubjectIds.length > 0 && !courseId) {
           return next(new AppError(
             "Please select a course before assigning a subject.",
             400,
@@ -110,28 +149,100 @@ const generateTempPassword = (length = 10) => {
           validatedCourseId = courseId;
         }
 
-        // Validate Subject belongs to selected Course
-        if (subjectId) {
+        // Validate every Subject belongs to selected Course, Department, College, is ACTIVE, and unassigned
+        if (requestedHodSubjectIds.length > 0) {
           const Subject = require("../models/subject.model");
-          const subject = await Subject.findOne({
-            _id: subjectId,
-            course_id: courseId,
-            college_id: req.user.college_id,
-          });
+          for (const subjId of requestedHodSubjectIds) {
+            const subject = await Subject.findOne({
+              _id: subjId,
+              course_id: courseId,
+              college_id: req.user.college_id,
+            });
 
-          if (!subject) {
-            return next(new AppError(
-              "Selected subject does not belong to the selected course",
-              400,
-              "SUBJECT_NOT_IN_COURSE"
-            ));
+            if (!subject) {
+              return next(new AppError(
+                "Selected subject does not belong to the selected course",
+                400,
+                "SUBJECT_NOT_IN_COURSE"
+              ));
+            }
+
+            if (
+              subject.department_id &&
+              subject.department_id.toString() !== departmentId.toString()
+            ) {
+              return next(new AppError(
+                "Selected subject does not belong to this department",
+                400,
+                "SUBJECT_NOT_IN_DEPARTMENT"
+              ));
+            }
+
+            if (subject.status !== "ACTIVE") {
+              return next(new AppError(
+                "One or more selected subjects are inactive",
+                400,
+                "SUBJECT_INACTIVE"
+              ));
+            }
+
+            if (subject.teacher_id) {
+              return next(new AppError(
+                `Subject "${subject.name}" is already assigned to another teacher`,
+                409,
+                "SUBJECT_ALREADY_ASSIGNED"
+              ));
+            }
+
+            validatedHodSubjectIds.push(subjId);
           }
-
-          validatedSubjectId = subjectId;
         }
       }
 
-    // Validate role: must be a staff role that COLLEGE_ADMIN can create
+      // ─── TEACHER Subject Assignment Validation ───
+      // Subjects are optional for TEACHER role. When provided, each subject
+      // is pre-validated (existence, college, ACTIVE status, department, course)
+      // before the Teacher transaction begins, so we fail early and never
+      // create a partially-configured Teacher.
+      let validatedSubjectIds = [];
+
+      if (role === "TEACHER" && subjectIds) {
+        const Subject = require("../models/subject.model");
+
+        // subjectIds may arrive as a string (single), an array, or comma-separated
+        let subjectIdList;
+        if (Array.isArray(subjectIds)) {
+          subjectIdList = subjectIds;
+        } else if (typeof subjectIds === "string") {
+          subjectIdList = subjectIds.split(",").map((s) => s.trim()).filter(Boolean);
+        } else {
+          subjectIdList = [];
+        }
+
+        if (subjectIdList.length > 0) {
+          for (const subjId of subjectIdList) {
+            const subject = await Subject.findOne({
+              _id: subjId,
+              college_id: req.user.college_id,
+              status: "ACTIVE",
+              department_id: departmentId,
+              course_id: courseId,
+            });
+
+            if (!subject) {
+              return next(new AppError(
+                "One or more selected subjects are invalid, inactive, or do not belong to the selected department/course",
+                400,
+                "INVALID_SUBJECT"
+              ));
+            }
+
+            validatedSubjectIds.push(subjId);
+          }
+        }
+      }
+
+      // Validate role: must be a staff role that COLLEGE_ADMIN can create
     const allowedRoles = [
       ROLE.ACCOUNTANT,
       ROLE.ADMISSION_OFFICER,
@@ -139,6 +250,7 @@ const generateTempPassword = (length = 10) => {
       ROLE.HOD,
       ROLE.EXAM_COORDINATOR,
       ROLE.PLATFORM_SUPPORT,
+      ROLE.TEACHER,
       // Note: ROLE.PARENT_GUARDIAN removed - parents are created automatically during student approval
     ];
 
@@ -167,8 +279,8 @@ const generateTempPassword = (length = 10) => {
       return next(new AppError("A user with this email already exists", 409, "EMAIL_EXISTS"));
     }
 
-    // For HOD role, check if a Teacher record with this email already exists
-    if (role === "HOD") {
+    // For HOD or TEACHER role, check if a Teacher record with this email already exists
+    if (role === "HOD" || role === "TEACHER") {
       const existingTeacher = await Teacher.findOne({ email });
       if (existingTeacher) {
         return next(new AppError(
@@ -178,8 +290,10 @@ const generateTempPassword = (length = 10) => {
           "EMAIL_EXISTS_IN_TEACHER"
         ));
       }
+    }
 
-      // For HOD role, check if department already has an HOD
+    // For HOD role, check if department already has an HOD
+    if (role === "HOD") {
       const departmentWithHod = await Department.findOne({
         _id: departmentId,
         college_id: req.user.college_id,
@@ -195,21 +309,7 @@ const generateTempPassword = (length = 10) => {
       }
     }
 
-    // Generate temporary password (plaintext - will be auto-hashed by User.pre-save hook)
-    const tempPassword = generateTempPassword(12);
-
-    // Generate a unique employee ID for the HOD's Teacher record
-    const generateEmployeeId = async (collegeId) => {
-      let empId;
-      let exists = true;
-      let counter = 1;
-      while (exists) {
-        empId = `EMP-${Date.now().toString().slice(-6)}-${String(counter).padStart(3, '0')}`;
-        exists = await Teacher.exists({ college_id: collegeId, employeeId: empId });
-        counter++;
-      }
-      return empId;
-    };
+    let tempPassword = generateTempPassword(12);
 
     // Start transaction — create User, StaffProfile, and (for HOD) Teacher together.
     // Use session.withTransaction() so MongoDB automatically retries the whole
@@ -220,7 +320,7 @@ const generateTempPassword = (length = 10) => {
     try {
       txResult = await session.withTransaction(async () => {
         // Create user - Mongoose pre-save hook will hash the password automatically
-        const user = await User.create(
+        const [user] = await User.create(
           [
             {
               name,
@@ -239,7 +339,7 @@ const generateTempPassword = (length = 10) => {
         const staffProfile = await StaffProfile.create(
           [
             {
-              user_id: user[0]._id,
+              user_id: user._id,
               college_id: req.user.college_id,
               mobileNumber: mobileNumber || "",
               designation: designation || "",
@@ -266,15 +366,16 @@ const generateTempPassword = (length = 10) => {
 
         // If role is HOD, create Teacher record required by hodMiddleware
         if (role === "HOD") {
-          const employeeId = await generateEmployeeId(req.user.college_id);
-          const teacherPayload = {
-            college_id: req.user.college_id,
-            user_id: user[0]._id,
-            department_id: departmentId,
-            courses: validatedCourseId ? [validatedCourseId] : [],
+          const employeeId = await teacherCreationService.generateUniqueEmployeeId(req.user.college_id);
+
+          const hodTeacherPayload = {
+            collegeId: req.user.college_id,
+            userId: user._id,
             name,
             email,
-            employeeId,
+            role: "HOD",
+            departmentId: departmentId,
+            courses: validatedCourseId ? [validatedCourseId] : [],
             designation: designation || "Head of Department",
             qualification: qualification || "Not Specified",
             experienceYears: parseInt(experienceYears) || 0,
@@ -287,32 +388,68 @@ const generateTempPassword = (length = 10) => {
             employmentType: employmentType || "FULL_TIME",
             mobileNumber: mobileNumber || "",
             joiningDate: joiningDate || null,
+            files: {},
+            employeeId,
+            sendCredentialsEmail: false,
+            validateDuplicateTeacherEmail: true,
+            session,
           };
 
-          if (gender) teacherPayload.gender = gender;
-          if (bloodGroup) teacherPayload.bloodGroup = bloodGroup;
+          if (gender) {
+            hodTeacherPayload.gender = gender;
+          }
+          if (bloodGroup) {
+            hodTeacherPayload.bloodGroup = bloodGroup;
+          }
 
-          teacher = await Teacher.create(
-            [teacherPayload],
-            { session }
-          );
+          const result = await teacherCreationService.createTeacher(hodTeacherPayload);
+
+          teacher = result.teacher;
+          if (result.temporaryPassword) tempPassword = result.temporaryPassword;
 
           // Assign teacher's _id as HOD of the department (Teacher._id, NOT User._id)
           await Department.findByIdAndUpdate(
             departmentId,
-            { hod_id: teacher[0]._id },
+             { hod_id: teacher._id },
             { session, new: true }
           );
+        }
 
-          // Assign subject to the new HOD teacher if provided
-          if (validatedSubjectId) {
-            const Subject = require("../models/subject.model");
-            await Subject.findOneAndUpdate(
-              { _id: validatedSubjectId, college_id: req.user.college_id },
-              { teacher_id: teacher[0]._id },
-              { session, new: true }
-            );
-          }
+        // If role is TEACHER, create Teacher record
+        if (role === "TEACHER") {
+          const employeeId = await teacherCreationService.generateUniqueEmployeeId(req.user.college_id);
+
+          const result = await teacherCreationService.createTeacher({
+            collegeId: req.user.college_id,
+            userId: user._id,
+            name,
+            email,
+            role: "TEACHER",
+            departmentId: departmentId,
+            courses: courseId ? [courseId] : [],
+            designation: designation || "",
+            qualification: qualification || "",
+            experienceYears: parseInt(experienceYears) || 0,
+            createdBy: req.user.id,
+            dateOfBirth: dateOfBirth || null,
+            address: address || "",
+            city: city || "",
+            state: state || "",
+            pincode: pincode || "",
+            employmentType: employmentType || "FULL_TIME",
+            mobileNumber: mobileNumber || "",
+            joiningDate: joiningDate || null,
+            gender: gender || "",
+            bloodGroup: bloodGroup || "",
+files: req.files || {},
+          employeeId,
+          sendCredentialsEmail: false,
+          validateDuplicateTeacherEmail: true,
+          session,
+          });
+
+          teacher = result.teacher;
+          if (result.temporaryPassword) tempPassword = result.temporaryPassword;
         }
 
         return { user, teacher };
@@ -325,18 +462,43 @@ const generateTempPassword = (length = 10) => {
 
     const { user, teacher } = txResult;
 
+    // ─── TEACHER & HOD Subject Assignment ───
+    // After the Teacher is successfully created (transaction committed),
+    // assign the pre-validated subjects using the existing assignment service.
+    // This keeps Subject.teacher_id and Teacher.subjects[] synchronized.
+    const subjectsToAssign =
+      role === "HOD" ? validatedHodSubjectIds : validatedSubjectIds;
+    let subjectAssignmentResult = null;
+    if ((role === "TEACHER" || role === "HOD") && teacher && subjectsToAssign.length > 0) {
+      try {
+        subjectAssignmentResult = await teacherSubjectAssignmentService.bulkAssignSubjects(
+          teacher._id,
+          subjectsToAssign,
+          req.user.college_id,
+        );
+        if (subjectAssignmentResult.errors && subjectAssignmentResult.errors.length > 0) {
+          console.error(
+            `Subject assignment had errors for new ${role}:`,
+            subjectAssignmentResult.errors.map((e) => e.message).join("; "),
+          );
+        }
+      } catch (assignErr) {
+        console.error(`Subject assignment failed for new ${role}:`, assignErr.message);
+      }
+    }
+
     const staffName = name;
     let employeeIdForAudit = null;
     let departmentIdForAudit = null;
 
-    if (role === "HOD") {
+    if (role === "HOD" || role === "TEACHER") {
       departmentIdForAudit = departmentId;
-      employeeIdForAudit = teacher[0].employeeId;
+      employeeIdForAudit = teacher.employeeId;
     }
 
     AuditService.logStaffCreated(
       req.user,
-      user[0],
+      user,
       role,
       departmentIdForAudit,
       employeeIdForAudit,
@@ -360,8 +522,8 @@ const generateTempPassword = (length = 10) => {
         statusCode: 201,
         metadata: {
           action: "CREATE_STAFF",
-          newUserId: user[0]._id,
-          newUserEmail: user[0].email,
+          newUserId: user._id,
+          newUserEmail: user.email,
           newUserRole: role,
           departmentId: departmentIdForAudit,
           employeeId: employeeIdForAudit,
@@ -386,23 +548,32 @@ const generateTempPassword = (length = 10) => {
       ? "Staff account created. Credentials sent via email."
       : "Staff account created. Email delivery failed - please share the temporary password manually.";
 
-    res.status(201).json({
-      success: true,
-      message,
-      emailDelivered: emailResult.success,
-      emailError: emailResult.success ? null : (emailResult.error || "SMTP not configured"),
-      data: {
-        user: {
-          id: user[0]._id,
-          name: user[0].name,
-          email: user[0].email,
-          role: user[0].role,
-          college_id: user[0].college_id,
-        },
-        teacher: teacher ? { id: teacher[0]._id, employeeId: teacher[0].employeeId } : null,
-        temporaryPassword: tempPassword, // shown only once
-      },
-    });
+     res.status(201).json({
+       success: true,
+       message,
+       emailDelivered: emailResult.success,
+       emailError: emailResult.success ? null : (emailResult.error || "SMTP not configured"),
+       data: {
+         user: {
+           id: user._id,
+           name: user.name,
+           email: user.email,
+           role: user.role,
+           college_id: user.college_id,
+         },
+         teacher: teacher ? {
+           id: teacher._id,
+           employeeId: teacher.employeeId,
+           subjectsAssigned: subjectAssignmentResult
+             ? (subjectAssignmentResult.results?.length ?? subjectAssignmentResult.assigned ?? 0)
+             : 0,
+           subjectAssignmentErrors: subjectAssignmentResult && subjectAssignmentResult.errors?.length > 0
+             ? subjectAssignmentResult.errors
+             : undefined,
+         } : null,
+         temporaryPassword: tempPassword, // shown only once
+       },
+     });
   } catch (error) {
     next(error);
   }
@@ -722,6 +893,17 @@ exports.updateStaffProfile = async (req, res, next) => {
             "ROLE_ASSIGN_FORBIDDEN"
           ));
         }
+
+        // Block promotion TO HOD for non-HOD users
+        const isCurrentlyHOD = previousRole === "HOD";
+        const isPromotingToHOD = userFields.role === "HOD";
+        if (!isCurrentlyHOD && isPromotingToHOD) {
+          return next(new AppError(
+            "HOD role can only be assigned during Staff Creation.",
+            400,
+            "HOD_ROLE_ASSIGN_NOT_ALLOWED"
+          ));
+        }
       }
 
       // ─── Joining date validation ───
@@ -733,6 +915,40 @@ exports.updateStaffProfile = async (req, res, next) => {
         await User.findByIdAndUpdate(id, userFields, { session, new: true });
       }
 
+      // Sync Teacher model with updated user & profile fields if teacher exists
+      const Teacher = require("../models/teacher.model");
+      const teacher = await Teacher.findOne({
+        user_id: id,
+        college_id: req.user.college_id,
+      });
+      if (teacher) {
+        const teacherUpdate = {};
+        if (userFields.name) teacherUpdate.name = userFields.name;
+        if (profileFields.designation) teacherUpdate.designation = profileFields.designation;
+        if (profileFields.qualification) teacherUpdate.qualification = profileFields.qualification;
+        if (profileFields.experienceYears !== undefined && profileFields.experienceYears !== "") {
+          teacherUpdate.experienceYears = Number(profileFields.experienceYears);
+        }
+        if (profileFields.mobileNumber !== undefined) teacherUpdate.mobileNumber = profileFields.mobileNumber;
+        if (profileFields.gender) teacherUpdate.gender = profileFields.gender;
+        if (profileFields.bloodGroup) teacherUpdate.bloodGroup = profileFields.bloodGroup;
+        if (profileFields.dateOfBirth) teacherUpdate.dateOfBirth = profileFields.dateOfBirth;
+        if (profileFields.address !== undefined) teacherUpdate.address = profileFields.address;
+        if (profileFields.city !== undefined) teacherUpdate.city = profileFields.city;
+        if (profileFields.state !== undefined) teacherUpdate.state = profileFields.state;
+        if (profileFields.pincode !== undefined) teacherUpdate.pincode = profileFields.pincode;
+        if (profileFields.employmentType) teacherUpdate.employmentType = profileFields.employmentType;
+        if (profileFields.joiningDate) teacherUpdate.joiningDate = profileFields.joiningDate;
+
+        if (Object.keys(teacherUpdate).length > 0) {
+          await Teacher.findByIdAndUpdate(
+            teacher._id,
+            teacherUpdate,
+            { session, new: true, runValidators: true }
+          );
+        }
+      }
+
       // Update or create staff profile
       await StaffProfile.findOneAndUpdate(
         { user_id: id, college_id: req.user.college_id },
@@ -741,7 +957,14 @@ exports.updateStaffProfile = async (req, res, next) => {
       );
 
       // ─── HOD Teaching Assignment Update (COLLEGE_ADMIN only) ───
-      if (user.role === "HOD" && req.user.role === ROLE.COLLEGE_ADMIN) {
+      const hasTeachingAssignmentUpdate =
+        "courseId" in updateData ||
+        "subjectIds" in updateData ||
+        "subjectId" in updateData ||
+        "previousSubjectId" in updateData;
+
+      if (user.role === "HOD" && req.user.role === ROLE.COLLEGE_ADMIN && hasTeachingAssignmentUpdate) {
+        const mongoose = require("mongoose");
         const Teacher = require("../models/teacher.model");
         const Course = require("../models/course.model");
         const Subject = require("../models/subject.model");
@@ -752,25 +975,34 @@ exports.updateStaffProfile = async (req, res, next) => {
         });
 
         if (!hodTeacher) {
-          return next(new AppError("HOD teacher record not found", 404, "HOD_TEACHER_NOT_FOUND"));
+          throw new AppError("HOD teacher record not found", 404, "HOD_TEACHER_NOT_FOUND");
         }
 
         const hodDepartmentId = hodTeacher.department_id;
         const incomingCourseId = updateData.courseId;
-        const incomingSubjectId = updateData.subjectId;
+        const hasSubjectIdsField = updateData.subjectIds !== undefined;
+        const hasSubjectIdField = updateData.subjectId !== undefined;
+        const requestedSubjectIds = hasSubjectIdsField
+          ? parseSubjectIdList(updateData.subjectIds)
+          : hasSubjectIdField
+            ? parseSubjectIdList(null, updateData.subjectId)
+            : null;
 
         // Subject requires Course
-        if (incomingSubjectId && !incomingCourseId) {
-          return next(new AppError(
+        if (requestedSubjectIds && requestedSubjectIds.length > 0 && !incomingCourseId) {
+          throw new AppError(
             "Please select a course before assigning a subject.",
             400,
             "SUBJECT_WITHOUT_COURSE"
-          ));
+          );
         }
 
         // Validate Course belongs to HOD's department
         let finalCourseId = null;
         if (incomingCourseId) {
+          if (!mongoose.Types.ObjectId.isValid(incomingCourseId)) {
+            throw new AppError("Invalid course ID", 400, "INVALID_COURSE_ID");
+          }
           const course = await Course.findOne({
             _id: incomingCourseId,
             department_id: hodDepartmentId,
@@ -778,61 +1010,144 @@ exports.updateStaffProfile = async (req, res, next) => {
           });
 
           if (!course) {
-            return next(new AppError(
+            throw new AppError(
               "Selected course does not belong to this department",
               404,
               "COURSE_NOT_IN_DEPARTMENT"
-            ));
+            );
           }
 
           finalCourseId = incomingCourseId;
         }
 
-        // Validate Subject belongs to selected Course
-        let finalSubjectId = null;
-        if (incomingSubjectId) {
+        const currentlyAssignedSubjects = await Subject.find({
+          teacher_id: hodTeacher._id,
+          college_id: req.user.college_id,
+        }).select("_id course_id");
+        const currentAssignedIds = currentlyAssignedSubjects.map((s) => s._id.toString());
+
+        const previousCourseId = hodTeacher.courses?.[0]?.toString() || null;
+        const courseChangedOrCleared =
+          "courseId" in updateData &&
+          String(finalCourseId || "") !== String(previousCourseId || "");
+
+        // Determine target subject IDs after update
+        let targetSubjectIds;
+        if (requestedSubjectIds !== null) {
+          targetSubjectIds = requestedSubjectIds;
+        } else if (courseChangedOrCleared) {
+          // Course changed or cleared without passing subjects -> unassign old course's subjects
+          targetSubjectIds = [];
+        } else {
+          targetSubjectIds = currentAssignedIds;
+        }
+
+        // Legacy previousSubjectId support if provided alongside no subjectIds array
+        if (
+          updateData.previousSubjectId &&
+          !hasSubjectIdsField &&
+          targetSubjectIds.includes(String(updateData.previousSubjectId)) &&
+          String(updateData.previousSubjectId) !== String(updateData.subjectId || "")
+        ) {
+          targetSubjectIds = targetSubjectIds.filter(
+            (sid) => sid !== String(updateData.previousSubjectId),
+          );
+        }
+
+        // Validate every requested subject
+        for (const subjId of targetSubjectIds) {
+          if (!mongoose.Types.ObjectId.isValid(subjId)) {
+            throw new AppError("One or more subjectIds are invalid", 400, "INVALID_SUBJECT");
+          }
+
           const subject = await Subject.findOne({
-            _id: incomingSubjectId,
-            course_id: incomingCourseId,
+            _id: subjId,
+            course_id: finalCourseId,
             college_id: req.user.college_id,
           });
 
           if (!subject) {
-            return next(new AppError(
+            throw new AppError(
               "Selected subject does not belong to the selected course",
               404,
               "SUBJECT_NOT_IN_COURSE"
-            ));
+            );
           }
 
-          finalSubjectId = incomingSubjectId;
+          if (
+            subject.department_id &&
+            subject.department_id.toString() !== hodDepartmentId.toString()
+          ) {
+            throw new AppError(
+              "Selected subject does not belong to this department",
+              400,
+              "SUBJECT_NOT_IN_DEPARTMENT"
+            );
+          }
+
+          if (subject.status !== "ACTIVE") {
+            throw new AppError(
+              "One or more selected subjects are inactive",
+              400,
+              "SUBJECT_INACTIVE"
+            );
+          }
+
+          if (
+            subject.teacher_id &&
+            subject.teacher_id.toString() !== hodTeacher._id.toString()
+          ) {
+            throw new AppError(
+              `Subject "${subject.name}" is already assigned to another teacher`,
+              409,
+              "SUBJECT_ALREADY_ASSIGNED"
+            );
+          }
         }
 
-        // Update Teacher's courses array
+        const currentSet = new Set(currentAssignedIds);
+        const targetSet = new Set(targetSubjectIds.map(String));
+
+        const toRemove = currentAssignedIds.filter((sid) => !targetSet.has(sid));
+        const toAdd = Array.from(targetSet).filter((sid) => !currentSet.has(sid));
+
+        if (toRemove.length > 0) {
+          await Subject.updateMany(
+            {
+              _id: { $in: toRemove },
+              college_id: req.user.college_id,
+              teacher_id: hodTeacher._id,
+            },
+            { $unset: { teacher_id: 1 } },
+            { session }
+          );
+        }
+
+        if (toAdd.length > 0) {
+          await Subject.updateMany(
+            {
+              _id: { $in: toAdd },
+              college_id: req.user.college_id,
+              $or: [
+                { teacher_id: null },
+                { teacher_id: { $exists: false } },
+                { teacher_id: hodTeacher._id },
+              ],
+            },
+            { $set: { teacher_id: hodTeacher._id } },
+            { session }
+          );
+        }
+
+        // Update Teacher's courses and subjects arrays atomically
         await Teacher.findByIdAndUpdate(
           hodTeacher._id,
-          { courses: finalCourseId ? [finalCourseId] : [] },
+          {
+            courses: finalCourseId ? [finalCourseId] : [],
+            subjects: Array.from(targetSet),
+          },
           { session, new: true }
         );
-
-        // Clear previous subject assignment if subject changed or removed
-        const previousSubjectId = updateData.previousSubjectId;
-        if (previousSubjectId && previousSubjectId !== finalSubjectId) {
-          await Subject.findOneAndUpdate(
-            { _id: previousSubjectId, teacher_id: hodTeacher._id },
-            { $unset: { teacher_id: 1 } },
-            { session, new: true }
-          );
-        }
-
-        // Assign new subject if provided
-        if (finalSubjectId) {
-          await Subject.findOneAndUpdate(
-            { _id: finalSubjectId, college_id: req.user.college_id },
-            { teacher_id: hodTeacher._id },
-            { session, new: true }
-          );
-        }
       }
 
       await session.commitTransaction();

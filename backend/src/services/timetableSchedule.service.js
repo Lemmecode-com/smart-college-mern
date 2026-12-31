@@ -8,6 +8,10 @@ const {
 } = require("../utils/date.utils");
 const { cache: scheduleCache } = require("./scheduleCache.service");
 const { getYearLabelForSemester } = require("../utils/yearLabels");
+const {
+  normalizeWeekStartDate,
+  filterSlotsForWeek,
+} = require("../utils/timetableWeek.util");
 
 /**
  * TIMETABLE SCHEDULE SERVICE
@@ -43,6 +47,8 @@ const SLOT_STATUS = {
   RESCHEDULED: "RESCHEDULED",
   EXTRA: "EXTRA",
   HOLIDAY: "HOLIDAY",
+  SPECIAL_EVENT: "SPECIAL_EVENT",
+  EXAM: "EXAM",
   COMPLETED: "COMPLETED",
 };
 
@@ -154,14 +160,46 @@ function sortExceptionsByPriority(exceptions) {
  * @param {Array} slotExceptions - Exceptions for this specific slot
  * @returns {Object} Modified slot with exception metadata
  */
+const DAY_WIDE_EXCEPTION_TYPES = new Set(["HOLIDAY", "SPECIAL_EVENT", "EXAM"]);
+
+function isOrphanedPopulatedSlot(exc) {
+  return (
+    typeof exc?.populated === "function" &&
+    Boolean(exc.populated("slot_id")) &&
+    !exc.slot_id
+  );
+}
+
+function doesExceptionApplyToSlot(exc, slotIdStr) {
+  if (!exc || isOrphanedPopulatedSlot(exc)) return false;
+  if (!exc.slot_id) {
+    return DAY_WIDE_EXCEPTION_TYPES.has(exc.type);
+  }
+  const excSlotId = exc.slot_id._id
+    ? exc.slot_id._id.toString()
+    : exc.slot_id.toString();
+  return Boolean(slotIdStr && excSlotId === String(slotIdStr));
+}
+
 function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
   const dateStr = formatDate(date);
   const allRelevantExceptions = [...dateExceptions, ...slotExceptions];
+  const slotIdStr = slot?._id ? slot._id.toString() : null;
+  const activeSubstituteExceptions = allRelevantExceptions.filter(
+    (exc) =>
+      exc.type === "TEACHER_CHANGE" &&
+      exc.isActive !== false &&
+      (!exc.status || ["APPROVED", "COMPLETED"].includes(exc.status)) &&
+      (!exc.exceptionDate || formatDate(exc.exceptionDate) === dateStr) &&
+      exc.slot_id &&
+      slotIdStr &&
+      (exc.slot_id._id || exc.slot_id).toString() === slotIdStr,
+  );
   const sortedExceptions = sortExceptionsByPriority(allRelevantExceptions);
 
   // Start with base slot
   const resultSlot = {
-    ...slot.toObject(),
+    ...(typeof slot.toObject === "function" ? slot.toObject() : slot),
     exceptionDate: dateStr,
     status: SLOT_STATUS.SCHEDULED,
     exception: null,
@@ -171,23 +209,45 @@ function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
   for (const exc of sortedExceptions) {
     switch (exc.type) {
       case "HOLIDAY":
-        // Holiday overrides everything - slot is cancelled
-        resultSlot.status = SLOT_STATUS.HOLIDAY;
-        resultSlot.exception = {
-          type: "HOLIDAY",
-          reason: exc.reason,
-          approvedBy: exc.approvedBy,
-        };
-        return resultSlot; // Holiday cancels all other processing
-
-      case "CANCELLED":
-        // Check if this exception applies to this specific slot
+        // Apply full-day holiday (!exc.slot_id) or matching single-slot holiday
         if (
           !exc.slot_id ||
-          exc.slot_id._id.toString() === slot._id.toString()
+          (slotIdStr && exc.slot_id._id.toString() === slotIdStr)
+        ) {
+          resultSlot.status = SLOT_STATUS.HOLIDAY;
+          resultSlot.exception = {
+            exceptionId: exc._id,
+            type: "HOLIDAY",
+            reason: exc.reason,
+            approvedBy: exc.approvedBy,
+          };
+          return resultSlot; // Holiday overrides other slot processing
+        }
+        break;
+
+      case "CANCELLED": {
+        // Skip cancelled state only if the linked (or active) substitute TEACHER_CHANGE is present and active
+        const linkedSubstituteId = exc.reassignedExceptionId
+          ? (exc.reassignedExceptionId._id || exc.reassignedExceptionId).toString()
+          : null;
+        const hasValidSubstitute = linkedSubstituteId
+          ? activeSubstituteExceptions.some(
+              (sub) => sub._id && sub._id.toString() === linkedSubstituteId,
+            )
+          : activeSubstituteExceptions.length > 0;
+        if (hasValidSubstitute) {
+          break;
+        }
+        // Check if this exception applies to this specific slot (CANCELLED is always slot-scoped)
+        if (
+          !isOrphanedPopulatedSlot(exc) &&
+          exc.slot_id &&
+          slotIdStr &&
+          (exc.slot_id._id || exc.slot_id).toString() === slotIdStr
         ) {
           resultSlot.status = SLOT_STATUS.CANCELLED;
           resultSlot.exception = {
+            exceptionId: exc._id,
             type: "CANCELLED",
             reason: exc.reason,
             rescheduledTo: exc.rescheduledTo
@@ -197,12 +257,14 @@ function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
           };
         }
         break;
+      }
 
       case "RESCHEDULED":
         // Check if this is the original slot being rescheduled
-        if (exc.slot_id && exc.slot_id._id.toString() === slot._id.toString()) {
+        if (exc.slot_id && slotIdStr && exc.slot_id._id.toString() === slotIdStr) {
           resultSlot.status = SLOT_STATUS.RESCHEDULED;
           resultSlot.exception = {
+            exceptionId: exc._id,
             type: "RESCHEDULED",
             reason: exc.reason,
             rescheduledTo: exc.rescheduledTo
@@ -215,23 +277,33 @@ function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
 
       case "ROOM_CHANGE":
         // Update room for this date
-        if (exc.slot_id && exc.slot_id._id.toString() === slot._id.toString()) {
+        if (exc.slot_id && slotIdStr && exc.slot_id._id.toString() === slotIdStr) {
+          const originalRoom = resultSlot.room;
           resultSlot.room = exc.newRoom || resultSlot.room;
           resultSlot.exception = {
             ...(resultSlot.exception || {}),
+            exceptionId: exc._id,
             type: "ROOM_CHANGE",
             reason: exc.reason,
-            originalRoom: resultSlot.room,
+            originalRoom,
             newRoom: exc.newRoom,
           };
         }
         break;
 
       case "TEACHER_CHANGE":
-        // Update teacher for this date
-        if (exc.slot_id && exc.slot_id._id.toString() === slot._id.toString()) {
+        // Update teacher for this date (restores SCHEDULED status if overriding CANCELLED)
+        if (
+          exc.isActive !== false &&
+          (!exc.status || ["APPROVED", "COMPLETED"].includes(exc.status)) &&
+          exc.slot_id &&
+          slotIdStr &&
+          (exc.slot_id._id || exc.slot_id).toString() === slotIdStr
+        ) {
+          resultSlot.status = SLOT_STATUS.SCHEDULED;
           resultSlot.exception = {
             ...(resultSlot.exception || {}),
+            exceptionId: exc._id,
             type: "TEACHER_CHANGE",
             reason: exc.reason,
             originalTeacher: resultSlot.teacher_id,
@@ -241,6 +313,38 @@ function applyExceptionsToSlot(slot, date, dateExceptions, slotExceptions) {
           if (exc.substituteTeacher) {
             resultSlot.teacher_id = exc.substituteTeacher;
           }
+        }
+        break;
+
+      case "SPECIAL_EVENT":
+        if (
+          !exc.slot_id ||
+          (slotIdStr && exc.slot_id._id.toString() === slotIdStr)
+        ) {
+          resultSlot.status = SLOT_STATUS.SPECIAL_EVENT;
+          resultSlot.exception = {
+            ...(resultSlot.exception || {}),
+            exceptionId: exc._id,
+            type: "SPECIAL_EVENT",
+            reason: exc.reason,
+            approvedBy: exc.approvedBy,
+          };
+        }
+        break;
+
+      case "EXAM":
+        if (
+          !exc.slot_id ||
+          (slotIdStr && exc.slot_id._id.toString() === slotIdStr)
+        ) {
+          resultSlot.status = SLOT_STATUS.EXAM;
+          resultSlot.exception = {
+            ...(resultSlot.exception || {}),
+            exceptionId: exc._id,
+            type: "EXAM",
+            reason: exc.reason,
+            approvedBy: exc.approvedBy,
+          };
         }
         break;
     }
@@ -301,10 +405,11 @@ exports.generateSchedule = async (
   collegeId = null,
 ) => {
   try {
-    // Generate cache key
+    // Generate cache key (keep template-included weekly management view separate)
     const startStr = formatDate(startDate);
     const endStr = formatDate(endDate);
-    const cacheKey = scheduleCache.generateKey(timetableId, startStr, endStr, collegeId || "global");
+    const scopeKey = `${collegeId || "global"}${options?.includeHolidayTemplateSlots ? "_withTemplate" : ""}`;
+    const cacheKey = scheduleCache.generateKey(timetableId, startStr, endStr, scopeKey);
 
     // Check cache first
     let cachedSchedule;
@@ -343,38 +448,12 @@ exports.generateSchedule = async (
     const originalStart = new Date(start);
     const originalEnd = new Date(end);
 
-    // Check if requested range overlaps with timetable dates
-    if (timetable.startDate && timetable.endDate) {
-      const timetableStart = new Date(timetable.startDate);
-      const timetableEnd = new Date(timetable.endDate);
-
-      // If range is completely before timetable start, trim to first week
-      if (end < timetableStart) {
-        // Set to start from timetable start
-        start.setTime(timetableStart.getTime());
-        // Keep the same duration (7 days for a week)
-        const durationMs =
-          new Date(endDate).getTime() - new Date(startDate).getTime();
-        end.setTime(timetableStart.getTime() + durationMs);
-      }
-      // If range is completely after timetable end, trim to last week
-      else if (start > timetableEnd) {
-        // Set to end at timetable end
-        end.setTime(timetableEnd.getTime());
-        // Keep the same duration (7 days for a week)
-        const durationMs =
-          new Date(endDate).getTime() - new Date(startDate).getTime();
-        start.setTime(timetableEnd.getTime() - durationMs);
-      }
-      // Otherwise, just trim to timetable boundaries
-      else {
-        const effectiveStart = start < timetableStart ? timetableStart : start;
-        const effectiveEnd = end > timetableEnd ? timetableEnd : end;
-
-        start.setTime(effectiveStart.getTime());
-        end.setTime(effectiveEnd.getTime());
-      }
-    }
+    const timetableStartLocal = timetable.startDate
+      ? parseLocalDateSafe(timetable.startDate)
+      : null;
+    const timetableEndLocal = timetable.endDate
+      ? parseLocalDateSafe(timetable.endDate)
+      : null;
 
     // 2️⃣ Load all slots for this timetable
     const allSlots = await TimetableSlot.find({
@@ -447,54 +526,83 @@ exports.generateSchedule = async (
     for (const date of dates) {
       const dateStr = formatDate(date);
       const dayName = getDayName(date);
+      const weekSlots = filterSlotsForWeek(
+        allSlots,
+        normalizeWeekStartDate(date),
+        timetable.customizedWeeks,
+      );
       const isWorking = isWorkingDay(date, timetable.workingDays);
       const dateExceptions = exceptionsByDate.get(dateStr) || [];
 
-      // Check if entire day is a holiday
-      const isHoliday = dateExceptions.some((exc) => exc.type === "HOLIDAY");
+      // Check if entire day is a full-day holiday (no slot_id)
+      const fullDayHolidayException = dateExceptions.find(
+        (exc) => exc.type === "HOLIDAY" && !exc.slot_id,
+      );
 
-      if (isHoliday) {
+      if (fullDayHolidayException) {
         holidayCount++;
-        const holidayException = dateExceptions.find(
-          (exc) => exc.type === "HOLIDAY",
-        );
+        const includeTemplateSlots = Boolean(options?.includeHolidayTemplateSlots);
+        const isWithinPeriod =
+          (!timetableStartLocal || date >= timetableStartLocal) &&
+          (!timetableEndLocal || date <= timetableEndLocal);
+
+        const regularSlotsForHoliday =
+          includeTemplateSlots && isWorking && isWithinPeriod
+            ? getSlotsForDay(dayName, weekSlots).map((slot) => {
+                const slotExceptions =
+                  exceptionsBySlot.get(slot._id.toString()) || [];
+                return applyExceptionsToSlot(
+                  slot,
+                  date,
+                  dateExceptions,
+                  slotExceptions,
+                );
+              })
+            : [];
+
+        const syntheticHolidaySlot = {
+          _id: `holiday-${dateStr}`,
+          subject_id: {
+            name: "Holiday",
+            code: "HOLIDAY",
+          },
+          teacher_id: null,
+          room: null,
+          startTime: "00:00",
+          endTime: "23:59",
+          day: dayName,
+          slotType: "HOLIDAY",
+          status: "HOLIDAY",
+          exceptionDate: dateStr,
+          isHolidayOnly: true,
+          exception: {
+            exceptionId: fullDayHolidayException._id,
+            type: "HOLIDAY",
+            reason: fullDayHolidayException?.reason || "Holiday",
+            approvedBy: fullDayHolidayException?.approvedBy,
+            approvedAt: fullDayHolidayException?.approvedAt,
+          },
+        };
 
         scheduleArray.push({
           date: dateStr,
           dayName,
           isWorkingDay: isWorking,
           isHoliday: true,
-          slots: [
-            {
-              _id: `holiday-${dateStr}`,
-              subject_id: {
-                name: "Holiday",
-                code: "HOLIDAY",
-              },
-              teacher_id: null,
-              room: null,
-              startTime: "00:00",
-              endTime: "23:59",
-              day: dayName,
-              slotType: "HOLIDAY",
-              status: "HOLIDAY",
-              exceptionDate: dateStr,
-              isHolidayOnly: true,
-              exception: {
-                type: "HOLIDAY",
-                reason: holidayException?.reason || "Holiday",
-                approvedBy: holidayException?.approvedBy,
-                approvedAt: holidayException?.approvedAt,
-              },
-            },
-          ],
-          holidayReason: holidayException?.reason,
+          isFullDayHoliday: true,
+          holidayExceptionId: fullDayHolidayException._id,
+          holidayReason: fullDayHolidayException?.reason || "Holiday",
+          slots: [syntheticHolidaySlot, ...regularSlotsForHoliday],
         });
         continue;
       }
 
-      // If not a working day, check for extra classes
-      if (!isWorking) {
+      // If not a working day or outside timetable active dates, only include EXTRA classes
+      const isWithinPeriod =
+        (!timetableStartLocal || date >= timetableStartLocal) &&
+        (!timetableEndLocal || date <= timetableEndLocal);
+
+      if (!isWorking || !isWithinPeriod) {
         const extraExceptions = dateExceptions.filter(
           (exc) => exc.type === "EXTRA",
         );
@@ -505,17 +613,17 @@ exports.generateSchedule = async (
           scheduleArray.push({
             date: dateStr,
             dayName,
-            isWorkingDay: false,
+            isWorkingDay: isWorking,
             isExtraDay: true,
             slots: extraSlots,
           });
         }
-        // Skip non-working days without extra classes
+        // Skip regular recurring slots outside working days / active timetable dates
         continue;
       }
 
-      // It's a working day - get regular slots
-      const daySlots = getSlotsForDay(dayName, allSlots);
+      // It's a working day - get regular slots for this week
+      const daySlots = getSlotsForDay(dayName, weekSlots);
 
       if (daySlots.length === 0) {
         // No slots scheduled for this day
@@ -609,7 +717,7 @@ exports.getTodaySchedule = async (timetableId, collegeId = null) => {
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
 
-    const result = await this.generateSchedule(timetableId, today, tomorrow, {}, collegeId);
+    const result = await exports.generateSchedule(timetableId, today, tomorrow, {}, collegeId);
 
     if (!result || result.schedule.length === 0) {
       return {
@@ -636,7 +744,7 @@ exports.getTodaySchedule = async (timetableId, collegeId = null) => {
  * @param {string} timetableId - Timetable ID
  * @returns {Object} Weekly schedule
  */
-exports.getWeeklySchedule = async (timetableId) => {
+exports.getWeeklySchedule = async (timetableId, collegeId = null) => {
   try {
     const today = parseLocalDateSafe(new Date());
     const dayOfWeek = today.getDay();
@@ -651,7 +759,7 @@ exports.getWeeklySchedule = async (timetableId) => {
     const sunday = new Date(monday);
     sunday.setDate(monday.getDate() + 6);
 
-    return await this.generateSchedule(timetableId, monday, sunday);
+    return await exports.generateSchedule(timetableId, monday, sunday, {}, collegeId);
   } catch (error) {
     console.error("Get weekly schedule failed:", error.message);
     throw error;
@@ -676,7 +784,7 @@ exports.getTeacherSchedule = async (
   endDate,
 ) => {
   try {
-    const result = await this.generateSchedule(timetableId, startDate, endDate);
+    const result = await exports.generateSchedule(timetableId, startDate, endDate);
 
     // Filter slots by teacher
     const filteredSchedule = result.schedule
@@ -728,7 +836,7 @@ exports.getTeacherSchedule = async (
  */
 exports.getStudentSchedule = async (timetableId, startDate, endDate) => {
   try {
-    return await this.generateSchedule(timetableId, startDate, endDate);
+    return await exports.generateSchedule(timetableId, startDate, endDate);
   } catch (error) {
     console.error("Get student schedule failed:", error.message);
     throw error;
@@ -747,7 +855,7 @@ exports.getStudentSchedule = async (timetableId, startDate, endDate) => {
  */
 exports.getScheduleStatistics = async (timetableId, startDate, endDate) => {
   try {
-    const result = await this.generateSchedule(timetableId, startDate, endDate);
+    const result = await exports.generateSchedule(timetableId, startDate, endDate);
 
     // Calculate subject-wise statistics
     const subjectStats = {};
@@ -817,6 +925,7 @@ module.exports = {
   groupExceptionsByDate,
   sortExceptionsByPriority,
   applyExceptionsToSlot,
+  doesExceptionApplyToSlot,
   EXCEPTION_PRIORITY,
   SLOT_STATUS,
 };

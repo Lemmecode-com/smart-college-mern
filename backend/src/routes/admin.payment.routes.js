@@ -21,6 +21,14 @@ const {
 } = require("../cron/paymentReconciliation.cron");
 
 const { getAdminReceipt } = require("../controllers/admin.receipt.controller");
+const {
+  listRegistrationWaivers,
+  listWaiverEligibleApplicants,
+  getRegistrationReconciliationQueue,
+  reconcileRegistrationPaymentManual,
+  getRegistrationPaymentReport,
+  getStaffRegistrationReceipt,
+} = require("../controllers/registrationGovernance.controller");
 
 const { ROLE } = require("../utils/constants");
 
@@ -124,6 +132,55 @@ router.get(
   role(ROLE.COLLEGE_ADMIN, ROLE.ACCOUNTANT, ROLE.PRINCIPAL),
   collegeMiddleware,
   servePaymentProof,
+);
+
+// 🎓 REGISTRATION FEE GOVERNANCE & RECONCILIATION (#608 - Isolated from StudentFee)
+router.get(
+  "/registration-waivers",
+  auth,
+  role(ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL, ROLE.ACCOUNTANT, ROLE.ADMISSION_OFFICER),
+  collegeMiddleware,
+  listRegistrationWaivers,
+);
+
+router.get(
+  "/registration-waiver-eligible",
+  auth,
+  role(ROLE.COLLEGE_ADMIN, ROLE.ADMISSION_OFFICER, ROLE.ACCOUNTANT),
+  collegeMiddleware,
+  listWaiverEligibleApplicants,
+);
+
+router.get(
+  "/registration-reconciliation",
+  auth,
+  role(ROLE.COLLEGE_ADMIN, ROLE.ACCOUNTANT),
+  collegeMiddleware,
+  getRegistrationReconciliationQueue,
+);
+
+router.post(
+  "/registration-reconciliation/:paymentId/reconcile",
+  auth,
+  role(ROLE.COLLEGE_ADMIN, ROLE.ACCOUNTANT),
+  collegeMiddleware,
+  reconcileRegistrationPaymentManual,
+);
+
+router.get(
+  "/registration-report",
+  auth,
+  role(ROLE.COLLEGE_ADMIN, ROLE.ACCOUNTANT, ROLE.PRINCIPAL),
+  collegeMiddleware,
+  getRegistrationPaymentReport,
+);
+
+router.get(
+  "/registration-receipt/:paymentId",
+  auth,
+  role(ROLE.COLLEGE_ADMIN, ROLE.ACCOUNTANT, ROLE.PRINCIPAL),
+  collegeMiddleware,
+  getStaffRegistrationReceipt,
 );
 
 module.exports = router;

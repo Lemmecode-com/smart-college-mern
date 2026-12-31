@@ -112,6 +112,12 @@ const TimetableSchema = new mongoose.Schema(
       trim: true,
     },
 
+    // Weeks ("YYYY-MM-DD" Mondays) managed with their own independent week-specific slots
+    customizedWeeks: {
+      type: [String],
+      default: [],
+    },
+
     // ================= METADATA =================
 
     metadata: {

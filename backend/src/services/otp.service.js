@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const PasswordReset = require("../models/passwordReset.model");
 const User = require("../models/user.model");
 const { sendOTPEmail } = require("./email.service");
+const normalizeEmail = require("../utils/normalizeEmail");
 
 /**
  * OTP SERVICE
@@ -30,8 +31,9 @@ exports.generateOTP = () => {
  * @param {string} [collegeId] - Optional college ID (used when email is not yet in User collection)
  * @returns {Promise<{success: boolean, message: string, otp?: string}>}
  */
-exports.createAndSendOTP = async (email, userType = "User", collegeId) => {
+exports.createAndSendOTP = async (rawEmail, userType = "User", collegeId) => {
   try {
+    const email = normalizeEmail(rawEmail);
     // Lookup user to get collegeId (if not provided explicitly)
     const user = await User.findOne({ email }).select("college_id role").lean();
     const resolvedCollegeId = collegeId || user?.college_id;
@@ -87,8 +89,9 @@ exports.createAndSendOTP = async (email, userType = "User", collegeId) => {
  * @param {string} otp - OTP to verify
  * @returns {Promise<{valid: boolean, message: string, record?: object}>}
  */
-exports.verifyOTP = async (email, otp) => {
+exports.verifyOTP = async (rawEmail, otp) => {
   try {
+    const email = normalizeEmail(rawEmail);
     const record = await PasswordReset.findOne({
       email,
       expiresAt: { $gt: new Date() },
@@ -120,8 +123,9 @@ exports.verifyOTP = async (email, otp) => {
     if (record.failedAttempts >= record.maxAttempts) {
       return {
         valid: false,
-        message: "OTP blocked",
+        message: "OTP blocked due to too many failed attempts. Please request a new OTP.",
         code: "OTP_MAX_ATTEMPTS",
+        attemptsRemaining: 0,
       };
     }
 
@@ -137,15 +141,21 @@ exports.verifyOTP = async (email, otp) => {
         await PasswordReset.findByIdAndUpdate(record._id, { isUsed: true });
         return {
           valid: false,
-          message: "OTP blocked",
+          message: "OTP blocked due to too many failed attempts. Please request a new OTP.",
           code: "OTP_MAX_ATTEMPTS",
+          attemptsRemaining: 0,
         };
       }
 
+      const remaining = Math.max(0, updated.maxAttempts - updated.failedAttempts);
       return {
         valid: false,
-        message: "Invalid OTP",
+        message:
+          remaining <= 2
+            ? `Invalid OTP. Caution: Only ${remaining} attempt${remaining > 1 ? "s" : ""} remaining before this OTP is permanently blocked!`
+            : "Invalid OTP",
         code: "INVALID_OTP",
+        attemptsRemaining: remaining,
       };
     }
 
@@ -179,26 +189,46 @@ exports.markOTPAsUsed = async (otpId) => {
  * @param {string} email - User's email
  * @returns {Promise<{allowed: boolean, message: string}>}
  */
-exports.checkRateLimit = async (email) => {
+exports.checkRateLimit = async (rawEmail) => {
   try {
-    const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
-    
-    const count = await PasswordReset.countDocuments({
-      email,
-      createdAt: { $gte: oneHourAgo },
-      isUsed: false,
-    });
+    const email = normalizeEmail(rawEmail);
+    const windowDurationMs =
+      process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test"
+        ? 60 * 1000
+        : 60 * 60 * 1000;
+    const windowStart = new Date(Date.now() - windowDurationMs);
+    const MAX_REQUESTS =
+      process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test" ? 5 : 3;
 
-    if (count >= 3) {
+    const recentRecords = await PasswordReset.find({
+      email,
+      createdAt: { $gte: windowStart },
+    })
+      .sort({ createdAt: 1 })
+      .select("createdAt")
+      .lean();
+
+    const count = recentRecords.length;
+    const remaining = Math.max(0, MAX_REQUESTS - count);
+
+    if (count >= MAX_REQUESTS) {
+      const oldestRecord = recentRecords[0];
+      const expiryTime = new Date(oldestRecord.createdAt).getTime() + windowDurationMs;
+      const retryAfter = Math.max(1, Math.ceil((expiryTime - Date.now()) / 1000));
+      const minutes = Math.max(1, Math.ceil(retryAfter / 60));
       return {
         allowed: false,
-        message: "Too many attempts. Please try again after 1 hour.",
+        message: `Too many password reset requests. Please wait ${minutes} minute${minutes > 1 ? "s" : ""} before trying again.`,
+        code: "RATE_LIMIT_EXCEEDED",
+        attemptsRemaining: 0,
+        retryAfter,
       };
     }
 
     return {
       allowed: true,
       message: "OK",
+      attemptsRemaining: remaining,
     };
   } catch (error) {
     console.error("Rate Limit Error:", error);

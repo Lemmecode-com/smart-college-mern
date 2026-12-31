@@ -16,7 +16,12 @@ const {
   yearValidatorMessage
 } = require("../utils/validators");
 
-const { STUDENT_STATUS, CATEGORY, GENDER } = require("../utils/constants");
+const {
+  STUDENT_STATUS,
+  STUDENT_REGISTRATION_FEE_STATUS,
+  CATEGORY,
+  GENDER,
+} = require("../utils/constants");
 
 const studentSchema = new mongoose.Schema(
   {
@@ -58,6 +63,8 @@ const studentSchema = new mongoose.Schema(
     email: {
       type: String,
       required: true,
+      trim: true,
+      lowercase: true,
       validate: {
         validator: validateEmail,
         message: emailValidatorMessage
@@ -170,10 +177,26 @@ const studentSchema = new mongoose.Schema(
     // 👨‍👩‍👧 Parent/Guardian Details
     fatherName: String,
     fatherMobile: String,
-    fatherEmail: String,
+    fatherEmail: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      validate: {
+        validator: validateEmail,
+        message: emailValidatorMessage,
+      },
+    },
     motherName: String,
     motherMobile: String,
-    motherEmail: String,
+    motherEmail: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      validate: {
+        validator: validateEmail,
+        message: emailValidatorMessage,
+      },
+    },
 
     // 📚 10th (SSC) Academic Details
     sscSchoolName: String,
@@ -303,6 +326,22 @@ const studentSchema = new mongoose.Schema(
       default: null,
     },
 
+    // Admission Registration Fee tracking (#608) - isolated from post-approval StudentFee
+    registrationFeeStatus: {
+      type: String,
+      enum: Object.values(STUDENT_REGISTRATION_FEE_STATUS),
+      default: STUDENT_REGISTRATION_FEE_STATUS.NOT_REQUIRED,
+    },
+    registrationPaymentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "RegistrationPayment",
+      default: null,
+    },
+    disputeHold: {
+      type: Boolean,
+      default: false,
+    },
+
     // 🎓 Alumni Information
     alumniStatus: {
       type: Boolean,
@@ -399,6 +438,16 @@ const studentSchema = new mongoose.Schema(
     lastPromotionDate: {
       type: Date,
     },
+
+    lastLogin: {
+      type: Date,
+      default: null,
+    },
+
+    deactivationReason: {
+      type: String,
+      default: null,
+    },
   },
   { timestamps: true },
 );
@@ -427,6 +476,10 @@ studentSchema.index({ college_id: 1, currentSemester: 1 });
 studentSchema.index({ college_id: 1, currentYear: 1 });
 studentSchema.index({ status: 1, admissionYear: 1 });
 studentSchema.index({ college_id: 1, course_id: 1, currentSemester: 1, division: 1 });
+studentSchema.index(
+  { college_id: 1, status: 1, currentSemester: 1, fullName: 1 },
+  { background: true }
+);
 studentSchema.index({ "documentRefs.documentId": 1 });
 studentSchema.index({ "documentRefs.documentType": 1 });
 

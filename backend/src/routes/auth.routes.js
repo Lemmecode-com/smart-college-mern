@@ -1,17 +1,17 @@
 const router = require("express").Router();
 const auth = require("../middlewares/auth.middleware");
 const { login, logout, refreshToken, requestPasswordReset, verifyOTPAndResetPassword, changePassword, requestEmailChange, verifyEmailChange } = require("../controllers/auth.controller");
-const { authLimiter, passwordResetLimiter, sessionLimiter } = require("../middlewares/rateLimit.middleware");
+const { loginLimiter, authLimiter, passwordResetLimiter, sessionLimiter } = require("../middlewares/rateLimit.middleware");
 const { validateLogin, validatePasswordReset, validateVerifyOTP, validateChangePassword, validateEmailChangeRequest, validateEmailChangeVerify } = require("../middlewares/validators/auth.validator");
 
 // Login - strict rate limit to prevent brute force
-router.post("/login", authLimiter, validateLogin, login);
+router.post("/login", loginLimiter, validateLogin, login);
 
-// 🔐 Protected routes (no rate limit - already authenticated)
-router.post("/logout", auth, logout);
+// 🔐 Logout (works even if access token is missing or expired so refresh tokens & cookies are revoked)
+router.post("/logout", logout);
 
 // 🔐 Refresh access token (requires valid refresh token cookie)
-router.post("/refresh", authLimiter, refreshToken);
+router.post("/refresh", sessionLimiter, refreshToken);
 
 // Get user info (for checking authentication status) - DYNAMIC
 router.get("/me", auth, async (req, res) => {
@@ -25,6 +25,7 @@ router.get("/me", auth, async (req, res) => {
       college_id,
       email: null,
       name: null,
+      tokenExpiresAt: req.tokenExp ? req.tokenExp * 1000 : null,
     };
 
     const User = require("../models/user.model");
@@ -43,8 +44,9 @@ router.get("/me", auth, async (req, res) => {
     let profile = null;
     if (["COLLEGE_ADMIN", "SUPER_ADMIN", "PRINCIPAL", "ACCOUNTANT"].includes(role)) {
       profile = await pickEmailName(User, { _id: id });
-    } else if (role === "TEACHER") {
+    } else if (role === "TEACHER" || role === "HOD") {
       profile = await pickEmailName(Teacher, { user_id: id });
+      if (!profile) profile = await pickEmailName(Teacher, { _id: id });
       if (!profile) profile = await pickEmailName(User, { _id: id });
     } else if (role === "STUDENT") {
       profile = await pickEmailName(Student, { user_id: id });
@@ -63,6 +65,17 @@ router.get("/me", auth, async (req, res) => {
       }
     }
 
+    const permService = require("../services/permission.service");
+    const perms = await permService.getRolePermissions(role, college_id);
+    const seenPerms = new Set();
+    userData.permissions = [];
+    for (const p of perms) {
+      const key = `${p.resource}:${p.action}`;
+      if (!seenPerms.has(key)) {
+        seenPerms.add(key);
+        userData.permissions.push({ resource: p.resource, action: p.action });
+      }
+    }
     res.json(userData);
   } catch (error) {
     console.error("/auth/me error:", error.message);
@@ -83,6 +96,6 @@ router.post("/change-password", authLimiter, validateChangePassword, changePassw
 
 // 🔐 Centralized Email Change
 router.post("/change-email/request", auth, validateEmailChangeRequest, requestEmailChange);
-router.post("/change-email/verify", auth, validateEmailChangeVerify, verifyEmailChange);
+router.post("/change-email/verify", auth, authLimiter, validateEmailChangeVerify, verifyEmailChange);
 
 module.exports = router;

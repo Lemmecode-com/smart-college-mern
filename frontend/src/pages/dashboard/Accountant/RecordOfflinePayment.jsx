@@ -4,9 +4,12 @@ import api from "../../../api/axios";
 import Loading from "../../../components/Loading";
 import ApiError from "../../../components/ApiError";
 import Breadcrumb from "../../../components/Breadcrumb";
+import PageHeader from "../../../components/PageHeader";
 import { toast } from "react-toastify";
 import { logger } from "../../../utils/logger";
+import { clearStudentDashboardCache } from "../../../utils/studentDashboardCache";
 import Pagination from "../../../components/Pagination";
+import { formatDate } from "../../../utils/format";
 import {
    FaMoneyBillWave,
    FaSearch,
@@ -190,6 +193,7 @@ export default function RecordOfflinePayment() {
                 },
              });
 
+             clearStudentDashboardCache();
              toast.success("Payment recorded successfully!");
              fetchReport();
 
@@ -278,9 +282,22 @@ export default function RecordOfflinePayment() {
       );
    };
 
-   if (loading) {
-      return <Loading fullScreen size="lg" text="Loading students..." />;
-   }
+if (loading) {
+  return (
+    <div className="parent-portal-wrapper">
+      <div
+        className="parent-portal-container parent-loading-container"
+        style={{ minHeight: "70vh" }}
+      >
+        <Loading
+          size="md"
+          color="primary"
+          text="Loading Payment Records..."
+        />
+      </div>
+    </div>
+  );
+}
 
    if (error) {
       return (
@@ -305,18 +322,23 @@ export default function RecordOfflinePayment() {
          />
 
          {/* ================= HEADER ================= */}
-         <div className="record-header">
-            <div>
-               <h1>
-                  <FaMoneyBillWave />
-                  Record Offline Payment
-               </h1>
-               <p>Search and select a student to record an offline payment</p>
-            </div>
-            <button className="refresh-btn" onClick={fetchReport}>
-               <FaSyncAlt /> Refresh
-            </button>
-         </div>
+{/* ================= HEADER ================= */}
+<PageHeader
+  icon={FaMoneyBillWave}
+  title="Record Offline Payment"
+  subtitle="Search and select a student to record an offline payment"
+  actions={
+    <button
+      type="button"
+      className="refresh-btn"
+      onClick={fetchReport}
+      aria-label="Refresh payment records"
+    >
+      <FaSyncAlt />
+      <span>Refresh</span>
+    </button>
+  }
+/>
 
           {/* ================= SUMMARY CARDS ================= */}
           <div className="summary-grid">
@@ -325,7 +347,7 @@ export default function RecordOfflinePayment() {
                    <FaUsers />
                 </div>
                 <div className="stat-content">
-                   <div className="stat-label">Students with Pending Fees</div>
+                   <div className="stat-label" >Students with Pending Fees</div>
                    <div className="stat-value">{summaryStats.totalStudents}</div>
                 </div>
              </div>
@@ -375,8 +397,8 @@ export default function RecordOfflinePayment() {
          </div>
 
           {/* ================= STUDENTS TABLE ================= */}
-          <div className="record-table-card" ref={tableRef}>
-            <div className="record-table-header">
+          <div className="record-table-card" ref={tableRef} >
+            <div className="record-table-header" >
                <h3>
                   <FaFileInvoiceDollar />
                   Students with Pending Fees
@@ -515,7 +537,7 @@ export default function RecordOfflinePayment() {
                                         <div>
                                            <strong>{inst.name}</strong>
                                            <br />
-                                           <small>Due: {inst.dueDate ? new Date(inst.dueDate).toLocaleDateString() : "N/A"}</small>
+                                           <small>Due: {formatDate(inst.dueDate)}</small>
                                            {isBlocked && (
                                               <div className="text-warning small mt-1">
                                                  <FaExclamationTriangle /> Pay previous installments first

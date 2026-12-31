@@ -8,7 +8,31 @@
  */
 
 const { body, param, query, validationResult } = require('express-validator');
-const { validatePassword, passwordValidationMessage, validateIndianMobile, mobileValidatorMessage, validateIndianPincode, pincodeValidatorMessage } = require('../../utils/validators');
+const {
+  validateEmail,
+  emailValidatorMessage,
+  validatePassword,
+  passwordValidationMessage,
+  validateIndianMobile,
+  mobileValidatorMessage,
+  validateIndianPincode,
+  pincodeValidatorMessage,
+} = require('../../utils/validators');
+const normalizeEmail = require('../../utils/normalizeEmail');
+
+const validateOptionalEmail = (field, message = emailValidatorMessage) =>
+  body(field)
+    .optional({ checkFalsy: true })
+    .trim()
+    .isEmail()
+    .withMessage(message)
+    .custom((value) => {
+      if (!validateEmail(value)) {
+        throw new Error(message);
+      }
+      return true;
+    })
+    .customSanitizer(normalizeEmail);
 
 const validateMobileCustom = (field, optional = false) => {
   const rule = body(field)
@@ -83,7 +107,13 @@ exports.validateStudentRegistration = [
     .trim()
     .notEmpty().withMessage('Email is required')
     .isEmail().withMessage('Please provide a valid email address')
-    .normalizeEmail(),
+    .custom((value) => {
+      if (!validateEmail(value)) {
+        throw new Error('Please provide a valid email address');
+      }
+      return true;
+    })
+    .customSanitizer(normalizeEmail),
 
   body('password')
     .notEmpty().withMessage('Password is required')
@@ -157,7 +187,7 @@ exports.validateStudentRegistration = [
 
   body('category')
     .notEmpty().withMessage('Category is required')
-    .isIn(['GEN', 'OBC', 'SC', 'ST', 'OTHER']).withMessage('Category must be GEN, OBC, SC, ST, or OTHER'),
+    .isIn(['GEN', 'OBC', 'SC', 'ST', 'EWS', 'OTHER']).withMessage('Category must be GEN, OBC, SC, ST, EWS, or OTHER'),
 
   // Optional fields with validation
   validateMobileCustom('alternateMobile', true),
@@ -187,6 +217,7 @@ exports.validateStudentRegistration = [
     .isLength({ min: 3, max: 100 }).withMessage('Father\'s name must be between 3 and 100 characters'),
 
   validateMobileCustom('fatherMobile', true),
+  validateOptionalEmail('fatherEmail', "Please enter a valid father's email address"),
 
   body('motherName')
     .optional({ checkFalsy: true })
@@ -194,6 +225,7 @@ exports.validateStudentRegistration = [
     .isLength({ min: 3, max: 100 }).withMessage('Mother\'s name must be between 3 and 100 characters'),
 
   validateMobileCustom('motherMobile', true),
+  validateOptionalEmail('motherEmail', "Please enter a valid mother's email address"),
 
   // Handle validation errors
   exports.handleValidationErrors
@@ -274,7 +306,7 @@ exports.validateStudentUpdateByAdmin = [
 
   body('category')
     .optional()
-    .isIn(['GEN', 'OBC', 'SC', 'ST', 'OTHER']).withMessage('Category must be GEN, OBC, SC, ST, or OTHER'),
+    .isIn(['GEN', 'OBC', 'SC', 'ST', 'EWS', 'OTHER']).withMessage('Category must be GEN, OBC, SC, ST, EWS, or OTHER'),
 
   body('division')
     .optional({ checkFalsy: true })
@@ -298,6 +330,9 @@ exports.validateStudentUpdateByAdmin = [
       }
       return true;
     }),
+
+  validateOptionalEmail('fatherEmail', "Please enter a valid father's email address"),
+  validateOptionalEmail('motherEmail', "Please enter a valid mother's email address"),
 
   // Handle validation errors
   exports.handleValidationErrors

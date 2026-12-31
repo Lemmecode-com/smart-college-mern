@@ -50,6 +50,8 @@ const teacherSchema = new mongoose.Schema(
       type: String,
       required: true,
       unique: true,
+      trim: true,
+      lowercase: true,
       validate: {
         validator: validateEmail,
         message: emailValidatorMessage
@@ -127,6 +129,11 @@ const teacherSchema = new mongoose.Schema(
     qualification: {
       type: String,
       required: true,
+    },
+
+    specialization: {
+      type: String,
+      trim: true,
     },
 
     experienceYears: {
@@ -230,6 +237,16 @@ const teacherSchema = new mongoose.Schema(
 
     lockedUntil: {
       type: Date,
+    },
+
+    lastLogin: {
+      type: Date,
+      default: null,
+    },
+
+    deactivationReason: {
+      type: String,
+      default: null,
     },
   },
   { timestamps: true },

@@ -1,10 +1,12 @@
-import React, { useState, useEffect, useContext, useCallback } from "react";
+import React, { useState, useEffect, useContext, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
 import Loading from "../../../components/Loading";
+import Breadcrumb from "../../../components/Breadcrumb";
 import ApiError from "../../../components/ApiError";
 import { logger } from "../../../utils/logger";
+import { showSuccess, showError } from "../../../utils/toast";
 import { motion, AnimatePresence } from "framer-motion";
 import "../College-Admin/Dashboard.css";
 import {
@@ -97,6 +99,7 @@ export default function EditParent() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(false);
+  const submittingRef = useRef(false);
 
   const fetchProfile = useCallback(async () => {
     try {
@@ -147,6 +150,10 @@ export default function EditParent() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+
     setSaving(true);
     setError(null);
     setSuccess(false);
@@ -158,11 +165,15 @@ export default function EditParent() {
       logger.log("[EditParent] Submitting update for userId:", actualUserId, "payload:", payload);
       const res = await api.put(`/college/parents/${actualUserId}`, payload);
       logger.log("[EditParent] Update response:", res.data);
+
       setSuccess(true);
+      showSuccess("Parent profile updated successfully.");
+
       setTimeout(() => navigate(`/college/parents/${actualUserId}`), 1500);
     } catch (err) {
       const statusCode = err.response?.status;
       const errorCode = err.response?.data?.code;
+      const backendMessage = err.response?.data?.message;
       if (statusCode === 401 || (errorCode && AUTH_ERROR_CODES.has(errorCode))) {
         logger.error("Auth error updating parent profile:", statusCode, errorCode);
         setError({
@@ -170,16 +181,35 @@ export default function EditParent() {
           statusCode,
           errorCode,
         });
+        showError("Authentication error occurred.");
       } else {
         logger.error("[EditParent] Update error:", err);
-        setError(err.response?.data?.message || "Update failed");
+        const errorMessage = backendMessage || "Update failed";
+        setError(errorMessage);
+        showError(errorMessage);
       }
     } finally {
+      submittingRef.current = false;
       setSaving(false);
     }
   };
 
-  if (loading) return <Loading fullScreen size="lg" text="Loading parent profile..." />;
+  if (loading) {
+    return (
+      <div className="parent-portal-wrapper">
+        <div
+          className="parent-portal-container parent-loading-container"
+          style={{ minHeight: "70vh" }}
+        >
+          <Loading
+            size="md"
+            color="primary"
+            text="Loading parent profile..."
+          />
+        </div>
+      </div>
+    );
+  }
 
   if (error && typeof error === "object") {
     return (
@@ -203,6 +233,25 @@ export default function EditParent() {
         className="dashboard-wrapper"
       >
         <div className="dashboard-container-inner">
+          {/* ================= BREADCRUMB ================= */}
+          <div
+            style={{
+              width: "100%",
+              margin: "0 auto",
+              paddingTop: 0,
+            }}
+          >
+            <div style={{ width: "100%" }}>
+              <Breadcrumb
+                items={[
+                  { label: "Dashboard", path: "/dashboard" },
+                  { label: "Parent Management", path: "/college/parents" },
+                  { label: "Edit Profile" },
+                ]}
+              />
+            </div>
+          </div>
+
           <motion.div
             variants={slideDownVariants}
             initial="hidden"

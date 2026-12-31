@@ -15,6 +15,7 @@ const app = require("../../app");
 const Department = require("../../src/models/department.model");
 const Course = require("../../src/models/course.model");
 const FeeStructure = require("../../src/models/feeStructure.model");
+const Timetable = require("../../src/models/timetable.model");
 
 describe("STU-TC-008 — Admin Approve Student", () => {
   beforeAll(async () => {
@@ -320,8 +321,21 @@ describe("STU-TC-008 — Admin Approve Student", () => {
       status: "APPROVED",
       admissionYear: 2025,
       currentSemester: 1,
+      currentAcademicYear: "2025-2026",
       division: null,
       enrollmentNumber: "APR2-CSE2025-0001",
+    });
+
+    await Timetable.create({
+      college_id: college._id,
+      department_id: department._id,
+      course_id: course._id,
+      semester: 1,
+      academicYear: "2025-2026",
+      division: "A",
+      name: "CSE Sem 1 Div A",
+      status: "PUBLISHED",
+      createdBy: admin._id,
     });
 
     const agent = request.agent(app);

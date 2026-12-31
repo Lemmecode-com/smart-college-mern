@@ -6,6 +6,8 @@ import { exportToPDF, exportToExcel } from "../../../utils/exportHelpers";
 import { toast } from "react-toastify";
 import "bootstrap/dist/css/bootstrap.min.css";
 import "bootstrap/dist/js/bootstrap.bundle.min.js";
+import PageHeader from "../../../components/PageHeader";
+import Loading from "../../../components/Loading";
 import useRole from "../../../hooks/useRole";
 import ApiError from "../../../components/ApiError";
 import { logger } from "../../../utils/logger";
@@ -298,7 +300,7 @@ function InstallmentTable({ installments, totalFee, calculatedSum }) {
           <caption className="visually-hidden">Fee installment breakdown showing installment name, amount, and due date</caption>
           <thead>
             <tr>
-              <th scope="col" className="col-index">#</th>
+              <th scope="col" className="col-index">Sr.No.</th>
               <th scope="col" className="col-name">Installment</th>
               <th scope="col" className="col-amount text-end">Amount</th>
               <th scope="col" className="col-due text-center">Due Date</th>
@@ -589,10 +591,24 @@ export default function ViewFeeStructure() {
     };
   }, [fee]);
 
-  /* ================= LOADING STATE ================= */
-  if (loading) {
-    return <SkeletonLoader />;
-  }
+/* ================= LOADING STATE ================= */
+
+if (loading) {
+  return (
+    <div className="parent-portal-wrapper">
+      <div
+        className="parent-portal-container parent-loading-container"
+        style={{ minHeight: "70vh" }}
+      >
+        <Loading
+          size="md"
+          color="primary"
+          text="Loading Fee Structure..."
+        />
+      </div>
+    </div>
+  );
+}
 
   if (error && !fee) {
     return (
@@ -612,79 +628,70 @@ export default function ViewFeeStructure() {
 
   return (
     <div className="fee-structure-page">
-      {/* ================= PAGE HEADER ================= */}
-      <div className="page-header-enterprise">
-        <div className="header-content">
-          <div className="header-branding">
-            <div className="header-icon-wrapper">
-              <FaMoneyBillWave className="header-icon" />
-            </div>
-            <div className="header-text">
-              <h1 className="page-title">
-                Fee Structure Details
-              </h1>
-              <p className="page-subtitle">
-                Course-wise & category-based fee payment plan
-              </p>
-            </div>
-          </div>
-          
-          <div className="header-actions">
-            {fee.status && <StatusBadge status={fee.status} />}
-            
-            <div className="action-buttons">
-              <div className="dropdown">
-                <button
-                  className="btn-export-enterprise dropdown-toggle"
-                  type="button"
-                  id="exportDropdown"
-                  data-bs-toggle="dropdown"
-                  aria-expanded="false"
-                  aria-label="Export fee structure"
-                  disabled={exporting}
-                >
-                  <FaDownload className="btn-icon" />
-                  {exporting ? 'Exporting...' : 'Export'}
-                </button>
-                <ul className="dropdown-menu dropdown-menu-enterprise" aria-labelledby="exportDropdown">
-                  <li>
-                    <button 
-                      className="dropdown-item dropdown-item-enterprise" 
-                      onClick={() => handleExport(EXPORT_FORMATS.PDF)}
-                      disabled={exporting}
-                    >
-                      <FaFilePdf className="dropdown-icon pdf" />
-                      <span>Export as PDF</span>
-                    </button>
-                  </li>
-                  <li>
-                    <button 
-                      className="dropdown-item dropdown-item-enterprise" 
-                      onClick={() => handleExport(EXPORT_FORMATS.EXCEL)}
-                      disabled={exporting}
-                    >
-                      <FaFileExcel className="dropdown-icon excel" />
-                      <span>Export as Excel</span>
-                    </button>
-                  </li>
-                </ul>
-              </div>
+ {/* ================= PAGE HEADER ================= */}
+<PageHeader
+  icon={FaMoneyBillWave}
+  title="Fee Structure Details"
+  subtitle="Course-wise & category-based fee payment plan"
+  actions={
+    <div className="header-actions">
+      {fee.status && <StatusBadge status={fee.status} />}
 
+      <div className="action-buttons">
+        <div className="dropdown">
+          <button
+            className="btn-export-enterprise dropdown-toggle"
+            type="button"
+            id="exportDropdown"
+            data-bs-toggle="dropdown"
+            aria-expanded="false"
+            aria-label="Export fee structure"
+            disabled={exporting}
+          >
+            <FaDownload className="btn-icon" />
+            {exporting ? "Exporting..." : "Export"}
+          </button>
+
+          <ul
+            className="dropdown-menu dropdown-menu-enterprise"
+            aria-labelledby="exportDropdown"
+          >
+            <li>
               <button
-                className="btn-back-enterprise"
-                onClick={() => navigate(-1)}
-                aria-label="Go back to previous page"
+                className="dropdown-item dropdown-item-enterprise"
+                onClick={() => handleExport(EXPORT_FORMATS.PDF)}
+                disabled={exporting}
               >
-                <FaArrowLeft className="btn-icon" />
-                <span>Back</span>
+                <FaFilePdf className="dropdown-icon pdf" />
+                <span>Export as PDF</span>
               </button>
-            </div>
-          </div>
+            </li>
+
+            <li>
+              <button
+                className="dropdown-item dropdown-item-enterprise"
+                onClick={() => handleExport(EXPORT_FORMATS.EXCEL)}
+                disabled={exporting}
+              >
+                <FaFileExcel className="dropdown-icon excel" />
+                <span>Export as Excel</span>
+              </button>
+            </li>
+          </ul>
         </div>
-        
-        {/* Decorative gradient overlay */}
-        <div className="header-gradient-overlay"></div>
+
+        <button
+          className="btn-back-enterprise"
+          onClick={() => navigate(-1)}
+          aria-label="Go back to previous page"
+        >
+          <FaArrowLeft className="btn-icon" />
+          <span>Back</span>
+        </button>
       </div>
+    </div>
+  }
+/>
 
       {/* ================= VALIDATION ALERT ================= */}
       {validationWarning && (
@@ -1137,36 +1144,36 @@ export default function ViewFeeStructure() {
            transform: scale(1.05);
          }
          
-         .stat-card-content {
-           flex: 1;
-           min-width: 0;
-           overflow: hidden;
-         }
+.stat-card-content {
+            flex: 1;
+            min-width: 0;
+          }
 
-         .stat-card-label {
-           font-size: 0.75rem;
-           color: #6b7280;
-           font-weight: 600;
-           margin-bottom: 0.25rem;
-           line-height: 1.2;
-           white-space: nowrap;
-         }
+          .stat-card-label {
+            font-size: 0.75rem;
+            color: #6b7280;
+            font-weight: 600;
+            margin-bottom: 0.25rem;
+            line-height: 1.2;
+            white-space: nowrap;
+          }
 
-         .stat-card-value {
-           font-size: 1.25rem;
-           font-weight: 700;
-           line-height: 1.2;
-           white-space: nowrap;
-           overflow: hidden;
-           text-overflow: ellipsis;
-         }
+          .stat-card-value {
+            font-size: 1.125rem;
+            font-weight: 700;
+            line-height: 1.2;
+            white-space: normal;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+          }
 
-        .stat-card-sub {
-          font-size: 0.8125rem;
-          color: #9ca3af;
-          font-weight: 500;
-          white-space: nowrap;
-        }
+         .stat-card-sub {
+           font-size: 0.8125rem;
+           color: #9ca3af;
+           font-weight: 500;
+           white-space: normal;
+           overflow-wrap: anywhere;
+         }
         
         /* ================= CONTENT GRID ================= */
         .content-grid-enterprise {

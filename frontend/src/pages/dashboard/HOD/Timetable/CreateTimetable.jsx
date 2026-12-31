@@ -4,7 +4,8 @@ import Loading from "../../../../components/Loading";
 import ApiError from "../../../../components/ApiError";
 import { AuthContext } from "../../../../auth/AuthContext";
 import { logger } from "../../../../utils/logger";
-import { showError } from "../../../../utils/toast";
+import { showError, showSuccess } from "../../../../utils/toast";
+import Breadcrumb from "../../../../components/Breadcrumb";
 import {
   FaCalendarAlt,
   FaGraduationCap,
@@ -13,7 +14,6 @@ import {
   FaCheckCircle,
   FaTimesCircle,
   FaSyncAlt,
-  FaArrowLeft,
   FaUniversity,
   FaEdit,
   FaInfoCircle,
@@ -214,8 +214,9 @@ export default function CreateTimetable() {
     const course = courses.find((c) => c._id === form.course_id);
     if (!course) return;
 
+    const trimmedDivision = form.division?.trim();
     setPreviewName(
-      `${course.name} - Semester ${form.semester} (${form.academicYear})`
+      `${course.name} - Semester ${form.semester} (${form.academicYear})${trimmedDivision ? ` - Div ${trimmedDivision}` : ""}`
     );
   }, [form, courses]);
 
@@ -224,8 +225,8 @@ export default function CreateTimetable() {
       setError("");
       setSuccess("");
 
-      if (!form.course_id || !form.semester || !form.academicYear || !form.division) {
-        setError("All fields are required. Please fill in all the fields.");
+      if (!form.course_id || !form.semester || !form.academicYear) {
+        setError("Please select Course, Semester, and Academic Year.");
         setSubmitting(false);
         return;
       }
@@ -233,15 +234,16 @@ export default function CreateTimetable() {
       setSubmitting(true);
 
       try {
+       const normalizedDivision = form.division?.trim() || null;
        const response = await api.post("/timetable", {
          department_id: department._id,
          course_id: form.course_id,
          semester: Number(form.semester),
          academicYear: form.academicYear,
-         division: form.division,
+         division: normalizedDivision,
        });
 
-       setSuccess("✅ Timetable created successfully! Redirecting to timetable management...");
+       showSuccess("Timetable created successfully!");
 
         const timetableId = response.data.timetable?._id;
 
@@ -264,7 +266,11 @@ export default function CreateTimetable() {
           setAuthError({ statusCode, errorCode });
           return;
         }
-        if (statusCode === 400 && message === "Timetable already exists") {
+        if (
+          statusCode === 400 &&
+          (message === "Timetable already exists" ||
+            message?.includes("active timetable already exists"))
+        ) {
           showError("A timetable for the selected course, semester, academic year, and division already exists. Please choose different values or view the existing timetable.");
         } else {
           setError(message || "Failed to create timetable. Please try again.");
@@ -274,9 +280,23 @@ export default function CreateTimetable() {
       }
    };
 
-  if (loading) {
-    return <Loading fullScreen size="lg" text="Loading Department Information..." />;
-  }
+  // Loading State
+if (loading) {
+  return (
+    <div className="parent-portal-wrapper">
+      <div
+        className="parent-portal-container parent-loading-container"
+        style={{ minHeight: "70vh" }}
+      >
+        <Loading
+          size="md"
+          color="primary"
+          text="Loading Department Information..."
+        />
+      </div>
+    </div>
+  );
+}
 
   if (authError) {
     return (
@@ -299,95 +319,73 @@ export default function CreateTimetable() {
         style={{
           minHeight: '100vh',
           background: 'linear-gradient(135deg, #f8fafc 0%, #e0f2fe 100%)',
-          paddingTop: '1.5rem',
+          paddingTop: '0.5rem',
           paddingBottom: '2rem',
           paddingLeft: '1rem',
           paddingRight: '1rem'
         }}
       >
-        <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
+        <div style={{ width: '100%', maxWidth: 'none', margin: '0 auto' }}>
           {/* ================= BREADCRUMB ================= */}
-          <motion.div
-            variants={slideDownVariants}
-            initial="hidden"
-            animate="visible"
-            style={{
-              marginBottom: '1.5rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.75rem',
-              flexWrap: 'wrap'
-            }}
-          >
-            <motion.button
-              whileHover={{ x: -5 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => navigate(-1)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                color: BRAND_COLORS.primary.main,
-                background: 'none',
-                border: 'none',
-                fontSize: '0.95rem',
-                fontWeight: 500,
-                cursor: 'pointer',
-                padding: '0.5rem',
-                borderRadius: '8px',
-                transition: 'all 0.3s ease'
-              }}
-              onMouseEnter={(e) => e.target.style.backgroundColor = '#f1f5f9'}
-              onMouseLeave={(e) => e.target.style.backgroundColor = 'transparent'}
-            >
-              <FaArrowLeft /> Back
-            </motion.button>
-            <span style={{ color: '#94a3b8' }}>›</span>
-            <span style={{ color: BRAND_COLORS.primary.main, fontWeight: 600, fontSize: '1rem' }}>
-              Create Timetable
-            </span>
-          </motion.div>
+          <Breadcrumb
+            items={[
+              { label: "Dashboard", path: "/hod/dashboard" },
+              { label: "Create Timetable" },
+            ]}
+          />
 
           {/* ================= HEADER ================= */}
           <motion.div
+            className="create-timetable-header"
             variants={slideDownVariants}
             initial="hidden"
             animate="visible"
             style={{
-              marginBottom: '2rem',
+              marginBottom: '1.25rem',
+              width: '100%',
+              maxWidth: 'none',
+              marginLeft: 'auto',
+              marginRight: 'auto',
               backgroundColor: 'white',
-              borderRadius: '1.5rem',
+              borderRadius: '14px',
               overflow: 'hidden',
               boxShadow: '0 10px 40px rgba(26, 75, 109, 0.15)',
               display: 'flex',
               flexDirection: 'column',
-              gap: '1.5rem'
+              gap: '0rem',
+              
+              
             }}
           >
-            <div style={{
-              padding: '2rem',
-              background: BRAND_COLORS.primary.gradient,
-              color: 'white',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: '1.5rem'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
+<div
+  className="create-timetable-header-content"
+  style={{
+    padding: '0.75rem 1.25rem',
+    background: '#0E3746',
+    color: 'white',
+    display: 'flex',
+    alignItems: 'flex-start',
+    position: 'relative',
+    minHeight: '90px',
+    height: '90px',
+  }}>
+              <div 
+              className="create-timetable-header-inner"
+              style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                 <motion.div
+                  className="create-timetable-icon"
                   variants={pulseVariants}
                   initial="initial"
                   animate="pulse"
                   style={{
-                    width: '80px',
-                    height: '80px',
+                    width: '52px',
+                    height: '52px',
                     backgroundColor: 'rgba(255, 255, 255, 0.15)',
-                    borderRadius: '20px',
+                    borderRadius: '50%',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontSize: '2.5rem',
+                    fontSize: '2rem',
                     flexShrink: 0,
                     boxShadow: '0 10px 30px rgba(0, 0, 0, 0.3)'
                   }}
@@ -395,42 +393,62 @@ export default function CreateTimetable() {
                   <FaCalendarAlt />
                 </motion.div>
                 <div>
-                  <h1 style={{
+                  <h1 
+                  className="create-timetable-header-title"
+                  style={{
                     margin: 0,
-                    fontSize: '2.25rem',
+                    fontSize: '1.625rem',
                     fontWeight: 700,
-                    lineHeight: 1.1
+                    letterSpacing: '-0.02em',
+                    lineHeight: 1.7,
                   }}>
                     Create New Timetable
                   </h1>
-                  <p style={{
-                    margin: '0.75rem 0 0 0',
-                    opacity: 0.9,
-                    fontSize: '1.25rem'
+                  <p 
+                  className="create-timetable-description"
+                  style={{
+                    margin: 0,
+                    opacity: 0.8,
+                    fontSize: '0.9rem',
+                    fontWeight: 400,
+                    lineHeight: 1.5,
                   }}>
                     Set up academic schedule for your department courses
                   </p>
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+<div
+  className="create-timetable-header-actions"
+  style={{
+    position: 'absolute',
+    top: '1.45rem',
+    right: '1.45rem',
+    flexShrink: 0
+  }}
+>
                 <motion.button
+                  className="create-timetable-button"
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
                   onClick={() => navigate('/timetable/list')}
-                  style={{
-                    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-                    color: 'white',
-                    border: '2px solid rgba(255, 255, 255, 0.4)',
-                    padding: '0.75rem 1.5rem',
-                    borderRadius: '12px',
-                    fontSize: '1rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.5rem',
-                    transition: 'all 0.3s ease'
-                  }}
+style={{
+  backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  color: 'white',
+  border: '1px solid rgba(255, 255, 255, 0.5)',
+padding: '0.6rem 1.1rem',
+borderRadius: '10px',
+fontSize: '0.9rem',
+  fontWeight: 600,
+  cursor: 'pointer',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: '0.6rem',
+  whiteSpace: 'nowrap',
+  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
+  transition: 'all 0.25s ease',
+  marginLeft: 'auto',
+}}
                 >
                   <FaEye /> View Existing Timetables
                 </motion.button>
@@ -438,17 +456,19 @@ export default function CreateTimetable() {
             </div>
             
             {/* Info Banner */}
-            <div style={{
+            <div 
+              className="create-timetable-info-banner"
+              style={{
               padding: '1rem 2rem',
               backgroundColor: '#dbeafe',
               borderTop: '1px solid #bfdbfe',
               display: 'flex',
               alignItems: 'center',
-              gap: '1rem',
+              gap: '0.5rem',
               flexWrap: 'wrap'
             }}>
-              <FaInfoCircle style={{ color: BRAND_COLORS.primary.main, fontSize: '1.5rem', flexShrink: 0 }} />
-              <div style={{ color: '#1e293b', fontWeight: 500, lineHeight: 1.5 }}>
+              <FaInfoCircle style={{ color: BRAND_COLORS.primary.main, fontSize: '1.2rem', flexShrink: 0 }} />
+              <div style={{ color: '#1e293b', fontWeight: 500, lineHeight: 1.5, fontSize: '0.9rem'}}>
                 Timetables can only be created for courses in your department. After creation, you can add time slots and assign subjects.
               </div>
             </div>
@@ -705,56 +725,42 @@ export default function CreateTimetable() {
 
                      <FormField
                         icon={<FaLayerGroup />}
-                        label="Division"
-                        required
-                        helperText="e.g., A, B, C"
+                        label="Division (Optional)"
+                        helperText="Leave blank for a common timetable without divisions, or enter e.g. A, B, C"
                       >
                         <input
                           type="text"
                           value={form.division}
                           onChange={(e) => setForm({ ...form, division: e.target.value.toUpperCase() })}
-                          placeholder="e.g., A"
-                          required
+                          placeholder="e.g., A (leave blank if no divisions)"
                           style={{
                             ...inputStyle,
-                            borderColor: !form.division && error ? BRAND_COLORS.danger.main : '#e2e8f0'
+                            borderColor: '#e2e8f0'
                           }}
                         />
-                        {!form.division && error && (
-                          <div style={{ 
-                            marginTop: '0.5rem', 
-                            color: BRAND_COLORS.danger.main, 
-                            fontSize: '0.85rem',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '0.375rem'
-                          }}>
-                            <FaTimesCircle size={14} /> Please enter a division
-                          </div>
-                        )}
                       </FormField>
 
                      <motion.button
                       whileHover={{ scale: 1.02 }}
                       whileTap={{ scale: 0.98 }}
                       type="submit"
-                      disabled={submitting || !previewName || !form.division}
+                      disabled={submitting || !previewName}
                       style={{
                         width: '100%',
                         padding: '1.25rem',
                         borderRadius: '16px',
                         border: 'none',
-                        backgroundColor: (submitting || !previewName || !form.division) ? '#cbd5e1' : BRAND_COLORS.primary.main,
+                        backgroundColor: (submitting || !previewName) ? '#cbd5e1' : BRAND_COLORS.primary.main,
                         color: 'white',
                         fontSize: '1.15rem',
                         fontWeight: 700,
-                        cursor: (submitting || !previewName || !form.division) ? 'not-allowed' : 'pointer',
+                        cursor: (submitting || !previewName) ? 'not-allowed' : 'pointer',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: '0.75rem',
                         marginTop: '1rem',
-                        boxShadow: (submitting || !previewName || !form.division) ? 'none' : '0 6px 20px rgba(26, 75, 109, 0.35)',
+                        boxShadow: (submitting || !previewName) ? 'none' : '0 6px 20px rgba(26, 75, 109, 0.35)',
                         transition: 'all 0.3s ease',
                         position: 'relative',
                         overflow: 'hidden'
@@ -772,7 +778,7 @@ export default function CreateTimetable() {
                           <FaPlus size={20} /> Create Timetable
                         </>
                       )}
-                      {!submitting && !(!previewName || !form.division) && (
+                      {!submitting && Boolean(previewName) && (
                         <div style={{
                           position: 'absolute',
                           top: 0,
@@ -824,7 +830,181 @@ export default function CreateTimetable() {
               transition-duration: 0.01ms !important;
             }
           }
-        `}</style>
+
+          @media (max-width: 991.98px) {
+  .create-timetable-header-content {
+    padding: 1.5rem !important;
+    gap: 1rem !important;
+  }
+
+  .create-timetable-title {
+    font-size: 1.75rem !important;
+  }
+
+  .create-timetable-description {
+    font-size: 1rem !important;
+    margin-top: 0.5rem !important;
+  }
+
+  .create-timetable-icon {
+    width: 64px !important;
+    height: 64px !important;
+    border-radius: 16px !important;
+    font-size: 2rem !important;
+  }
+
+  .create-timetable-header-inner {
+    gap: 1rem !important;
+  }
+
+  .create-timetable-button {
+    padding: 0.65rem 1.1rem !important;
+    font-size: 0.9rem !important;
+  }
+
+  .create-timetable-info {
+    padding: 1rem 1.5rem !important;
+    font-size: 0.95rem !important;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .create-timetable-header-content {
+    padding: 1.25rem !important;
+  }
+
+  .create-timetable-header-inner {
+    gap: 0.85rem !important;
+  }
+
+  .create-timetable-icon {
+    width: 52px !important;
+    height: 52px !important;
+    border-radius: 14px !important;
+    font-size: 1.6rem !important;
+  }
+
+  .create-timetable-title {
+    font-size: 1.45rem !important;
+    line-height: 1.15 !important;
+  }
+
+  .create-timetable-description {
+    font-size: 0.9rem !important;
+    line-height: 1.4 !important;
+  }
+
+  .create-timetable-button {
+    width: 100%;
+    justify-content: center;
+    padding: 0.65rem 1rem !important;
+    font-size: 0.85rem !important;
+  }
+
+  .create-timetable-info {
+    padding: 0.9rem 1.25rem !important;
+    font-size: 0.88rem !important;
+    line-height: 1.45 !important;
+  }
+}
+  .create-timetable-header-content {
+  flex-direction: column !important;
+  align-items: flex-start !important;
+}
+
+.create-timetable-header-inner {
+  width: 100%;
+  align-items: center !important;
+}
+
+.create-timetable-header-content > div:last-child {
+  width: 100%;
+  margin-top: 0 !important;
+}
+
+@media (max-width: 700px) {
+.create-timetable-header-content {
+  height: auto !important;
+  min-height: 0 !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 0.75rem !important;
+  padding: 1rem !important;
+}
+
+.create-timetable-header-inner {
+  min-width: 0;
+  align-items: flex-start !important;
+  gap: 0.75rem !important;
+}
+
+.create-timetable-header-inner > div {
+  min-width: 0;
+}
+
+.create-timetable-header-title {
+  font-size: 1.2rem !important;
+  line-height: 1.25 !important;
+  overflow-wrap: anywhere;
+}
+
+.create-timetable-description {
+  line-height: 1.4 !important;
+  overflow-wrap: anywhere;
+}
+
+.create-timetable-icon {
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px;
+  font-size: 1.35rem !important;
+}
+
+.create-timetable-header-actions {
+  position: static !important;
+  width: 100%;
+}
+
+.create-timetable-button {
+  width: 100%;
+  white-space: normal !important;
+}
+
+.create-timetable-info-banner {
+  align-items: flex-start !important;
+  padding: 0.75rem 1rem !important;
+}
+}
+
+@media (min-width: 701px) and (max-width: 1100px) {
+  .create-timetable-header-content {
+    height: auto !important;
+    min-height: 0 !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 1rem !important;
+  }
+
+  .create-timetable-header-inner {
+    min-width: 0;
+  }
+
+  .create-timetable-header-title,
+  .create-timetable-description {
+    overflow-wrap: anywhere;
+  }
+
+  .create-timetable-header-actions {
+    position: static !important;
+    width: 100%;
+  }
+
+  .create-timetable-button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+      `}</style>
       </motion.div>
     </AnimatePresence>
   );

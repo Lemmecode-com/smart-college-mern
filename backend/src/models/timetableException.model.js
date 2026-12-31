@@ -89,11 +89,25 @@ const TimetableExceptionSchema = new mongoose.Schema(
         type: mongoose.Schema.Types.ObjectId,
         ref: "Teacher",
       },
-      room: String,
+      room: {
+        type: String,
+        trim: true,
+        set: (v) => {
+          if (v === null || v === undefined || v === "") return v;
+          return String(v).trim().toUpperCase();
+        },
+      },
     },
 
     // For ROOM_CHANGE exceptions
-    newRoom: String,
+    newRoom: {
+      type: String,
+      trim: true,
+      set: (v) => {
+        if (v === null || v === undefined || v === "") return v;
+        return String(v).trim().toUpperCase();
+      },
+    },
 
     // For TEACHER_CHANGE exceptions
     substituteTeacher: {
@@ -151,6 +165,19 @@ const TimetableExceptionSchema = new mongoose.Schema(
     },
 
     // ================= METADATA =================
+
+    requestGroupId: {
+      type: String,
+      trim: true,
+      index: true,
+      default: null,
+    },
+
+    reassignedExceptionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "TimetableException",
+      default: null,
+    },
 
     notes: String,
 
@@ -235,6 +262,7 @@ TimetableExceptionSchema.index({
 });
 
 // Prevent duplicate active pending/approved exceptions for the same timetable slot and date.
+// Include extraSlot.startTime so multiple non-overlapping EXTRA classes can exist on the same date.
 TimetableExceptionSchema.index(
   {
     college_id: 1,
@@ -242,9 +270,10 @@ TimetableExceptionSchema.index(
     slot_id: 1,
     exceptionDate: 1,
     type: 1,
+    "extraSlot.startTime": 1,
   },
   {
-    name: "idx_exception_unique_pending_approved",
+    name: "idx_exception_unique_pending_approved_v2",
     unique: true,
     partialFilterExpression: {
       status: { $in: ["PENDING", "APPROVED"] },

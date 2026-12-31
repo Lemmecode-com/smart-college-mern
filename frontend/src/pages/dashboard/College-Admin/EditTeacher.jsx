@@ -51,6 +51,7 @@ export default function EditTeacher() {
     employeeId: "",
     designation: "",
     qualification: "",
+    specialization: "",
     experienceYears: "",
     department_id: ""
   });
@@ -94,6 +95,7 @@ export default function EditTeacher() {
         employeeId: t.employeeId || "",
         designation: t.designation || "",
         qualification: t.qualification || "",
+        specialization: t.specialization || "",
         experienceYears: t.experienceYears || "",
         department_id: t.department_id?._id || t.department_id || ""
       });
@@ -200,10 +202,10 @@ export default function EditTeacher() {
     try {
       const fd = new FormData();
       fd.append("name", formData.name.trim());
-      fd.append("email", formData.email.trim());
       fd.append("employeeId", formData.employeeId.trim());
       fd.append("designation", formData.designation.trim());
       fd.append("qualification", formData.qualification.trim());
+      fd.append("specialization", formData.specialization.trim());
       fd.append("experienceYears", String(formData.experienceYears));
       fd.append("department_id", formData.department_id);
       fd.append("courses", JSON.stringify(assignedCourses));
@@ -275,10 +277,18 @@ export default function EditTeacher() {
             <div className="row g-3">
 
               <Input label="Full Name" name="name" value={formData.name} onChange={handleChange} />
-              <Input label="Email" name="email" value={formData.email} onChange={handleChange} />
+              <Input
+                label="Email (Read-only)"
+                name="email"
+                value={formData.email}
+                disabled
+                readOnly
+                title="Email cannot be updated here. Use the secure email-change flow."
+              />
               <Input label="Employee ID" name="employeeId" value={formData.employeeId} onChange={handleChange} />
               <Input label="Designation" name="designation" value={formData.designation} onChange={handleChange} />
               <Input label="Qualification" name="qualification" value={formData.qualification} onChange={handleChange} />
+              <Input label="Specialization" name="specialization" value={formData.specialization} onChange={handleChange} />
               <Input label="Experience (Years)" name="experienceYears" value={formData.experienceYears} onChange={handleChange} />
 
               {/* Department */}

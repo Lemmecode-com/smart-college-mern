@@ -36,8 +36,10 @@ const {
 const {
   createException,
   createBulkExceptions,
+  createHolidayException,
   getExceptions,
   getMyExceptions,
+  getMyScheduledSlotsForException,
   getPendingApprovals,
   getApprovalHistory,
   updateException,
@@ -45,6 +47,7 @@ const {
   deleteException,
   approveException,
   rejectException,
+  assignSubstituteToCancelledException,
 } = require("../controllers/timetableException.controller");
 
 /* ================= CREATE ================= */
@@ -64,7 +67,7 @@ router.get(
 router.get(
   "/",
   auth,
-  role(ROLE.TEACHER, ROLE.PRINCIPAL, ROLE.EXAM_COORDINATOR, ROLE.HOD),
+  role(ROLE.TEACHER, ROLE.PRINCIPAL, ROLE.EXAM_COORDINATOR, ROLE.HOD, ROLE.COLLEGE_ADMIN),
   collegeMiddleware,
   getTimetables
 );
@@ -85,6 +88,15 @@ router.get(
   role(ROLE.TEACHER, ROLE.PRINCIPAL, ROLE.EXAM_COORDINATOR, ROLE.HOD),
   collegeMiddleware,
   getTimetableStats
+);
+
+/* ================= TEACHER SCHEDULED SLOTS FOR EXCEPTIONS ================= */
+router.get(
+  "/my-slots",
+  auth,
+  role(ROLE.TEACHER, ROLE.HOD),
+  collegeMiddleware,
+  getMyScheduledSlotsForException
 );
 
 /* ================= STUDENT ================= */
@@ -221,11 +233,20 @@ router.get(
   getPendingApprovals
 );
 
+// Declare full-day or slot-level holiday across college/department/timetables (HOD, Principal, College Admin)
+router.post(
+  "/exceptions/holiday",
+  auth,
+  role(ROLE.HOD, ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL),
+  collegeMiddleware,
+  createHolidayException
+);
+
 // Get teacher's own requests
 router.get(
   "/exceptions/my",
   auth,
-  role(ROLE.TEACHER),
+  role(ROLE.TEACHER, ROLE.HOD, ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL),
   collegeMiddleware,
   getMyExceptions
 );
@@ -243,7 +264,7 @@ router.get(
 router.post(
   "/:id/exceptions",
   auth,
-  role("TEACHER"),
+  role(ROLE.TEACHER, ROLE.HOD, ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL),
   collegeMiddleware,
   createException
 );
@@ -252,7 +273,7 @@ router.post(
 router.post(
   "/:id/exceptions/bulk",
   auth,
-  role("TEACHER"),
+  role(ROLE.TEACHER, ROLE.HOD, ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL),
   collegeMiddleware,
   createBulkExceptions
 );
@@ -261,7 +282,7 @@ router.post(
 router.get(
   "/:id/exceptions",
   auth,
-  role(ROLE.TEACHER, ROLE.STUDENT, ROLE.PRINCIPAL, ROLE.EXAM_COORDINATOR),
+  role(ROLE.TEACHER, ROLE.HOD, ROLE.STUDENT, ROLE.PRINCIPAL, ROLE.EXAM_COORDINATOR, ROLE.COLLEGE_ADMIN),
   collegeMiddleware,
   getExceptions
 );
@@ -288,7 +309,7 @@ router.delete(
 router.put(
   "/exceptions/:exceptionId/withdraw",
   auth,
-  role(ROLE.TEACHER),
+  role(ROLE.TEACHER, ROLE.HOD, ROLE.COLLEGE_ADMIN, ROLE.PRINCIPAL),
   collegeMiddleware,
   withdrawException
 );
@@ -309,6 +330,16 @@ router.put(
   role(ROLE.HOD),
   collegeMiddleware,
   rejectException
+);
+
+// Assign substitute teacher to cancelled exception (HOD only)
+router.put(
+  "/exceptions/:exceptionId/assign-substitute",
+  auth,
+  role(ROLE.HOD),
+  collegeMiddleware,
+  hod,
+  assignSubstituteToCancelledException
 );
 
 module.exports = router;

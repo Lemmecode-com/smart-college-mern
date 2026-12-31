@@ -4,11 +4,56 @@
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
+.accountant-dashboard .accountant-page-header {
+  box-sizing: border-box;
+  height: 108px;
+  min-height: 108px;
+  margin-bottom: 18px;
+}
+
+.accountant-dashboard .accountant-page-header .standard-page-header-content {
+  box-sizing: border-box;
+  height: 108px;
+  min-height: 108px;
+  padding: 12px 20px;
+  gap: 16px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.accountant-dashboard .accountant-page-header .standard-page-header-main {
+  gap: 14px;
+}
+
+.accountant-dashboard .accountant-page-header .standard-page-header-icon {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  font-size: 22px;
+}
+
+.accountant-dashboard .accountant-page-header .standard-page-header-title {
+  font-size: 22px;
+}
+
+.accountant-dashboard .accountant-page-header .standard-page-header-subtitle {
+  margin-top: 3px;
+  font-size: 13px;
+}
+
+.accountant-dashboard .accountant-page-header .standard-page-header-actions {
+  gap: 8px;
+}
+
+.accountant-dashboard .accountant-header-meta {
+  white-space: nowrap;
+}
+
 .dashboard-header {
   background: linear-gradient(135deg, #1a4b6d 0%, #0f3a4a 100%);
   padding: 1.75rem;
-  border-radius: 16px;
-  margin-bottom: 1.5rem;
+  border-radius: 14px;
+  margin-bottom: 1.25rem;
   color: white;
   display: flex;
   justify-content: space-between;
@@ -37,192 +82,414 @@
   font-weight: 500;
 }
 
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 1rem;
-  margin-bottom: 2rem;
+.accountant-dashboard .financial-overview-section {
+  margin-bottom: 1.75rem;
 }
 
-.stat-card {
-  background: white;
-  padding: 1rem;
-  border-radius: 12px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+.accountant-dashboard .accountant-section-title {
+  margin: 0;
+  color: #0f3a4a;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.accountant-dashboard .accountant-section-heading {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  border-left: 4px solid transparent;
-  transition: all 0.3s ease;
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid #E1E8EE;
 }
 
-.stat-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+.accountant-dashboard .financial-overview-heading {
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
-.stat-card.collected {
-  border-left-color: #28a745;
+.accountant-dashboard .financial-operations-heading {
+  margin-bottom: 1rem;
 }
 
-.stat-card.students {
-  border-left-color: #17a2b8;
+.accountant-dashboard .financial-overview-heading .accountant-section-heading-icon {
+  width: 42px;
+  height: 42px;
+  flex-basis: 42px;
+  border-radius: 11px;
+  background: #E4F2F5;
 }
 
-.stat-card.paid {
-  border-left-color: #3db5e6;
+.accountant-dashboard .financial-overview-heading .accountant-section-heading-icon svg {
+  width: 21px;
+  height: 21px;
 }
 
-.stat-card.partial {
-  border-left-color: #ffc107;
+.accountant-dashboard .financial-live-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid #E2ECE8;
+  border-radius: 999px;
+  background: #F4F8F5;
+  color: #536B5C;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.stat-card.due {
-  border-left-color: #dc3545;
+.accountant-dashboard .financial-live-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: #4C9A6A;
 }
 
-.stat-card.overdue {
-  border-left-color: #dc3545;
-}
-
-.stat-card.pending {
-  border-left-color: #ffc107;
-}
-
-.stat-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
+.accountant-dashboard .accountant-section-heading-icon,
+.accountant-dashboard .financial-kpi-icon,
+.accountant-dashboard .action-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: white;
-  flex-shrink: 0;
-  font-size: 0.85rem;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 12px;
+  background: #DCEFF1;
+  color: #0E5362;
+  box-shadow: none;
 }
 
-.stat-card.collected .stat-icon {
-  background: linear-gradient(135deg, #28a745 0%, #218838 100%);
+.accountant-dashboard .accountant-section-heading-icon svg,
+.accountant-dashboard .financial-kpi-icon svg,
+.accountant-dashboard .action-icon svg {
+  width: 21px;
+  height: 21px;
+  stroke-width: 2;
 }
 
-.stat-card.students .stat-icon {
-  background: linear-gradient(135deg, #17a2b8 0%, #138496 100%);
+.accountant-dashboard .accountant-section-heading-copy {
+  min-width: 0;
 }
 
-.stat-card.paid .stat-icon {
-  background: linear-gradient(135deg, #3db5e6 0%, #0f3a4a 100%);
+.accountant-dashboard .accountant-section-heading-copy p {
+  margin: 0.25rem 0 0;
+  color: #64748b;
+  font-size: 0.9rem;
+  line-height: 1.4;
 }
 
-.stat-card.partial .stat-icon {
-  background: linear-gradient(135deg, #ffc107 0%, #ff9800 100%);
+.accountant-dashboard .stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: minmax(112px, 1fr);
+  gap: 0.9rem;
 }
 
-.stat-card.due .stat-icon {
-  background: linear-gradient(135deg, #dc3545 0%, #c62828 100%);
+.accountant-dashboard .stat-card {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 112px;
+  height: 100%;
+  background: white;
+  padding: 1rem 1.1rem;
+  border-radius: 12px;
+  border: 1px solid #E1E8EE;
+  box-shadow: 0 2px 8px rgba(15, 58, 74, 0.05);
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  transition: transform 180ms ease, box-shadow 180ms ease;
 }
 
-.stat-card.overdue .stat-icon {
-  background: linear-gradient(135deg, #dc3545 0%, #c82333 100%);
+.accountant-dashboard .stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 5px 14px rgba(15, 58, 74, 0.09);
 }
 
-.stat-card.pending .stat-icon {
-  background: linear-gradient(135deg, #ffc107 0%, #e0a800 100%);
+.accountant-dashboard .stat-card.pending {
+  grid-column: span 2;
 }
 
-.stat-content {
+.accountant-dashboard .stat-content {
   flex: 1;
   min-width: 0;
 }
 
-.stat-label {
-  font-size: 0.75rem;
-  color: #666;
+.accountant-dashboard .stat-label {
+  font-size: 0.8rem;
+  color: #64748b;
   font-weight: 600;
-  margin-bottom: 0.25rem;
-  line-height: 1.2;
+  margin-bottom: 0.3rem;
+  line-height: 1.25;
 }
 
-.stat-value {
-  font-size: 1.25rem;
+.accountant-dashboard .stat-value {
+  font-size: clamp(1.05rem, 1.4vw, 1.25rem);
   font-weight: 700;
-  color: #1a4b6d;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: #0f3a4a;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.actions-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
-  gap: 1.5rem;
+.accountant-dashboard .financial-overview-section .stats-grid {
+  grid-auto-rows: minmax(178px, 1fr);
 }
 
-.action-card {
-  background: white;
-  border-radius: 16px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-  overflow: hidden;
-  transition: all 0.3s ease;
-}
-
-.action-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
-}
-
-.action-header {
-  background: linear-gradient(135deg, #1a4b6d 0%, #0f3a4a 100%);
-  color: white;
-  padding: 1rem 1.25rem;
-}
-
-.action-header h3 {
-  margin: 0;
-  font-size: 1.1rem;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.action-body {
-  padding: 1.25rem;
-}
-
-.action-buttons {
+.accountant-dashboard .financial-overview-section .stat-card {
+  min-height: 178px;
+  padding: 15px;
+  border: 1px solid #E0E8EC;
+  border-radius: 12px;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  align-items: stretch;
+  gap: 0;
 }
 
-.action-btn {
+.accountant-dashboard .financial-overview-section .stat-card-top {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.875rem 1rem;
-  background: linear-gradient(135deg, #1a4b6d 0%, #0f3a4a 100%);
-  color: white;
-  border: none;
+  justify-content: space-between;
+}
+
+.accountant-dashboard .financial-overview-section .financial-kpi-icon {
+  width: 40px;
+  height: 40px;
+  flex-basis: 40px;
   border-radius: 10px;
+  background: #E4F2F5;
+}
+
+.accountant-dashboard .financial-overview-section .financial-kpi-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.accountant-dashboard .financial-overview-section .stat-indicator {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+}
+
+.accountant-dashboard .financial-overview-section .stat-card.collected .stat-indicator {
+  background: #28a745;
+}
+
+.accountant-dashboard .financial-overview-section .stat-card.students .stat-indicator {
+  background: #17a2b8;
+}
+
+.accountant-dashboard .financial-overview-section .stat-card.paid .stat-indicator {
+  background: #3db5e6;
+}
+
+.accountant-dashboard .financial-overview-section .stat-card.partial .stat-indicator {
+  background: #ffc107;
+}
+
+.accountant-dashboard .financial-overview-section .stat-card.due .stat-indicator,
+.accountant-dashboard .financial-overview-section .stat-card.overdue .stat-indicator {
+  background: #dc3545;
+}
+
+.accountant-dashboard .financial-overview-section .stat-card.pending .stat-indicator {
+  background: #e0a800;
+}
+
+.accountant-dashboard .financial-overview-section .stat-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  margin-top: 12px;
+}
+
+.accountant-dashboard .financial-overview-section .stat-value {
+  max-width: 100%;
+  margin-bottom: 6px;
+  font-size: 1.35rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.accountant-dashboard .financial-overview-section .stat-label {
+  margin: 0;
+  color: #344054;
+  font-size: 0.84rem;
+  line-height: 1.25;
+}
+
+.accountant-dashboard .financial-overview-section .stat-description {
+  margin: 4px 0 0;
+  color: #667085;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.accountant-dashboard .financial-overview-section .stat-value-highlight {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #F1F8F9;
+  color: #0E5362;
+  font-size: 1.25rem;
+}
+
+.accountant-dashboard .financial-overview-section .stat-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.accountant-dashboard .financial-overview-section .stat-status-badge {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #FFF4D6;
+  color: #8A6500;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.accountant-dashboard .actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: stretch;
+}
+
+.accountant-dashboard .action-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  background: white;
+  border: 1px solid #DFE7EC;
+  border-radius: 14px;
+  box-shadow: 0 3px 12px rgba(15, 58, 74, 0.06);
+  overflow: hidden;
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.accountant-dashboard .action-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(15, 58, 74, 0.1);
+}
+
+.accountant-dashboard .action-header {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 1rem 1.1rem;
+  background: #fff;
+  color: #0f3a4a;
+  border-bottom: 1px solid #E1E8EE;
+}
+
+.accountant-dashboard .action-header-copy {
+  min-width: 0;
+}
+
+.accountant-dashboard .action-header h3 {
+  margin: 0;
+  color: #0f3a4a;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.accountant-dashboard .action-header p {
+  margin: 0.25rem 0 0;
+  color: #64748b;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.accountant-dashboard .action-body {
+  flex: 1;
+  padding: 1rem 1.1rem 1.1rem;
+}
+
+.accountant-dashboard .action-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.accountant-dashboard .action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.65rem 0.85rem;
+  background: #0E5362;
+  color: #fff;
+  border: 1px solid #0E5362;
+  border-radius: 9px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.3s ease;
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
   text-decoration: none;
-  font-size: 0.95rem;
+  font-size: 0.9rem;
+  text-align: left;
 }
 
-.action-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 15px rgba(26, 75, 109, 0.4);
+.accountant-dashboard .action-btn-label {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.action-btn.secondary {
-  background: linear-gradient(135deg, #6c757d 0%, #495057 100%);
+.accountant-dashboard .action-btn-label svg,
+.accountant-dashboard .action-btn-arrow {
+  flex: 0 0 auto;
 }
 
-.action-btn.secondary:hover {
-  box-shadow: 0 4px 15px rgba(108, 117, 125, 0.4);
+.accountant-dashboard .action-btn-arrow {
+  font-size: 0.75rem;
+  opacity: 0.8;
+}
+
+.accountant-dashboard .action-btn:not(:disabled):hover {
+  background: #0b4653;
+  border-color: #0b4653;
+  box-shadow: 0 3px 9px rgba(14, 83, 98, 0.18);
+}
+
+.accountant-dashboard .action-btn.secondary {
+  background: #F1F7F9;
+  color: #0E3746;
+  border-color: #E1E8EE;
+}
+
+.accountant-dashboard .action-btn.secondary:not(:disabled):hover {
+  background: #E6F0F3;
+  border-color: #D1E0E5;
+  box-shadow: 0 3px 9px rgba(14, 55, 70, 0.08);
+}
+
+.accountant-dashboard .action-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.accountant-dashboard .action-btn:focus-visible {
+  outline: 2px solid #22B8E6;
+  outline-offset: 2px;
 }
 
 .refresh-btn {
@@ -245,34 +512,48 @@
   transform: translateY(-2px);
 }
 
-@media (max-width: 768px) {
-  .dashboard-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 1rem;
-  }
-
-  .stats-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .actions-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .action-buttons {
-    flex-direction: column;
+@media (max-width: 1024px) {
+  .accountant-dashboard .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 1024px) {
-  .stats-grid {
-    grid-template-columns: repeat(2, 1fr);
+@media (max-width: 900px) {
+  .accountant-dashboard .accountant-page-header {
+    height: auto;
+    min-height: 0;
+  }
+
+  .accountant-dashboard .accountant-page-header .standard-page-header-content {
+    height: auto;
+    min-height: 0;
+    padding: 14px 18px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .accountant-dashboard .accountant-page-header .standard-page-header-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
   }
 }
 
 @media (max-width: 576px) {
-  .stats-grid {
+  .accountant-dashboard {
+    padding: 1rem;
+  }
+
+  .accountant-dashboard .stats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .accountant-dashboard .stat-card.pending {
+    grid-column: auto;
+  }
+
+  .accountant-dashboard .actions-grid {
     grid-template-columns: 1fr;
   }
 }

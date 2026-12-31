@@ -23,11 +23,11 @@ export function useNotificationPermissions() {
     switch (user.role) {
       case "SUPER_ADMIN":
         return {
-          canCreate: true,
-          canEdit: true,
-          canDelete: true,
+          canCreate: false,
+          canEdit: false,
+          canDelete: false,
           canView: true,
-          canSeeOwnNotifications: true,
+          canSeeOwnNotifications: false,
           role: "SUPER_ADMIN",
         };
 
@@ -41,6 +41,16 @@ export function useNotificationPermissions() {
           role: "COLLEGE_ADMIN",
         };
 
+      case "HOD":
+        return {
+          canCreate: true,
+          canEdit: "own_only", // Can only edit their own notifications
+          canDelete: "own_only", // Can only delete their own notifications
+          canView: true,
+          canSeeOwnNotifications: true,
+          role: "HOD",
+        };
+
       case "TEACHER":
         return {
           canCreate: true,
@@ -51,14 +61,19 @@ export function useNotificationPermissions() {
           role: "TEACHER",
         };
 
+      case "PRINCIPAL":
+      case "ADMISSION_OFFICER":
+      case "ACCOUNTANT":
+      case "EXAM_COORDINATOR":
       case "STUDENT":
+      case "PARENT_GUARDIAN":
         return {
           canCreate: false,
           canEdit: false,
           canDelete: false,
           canView: true,
           canSeeOwnNotifications: false,
-          role: "STUDENT",
+          role: user.role,
         };
 
       default:
@@ -114,11 +129,36 @@ export function useNotificationEndpoints() {
     if (!user?.role) return {};
 
     switch (user.role) {
+      case "SUPER_ADMIN":
+        return {
+          list: "/super-admin/enquiries",
+          count: "/notifications/count/super-admin",
+          unread: "/notifications/unread/bell",
+        };
+
       case "COLLEGE_ADMIN":
         return {
           list: "/notifications/admin/read",
           create: "/notifications/admin/create",
           count: "/notifications/count/admin",
+          unread: "/notifications/unread/bell",
+        };
+
+      case "PRINCIPAL":
+      case "ADMISSION_OFFICER":
+      case "ACCOUNTANT":
+      case "EXAM_COORDINATOR":
+        return {
+          list: "/notifications/admin/read",
+          count: "/notifications/count/admin",
+          unread: "/notifications/unread/bell",
+        };
+
+      case "HOD":
+        return {
+          list: "/notifications/hod/read",
+          create: "/notifications/hod/create",
+          count: "/notifications/count/hod",
           unread: "/notifications/unread/bell",
         };
 
@@ -134,6 +174,13 @@ export function useNotificationEndpoints() {
         return {
           list: "/notifications/student/read",
           count: "/notifications/count/student",
+          unread: "/notifications/unread/bell",
+        };
+
+      case "PARENT_GUARDIAN":
+        return {
+          list: "/notifications/parent/read",
+          count: "/notifications/count/parent",
           unread: "/notifications/unread/bell",
         };
 

@@ -4,10 +4,15 @@ import { AuthContext } from "../../../auth/AuthContext";
 import api from "../../../api/axios";
 import Loading from "../../../components/Loading";
 import ApiError from "../../../components/ApiError";
+import Breadcrumb from "../../../components/Breadcrumb";
+import PageHeader from "../../../components/PageHeader";
 import Pagination from "../../../components/Pagination";
 import CustomSelect from "../../../components/CustomSelect";
+import SearchableSelect from "../../../components/SearchableSelect";
+import { filterEligibleSubstituteTeachers } from "../../../utils/substituteEligibility.util";
 import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
+import "./HodExceptionApprovals.css";
 import {
   FaExclamationTriangle,
   FaCheck,
@@ -19,6 +24,7 @@ import {
   FaClock,
   FaUndo,
   FaSearch,
+  FaUserPlus,
 } from "react-icons/fa";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -60,6 +66,35 @@ const EXCEPTION_TYPES = {
   EXAM: "Exam Schedule",
 };
 
+const SHORT_TYPE_LABELS = {
+  HOLIDAY: "Holiday",
+  CANCELLED: "Cancel",
+  EXTRA: "Extra class",
+  RESCHEDULED: "Reschedule",
+  ROOM_CHANGE: "Room change",
+  TEACHER_CHANGE: "Teacher change",
+  SPECIAL_EVENT: "Special event",
+  EXAM: "Exam",
+};
+
+const formatShortDate = (dateStr) => {
+  if (!dateStr) return "N/A";
+  return new Date(dateStr).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+  });
+};
+
+const formatLongDayDate = (dateStr) => {
+  if (!dateStr) return "N/A";
+  return new Date(dateStr).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+};
+
 const MotionDiv = motion.div;
 const MotionButton = motion.button;
 
@@ -84,36 +119,54 @@ export default function HodExceptionApprovals() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
-  const [rejectModal, setRejectModal] = useState({
-    isOpen: false,
-    exceptionId: null,
-    reason: "",
-  });
   const [approveModal, setApproveModal] = useState({
     isOpen: false,
     exceptionId: null,
   });
+  const [assignModal, setAssignModal] = useState({
+    isOpen: false,
+    exception: null,
+    substituteTeacher: "",
+    reason: "",
+  });
 
   // Search and filter state
-  const [searchTeacher, setSearchTeacher] = useState("");
-  const [searchSubject, setSearchSubject] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [searchType, setSearchType] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-    // Debounce refs
-  const searchTeacherRef = useRef(null);
-  const searchSubjectRef = useRef(null);
+  const [pendingTotal, setPendingTotal] = useState(0);
+  const [selectedExceptionId, setSelectedExceptionId] = useState(null);
+  const [inlineRejectReason, setInlineRejectReason] = useState("");
+  // Debounce refs
+  const searchQueryRef = useRef(null);
   const searchTypeRef = useRef(null);
+  const reviewPanelRef = useRef(null);
+  const inlineRejectRef = useRef(null);
+
+  const selectExceptionForReview = (exceptionId) => {
+    setSelectedExceptionId(exceptionId);
+    setInlineRejectReason("");
+    if (typeof window !== "undefined" && window.innerWidth <= 991) {
+      requestAnimationFrame(() => {
+        reviewPanelRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      });
+    }
+  };
 
   // Combined search and filter params
   const getSearchParams = () => ({
     page: currentPage,
     limit: 20,
-    status: statusFilter || undefined,
+    ...(activeTab === "history" && statusFilter ? { status: statusFilter } : {}),
     type: typeFilter || undefined,
-    search: searchTeacher || searchSubject || undefined,
+    search: debouncedSearchQuery || undefined,
   });
 
   const fetchPending = async () => {
@@ -123,9 +176,12 @@ export default function HodExceptionApprovals() {
       const params = getSearchParams();
       const res = await api.get("/timetable/exceptions/pending", { params });
       const data = res.data?.data || res.data || {};
-      setPendingRequests(data.exceptions || []);
+      const list = data.exceptions || [];
+      setPendingRequests(list);
       setTotalPages(data.pagination?.totalPages || 1);
-      
+      if (!debouncedSearchQuery && !typeFilter) {
+        setPendingTotal(data.pagination?.total ?? list.length);
+      }
     } catch (err) {
       const errorMsg =
         err.response?.data?.message || "Failed to load pending requests";
@@ -158,29 +214,17 @@ export default function HodExceptionApprovals() {
     }
   };
 
-  
-
-  // Debounced search for teacher
+  // Debounced search for teacher or subject
   useEffect(() => {
-    if (searchTeacherRef.current) {
-      clearTimeout(searchTeacherRef.current);
+    if (searchQueryRef.current) {
+      clearTimeout(searchQueryRef.current);
     }
-    searchTeacherRef.current = setTimeout(() => {
+    searchQueryRef.current = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
       setCurrentPage(1);
     }, 300);
-    return () => clearTimeout(searchTeacherRef.current);
-  }, [searchTeacher]);
-
-  // Debounced search for subject
-  useEffect(() => {
-    if (searchSubjectRef.current) {
-      clearTimeout(searchSubjectRef.current);
-    }
-    searchSubjectRef.current = setTimeout(() => {
-      setCurrentPage(1);
-    }, 300);
-    return () => clearTimeout(searchSubjectRef.current);
-  }, [searchSubject]);
+    return () => clearTimeout(searchQueryRef.current);
+  }, [searchQuery]);
 
   // Debounced search for type
   useEffect(() => {
@@ -189,6 +233,7 @@ export default function HodExceptionApprovals() {
     }
     searchTypeRef.current = setTimeout(() => {
       setTypeFilter(searchType);
+      setCurrentPage(1);
     }, 300);
     return () => clearTimeout(searchTypeRef.current);
   }, [searchType]);
@@ -199,7 +244,13 @@ export default function HodExceptionApprovals() {
     } else {
       fetchHistory();
     }
-  }, [activeTab, currentPage, statusFilter, typeFilter, searchTeacher, searchSubject]);
+  }, [
+    activeTab,
+    currentPage,
+    statusFilter,
+    typeFilter,
+    debouncedSearchQuery,
+  ]);
 
   const openApproveModal = (exceptionId) => {
     setApproveModal({ isOpen: true, exceptionId });
@@ -234,13 +285,48 @@ export default function HodExceptionApprovals() {
     }
   };
 
-  const openRejectModal = (exceptionId) => {
-    setRejectModal({ isOpen: true, exceptionId, reason: "" });
+  const fetchTeachersForSearch = async (query) => {
+    try {
+      const res = await api.get("/hod/teachers", {
+        params: { search: query },
+      });
+      const slotCourseId =
+        assignModal.exception?.timetable_id?.course_id?._id ||
+        assignModal.exception?.timetable_id?.course_id ||
+        assignModal.exception?.slot_id?.subject_id?.course_id?._id ||
+        assignModal.exception?.slot_id?.subject_id?.course_id ||
+        null;
+      const originalTeacherId =
+        assignModal.exception?.slot_id?.teacher_id?._id ||
+        assignModal.exception?.slot_id?.teacher_id ||
+        null;
+      const eligible = filterEligibleSubstituteTeachers(
+        res.data?.teachers || [],
+        slotCourseId,
+        originalTeacherId,
+      );
+      return eligible.map((t) => ({
+        value: t._id,
+        label: t.employeeId ? `${t.name} (${t.employeeId})` : t.name,
+        keywords: `${t.name || ""} ${t.employeeId || ""}`.trim(),
+      }));
+    } catch {
+      return [];
+    }
   };
 
-  const handleReject = async () => {
-    if (!rejectModal.reason.trim()) {
-      toast.error("Please provide a rejection reason", {
+  const openAssignSubstituteModal = (exception) => {
+    setAssignModal({
+      isOpen: true,
+      exception,
+      substituteTeacher: "",
+      reason: "",
+    });
+  };
+
+  const handleAssignSubstitute = async () => {
+    if (!assignModal.exception?._id || !assignModal.substituteTeacher) {
+      toast.error("Please select a substitute teacher", {
         position: "top-right",
         autoClose: 3000,
       });
@@ -249,14 +335,59 @@ export default function HodExceptionApprovals() {
 
     try {
       setActionLoading(true);
-      await api.put(`/timetable/exceptions/${rejectModal.exceptionId}/reject`, {
-        rejectionReason: rejectModal.reason.trim(),
+      await api.put(
+        `/timetable/exceptions/${assignModal.exception._id}/assign-substitute`,
+        {
+          substituteTeacher: assignModal.substituteTeacher,
+          reason: assignModal.reason?.trim() || undefined,
+        },
+      );
+      toast.success("Substitute teacher assigned successfully", {
+        position: "top-right",
+        autoClose: 3000,
+      });
+      setAssignModal({
+        isOpen: false,
+        exception: null,
+        substituteTeacher: "",
+        reason: "",
+      });
+      if (activeTab === "pending") {
+        fetchPending();
+      } else {
+        fetchHistory();
+      }
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || "Failed to assign substitute teacher",
+        { position: "top-right", autoClose: 5000 },
+      );
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleReject = async (targetId, reasonText) => {
+    const targetReason = String(reasonText || "").trim();
+    if (!targetId || !targetReason) {
+      toast.error("Please provide a rejection reason", {
+        position: "top-right",
+        autoClose: 3000,
+      });
+      inlineRejectRef.current?.focus();
+      return;
+    }
+
+    try {
+      setActionLoading(true);
+      await api.put(`/timetable/exceptions/${targetId}/reject`, {
+        rejectionReason: targetReason,
       });
       toast.success("Exception rejected", {
         position: "top-right",
         autoClose: 3000,
       });
-      setRejectModal({ isOpen: false, exceptionId: null, reason: "" });
+      setInlineRejectReason("");
       fetchPending();
     } catch (err) {
       const statusCode = err.response?.status;
@@ -298,6 +429,16 @@ export default function HodExceptionApprovals() {
   const renderExceptionDetails = (exc, options = {}) => {
     const rows = [];
 
+    if (!exc.slot_id && ["HOLIDAY", "EXAM", "SPECIAL_EVENT"].includes(exc.type)) {
+      rows.push({
+        label: "Scope",
+        value:
+          exc.type === "HOLIDAY"
+            ? "Full-Day Holiday (Affects ALL teachers & classes in this timetable)"
+            : "Full-Day (Affects ALL scheduled classes in this timetable)",
+      });
+    }
+
     if (exc.type === "ROOM_CHANGE" && exc.newRoom?.trim()) {
       rows.push({ label: "New Room", value: exc.newRoom });
     }
@@ -306,10 +447,40 @@ export default function HodExceptionApprovals() {
       rows.push({ label: "Substitute Teacher", value: exc.substituteTeacher.name });
     }
 
+    if (exc.reassignedExceptionId?.substituteTeacher?.name) {
+      rows.push({
+        label: "Reassigned Substitute",
+        value: exc.reassignedExceptionId.substituteTeacher.name,
+      });
+    }
+
+    if (exc.slot_id?.startTime && exc.slot_id?.endTime) {
+      rows.push({
+        label: "Time Slot",
+        value: `${exc.slot_id.day ? `${exc.slot_id.day} · ` : ""}${exc.slot_id.startTime} - ${exc.slot_id.endTime}`,
+      });
+    }
+
     if (exc.type === "EXTRA") {
       const startTime = exc.extraSlot?.startTime;
       const endTime = exc.extraSlot?.endTime;
       const room = exc.extraSlot?.room?.trim();
+      const extraSubjectName = exc.extraSlot?.subject_id?.name;
+      const extraSubjectCode = exc.extraSlot?.subject_id?.code;
+      const extraTeacherName = exc.extraSlot?.teacher_id?.name;
+
+      if (extraSubjectName) {
+        rows.push({
+          label: "Extra Subject",
+          value: extraSubjectCode
+            ? `${extraSubjectName} (${extraSubjectCode})`
+            : extraSubjectName,
+        });
+      }
+
+      if (extraTeacherName) {
+        rows.push({ label: "Assigned Teacher", value: extraTeacherName });
+      }
 
       if (startTime || endTime) {
         rows.push({
@@ -359,13 +530,11 @@ export default function HodExceptionApprovals() {
     if (rows.length === 0) return null;
 
     return (
-      <div className="mt-3">
+      <div className="hod-exc-extra">
         {rows.map((row) => (
-          <div className="mb-2" key={row.label}>
-            <small className="text-muted d-block" style={{ fontSize: "0.7rem" }}>
-              {row.label}
-            </small>
-            <span className="fw-semibold text-dark small">{row.value}</span>
+          <div className="hod-exc-extra-item" key={row.label}>
+            <div className="hod-exc-extra-label">{row.label}</div>
+            <div className="hod-exc-extra-value">{row.value}</div>
           </div>
         ))}
       </div>
@@ -374,8 +543,8 @@ export default function HodExceptionApprovals() {
 
   // Clear all filters
   const handleClearFilters = () => {
-    setSearchTeacher("");
-    setSearchSubject("");
+    setSearchQuery("");
+    setDebouncedSearchQuery("");
     setSearchType("");
     setStatusFilter("");
     setTypeFilter("");
@@ -385,16 +554,29 @@ export default function HodExceptionApprovals() {
   if (!user) return <Navigate to="/login" />;
   if (user.role !== "HOD") return <Navigate to="/hod/dashboard" />;
 
-  if (loading && pendingRequests.length === 0 && history.approved.length === 0 && history.rejected.length === 0 && history.withdrawn.length === 0) {
-    return (
-      <Loading
-        fullScreen
-        size="lg"
-        text="Loading Exception Approvals..."
-        color="primary"
-      />
-    );
-  }
+// Loading State
+if (
+  loading &&
+  pendingRequests.length === 0 &&
+  history.approved.length === 0 &&
+  history.rejected.length === 0 &&
+  history.withdrawn.length === 0
+) {
+  return (
+    <div className="parent-portal-wrapper">
+      <div
+        className="parent-portal-container parent-loading-container"
+        style={{ minHeight: "70vh" }}
+      >
+        <Loading
+          size="md"
+          color="primary"
+          text="Loading Exception Approvals..."
+        />
+      </div>
+    </div>
+  );
+}
 
   if (error && pendingRequests.length === 0 && history.approved.length === 0 && history.rejected.length === 0 && history.withdrawn.length === 0) {
     return (
@@ -415,160 +597,116 @@ export default function HodExceptionApprovals() {
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: index * 0.05 }}
-      className="card shadow-sm border-0 mb-3"
-      style={{
-        borderRadius: "12px",
-        background: "white",
-        border: "1px solid #e2e8f0",
-      }}
+      className="hod-exc-card"
     >
-      <div
-        className="card-body p-4"
-        style={{ borderLeft: `4px solid ${STATUS_COLORS.PENDING.border}` }}
-      >
-        <div className="d-flex align-items-start justify-content-between gap-3 flex-wrap">
-          <div className="flex-grow-1" style={{ minWidth: "0" }}>
-            <div className="d-flex align-items-center gap-2 mb-2 flex-wrap">
-              <span
-                className="badge fw-medium"
-                style={{
-                  background: STATUS_COLORS.PENDING.bg,
-                  color: STATUS_COLORS.PENDING.text,
-                  border: `1px solid ${STATUS_COLORS.PENDING.border}`,
-                  fontSize: "0.75rem",
-                  padding: "0.35rem 0.75rem",
-                  borderRadius: "6px",
-                }}
-              >
-                <FaClock className="me-1" size={10} />
-                Pending Approval
-              </span>
-            </div>
+      <div className="hod-exc-card-accent hod-exc-card-accent--pending" aria-hidden="true" />
+      <div className="hod-exc-card-header">
+        <div className="hod-exc-card-heading">
+          <h3 className="hod-exc-card-title">
+            {EXCEPTION_TYPES[exc.type] || exc.type || "Exception Request"}
+          </h3>
+          <p className="hod-exc-card-subtitle">
+            {exc.timetable_id?.name ? `${exc.timetable_id.name}` : "Timetable exception"}
+            {exc.timetable_id?.semester ? ` · Semester ${exc.timetable_id.semester}` : ""}
+          </p>
+        </div>
+        <span className="hod-exc-status-badge hod-exc-status-badge--pending">
+          <FaClock aria-hidden="true" />
+          <span>Pending Approval</span>
+        </span>
+      </div>
 
-            <div className="row g-3">
-              <div className="col-md-6 col-lg-3">
-                <div className="d-flex align-items-center gap-2">
-                  <FaUser className="text-muted" size={14} />
-                  <div>
-                    <small className="text-muted d-block" style={{ fontSize: "0.7rem" }}>
-                      Teacher
-                    </small>
-                    <span className="fw-semibold text-dark small">
-                      {exc.createdBy?.name || "Unknown Teacher"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <div className="col-md-6 col-lg-3">
-                <div className="d-flex align-items-center gap-2">
-                  <FaBook className="text-muted" size={14} />
-                  <div>
-                    <small className="text-muted d-block" style={{ fontSize: "0.7rem" }}>
-                      Subject
-                    </small>
-                    <span className="fw-semibold text-dark small">
-                      {exc.slot_id?.subject_id?.name || "N/A"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <div className="col-md-6 col-lg-3">
-                <div className="d-flex align-items-center gap-2">
-                  <FaCalendarAlt className="text-muted" size={14} />
-                  <div>
-                    <small className="text-muted d-block" style={{ fontSize: "0.7rem" }}>
-                      Exception Date
-                    </small>
-                    <span className="fw-semibold text-dark small">
-                      {formatDate(exc.exceptionDate)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <div className="col-md-6 col-lg-3">
-                <div className="d-flex align-items-center gap-2">
-                  <FaClock className="text-muted" size={14} />
-                  <div>
-                    <small className="text-muted d-block" style={{ fontSize: "0.7rem" }}>
-                      Requested At
-                    </small>
-                    <span className="fw-semibold text-dark small">
-                      {formatDateTime(exc.createdAt)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {exc.reason && (
-              <div className="mt-3 p-2 rounded" style={{ background: "#f8fafc" }}>
-                <div className="d-flex align-items-start gap-2">
-                  <FaInfoCircle size={14} className="mt-1" style={{ color: "#64748b" }} />
-                  <div>
-                    <small className="text-muted d-block" style={{ fontSize: "0.7rem" }}>
-                      Reason
-                    </small>
-                    <p className="text-dark mb-0 small">{exc.reason}</p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {renderExceptionDetails(exc)}
-
-            {exc.timetable_id && (
-              <div className="mt-2">
-                <small className="text-muted" style={{ fontSize: "0.7rem" }}>
-                  Timetable:{" "}
-                  <span className="fw-medium text-dark">
-                    {exc.timetable_id.name || "Timetable"} (Sem {exc.timetable_id.semester || "N/A"})
-                  </span>
-                </small>
-              </div>
-            )}
+      <div className="hod-exc-grid">
+        <div className="hod-exc-info">
+          <div className="hod-exc-info-icon"><FaUser aria-hidden="true" /></div>
+          <div className="hod-exc-info-body">
+            <div className="hod-exc-info-label">Teacher</div>
+            <div className="hod-exc-info-value">{exc.createdBy?.name || "Unknown Teacher"}</div>
           </div>
+        </div>
+        <div className="hod-exc-info">
+          <div className="hod-exc-info-icon"><FaBook aria-hidden="true" /></div>
+          <div className="hod-exc-info-body">
+            <div className="hod-exc-info-label">Subject</div>
+            <div className="hod-exc-info-value">
+              {exc.slot_id?.subject_id?.name || exc.extraSlot?.subject_id?.name || "N/A"}
+            </div>
+          </div>
+        </div>
+        <div className="hod-exc-info">
+          <div className="hod-exc-info-icon"><FaCalendarAlt aria-hidden="true" /></div>
+          <div className="hod-exc-info-body">
+            <div className="hod-exc-info-label">Exception Date</div>
+            <div className="hod-exc-info-value">{formatDate(exc.exceptionDate)}</div>
+          </div>
+        </div>
+        <div className="hod-exc-info">
+          <div className="hod-exc-info-icon"><FaClock aria-hidden="true" /></div>
+          <div className="hod-exc-info-body">
+            <div className="hod-exc-info-label">Requested At</div>
+            <div className="hod-exc-info-value">{formatDateTime(exc.createdAt)}</div>
+          </div>
+        </div>
+      </div>
 
-          <div className="d-flex gap-2 flex-shrink-0">
+      {exc.reason && (
+        <div className="hod-exc-reason-block">
+          <div className="hod-exc-reason-head">
+            <FaInfoCircle aria-hidden="true" />
+            <span>Reason</span>
+          </div>
+          <p className="hod-exc-reason-text">{exc.reason}</p>
+        </div>
+      )}
+
+      {renderExceptionDetails(exc)}
+
+      <div className="hod-exc-footer">
+        <div className="hod-exc-timestamp">
+          <FaClock aria-hidden="true" />
+          <span>Requested: <strong>{formatDateTime(exc.createdAt)}</strong></span>
+        </div>
+        <div className="hod-exc-actions">
+          {exc.type === "CANCELLED" && exc.slot_id && (
             <button
-              onClick={() => openApproveModal(exc._id)}
+              type="button"
+              onClick={() => openAssignSubstituteModal(exc)}
               disabled={actionLoading}
-              className="btn btn-sm d-flex align-items-center gap-1 fw-semibold px-3 py-2 border-0"
+              className="hod-exc-btn"
               style={{
-                background: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
-                color: "white",
-                borderRadius: "8px",
-                opacity: actionLoading ? 0.7 : 1,
-                boxShadow: "0 2px 8px rgba(16, 185, 129, 0.3)",
+                background: "#eff6ff",
+                color: "#1d4ed8",
+                border: "1px solid #bfdbfe",
               }}
             >
-              <FaCheck size={12} />
-              Approve
+              <FaUserPlus aria-hidden="true" />
+              <span>Assign Substitute</span>
             </button>
-            <button
-              onClick={() => openRejectModal(exc._id)}
-              disabled={actionLoading}
-              className="btn btn-sm d-flex align-items-center gap-1 fw-semibold px-3 py-2 border-0"
-              style={{
-                background: "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)",
-                color: "white",
-                borderRadius: "8px",
-                opacity: actionLoading ? 0.7 : 1,
-                boxShadow: "0 2px 8px rgba(239, 68, 68, 0.3)",
-              }}
-            >
-              <FaTimes size={12} />
-              Reject
-            </button>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={() => openApproveModal(exc._id)}
+            disabled={actionLoading}
+            className="hod-exc-btn hod-exc-btn--approve"
+          >
+            <FaCheck aria-hidden="true" />
+            <span>Approve</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openRejectModal(exc._id)}
+            disabled={actionLoading}
+            className="hod-exc-btn hod-exc-btn--reject"
+          >
+            <FaTimes aria-hidden="true" />
+            <span>Reject</span>
+          </button>
         </div>
       </div>
     </MotionDiv>
   );
 
   const renderHistoryCard = (exc, index, type) => {
-    const colors = STATUS_COLORS[exc.status] || (
-      type === "approved" ? STATUS_COLORS.APPROVED : STATUS_COLORS.REJECTED
-    );
     const actionBy =
       type === "approved"
         ? exc.approvedBy
@@ -595,12 +733,24 @@ export default function HodExceptionApprovals() {
           : "Withdrawn";
     const statusIcon =
       type === "approved" ? (
-        <FaCheck className="me-1" size={10} />
+        <FaCheck aria-hidden="true" />
       ) : type === "rejected" ? (
-        <FaTimes className="me-1" size={10} />
+        <FaTimes aria-hidden="true" />
       ) : (
-        <FaUndo className="me-1" size={10} />
+        <FaUndo aria-hidden="true" />
       );
+    const accentClass =
+      type === "approved"
+        ? "hod-exc-card-accent--approved"
+        : type === "rejected"
+          ? "hod-exc-card-accent--rejected"
+          : "hod-exc-card-accent--withdrawn";
+    const badgeClass =
+      type === "approved"
+        ? "hod-exc-status-badge--approved"
+        : type === "rejected"
+          ? "hod-exc-status-badge--rejected"
+          : "hod-exc-status-badge--withdrawn";
 
     return (
       <MotionDiv
@@ -608,143 +758,116 @@ export default function HodExceptionApprovals() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: index * 0.05 }}
-        className="card shadow-sm border-0 mb-3"
-        style={{
-          borderRadius: "12px",
-          background: "white",
-          border: "1px solid #e2e8f0",
-        }}
+        className="hod-exc-card"
       >
-        <div
-          className="card-body p-4"
-          style={{ borderLeft: `4px solid ${colors.border}` }}
-        >
-          <div className="d-flex align-items-center gap-2 mb-3">
-            <span
-              className="badge fw-medium"
-              style={{
-                background: colors.bg,
-                color: colors.text,
-                border: `1px solid ${colors.border}`,
-                fontSize: "0.75rem",
-                padding: "0.35rem 0.75rem",
-                borderRadius: "6px",
-              }}
-            >
-              {statusIcon}
-              {statusLabel}
-            </span>
+        <div className={`hod-exc-card-accent ${accentClass}`} aria-hidden="true" />
+        <div className="hod-exc-card-header">
+          <div className="hod-exc-card-heading">
+            <h3 className="hod-exc-card-title">
+              {EXCEPTION_TYPES[exc.type] || exc.type || "Exception Request"}
+            </h3>
+            <p className="hod-exc-card-subtitle">
+              {exc.timetable_id?.name ? `${exc.timetable_id.name}` : "Timetable exception"}
+              {exc.timetable_id?.semester ? ` · Semester ${exc.timetable_id.semester}` : ""}
+            </p>
           </div>
+          <span className={`hod-exc-status-badge ${badgeClass}`}>
+            {statusIcon}
+            <span>{statusLabel}</span>
+          </span>
+        </div>
 
-          <div className="row g-3">
-            <div className="col-md-6 col-lg-3">
-              <div className="d-flex align-items-center gap-2">
-                <FaUser className="text-muted" size={14} />
-                <div>
-                  <small className="text-muted d-block" style={{ fontSize: "0.7rem" }}>
-                    Teacher
-                  </small>
-                  <span className="fw-semibold text-dark small">
-                    {exc.createdBy?.name || "Unknown Teacher"}
-                  </span>
-                </div>
-              </div>
+        <div className="hod-exc-grid">
+          <div className="hod-exc-info">
+            <div className="hod-exc-info-icon"><FaUser aria-hidden="true" /></div>
+            <div className="hod-exc-info-body">
+              <div className="hod-exc-info-label">Teacher</div>
+              <div className="hod-exc-info-value">{exc.createdBy?.name || "Unknown Teacher"}</div>
             </div>
-            <div className="col-md-6 col-lg-3">
-              <div className="d-flex align-items-center gap-2">
-                <FaBook className="text-muted" size={14} />
-                <div>
-                  <small className="text-muted d-block" style={{ fontSize: "0.7rem" }}>
-                    Subject
-                  </small>
-                  <span className="fw-semibold text-dark small">
-                    {exc.slot_id?.subject_id?.name || "N/A"}
-                  </span>
-                </div>
-              </div>
-            </div>
-            <div className="col-md-6 col-lg-3">
-              <div className="d-flex align-items-center gap-2">
-                <FaCalendarAlt className="text-muted" size={14} />
-                <div>
-                  <small className="text-muted d-block" style={{ fontSize: "0.7rem" }}>
-                    Exception Date
-                  </small>
-                  <span className="fw-semibold text-dark small">
-                    {formatDate(exc.exceptionDate)}
-                  </span>
-                </div>
-              </div>
-            </div>
-            <div className="col-md-6 col-lg-3">
-              <div className="d-flex align-items-center gap-2">
-                <FaUser className="text-muted" size={14} />
-                <div>
-                  <small className="text-muted d-block" style={{ fontSize: "0.7rem" }}>
-                    {actionLabel}
-                  </small>
-                  <span className="fw-semibold text-dark small">
-                    {actionBy?.name || "N/A"}
-                  </span>
-                </div>
+          </div>
+          <div className="hod-exc-info">
+            <div className="hod-exc-info-icon"><FaBook aria-hidden="true" /></div>
+            <div className="hod-exc-info-body">
+              <div className="hod-exc-info-label">Subject</div>
+              <div className="hod-exc-info-value">
+                {exc.slot_id?.subject_id?.name || exc.extraSlot?.subject_id?.name || "N/A"}
               </div>
             </div>
           </div>
-
-          {exc.reason && (
-            <div className="mt-3 p-2 rounded" style={{ background: "#f8fafc" }}>
-              <div className="d-flex align-items-start gap-2">
-                <FaInfoCircle size={14} className="mt-1" style={{ color: "#64748b" }} />
-                <div>
-                  <small className="text-muted d-block" style={{ fontSize: "0.7rem" }}>
-                    Reason
-                  </small>
-                  <p className="text-dark mb-0 small">{exc.reason}</p>
-                </div>
-              </div>
+          <div className="hod-exc-info">
+            <div className="hod-exc-info-icon"><FaCalendarAlt aria-hidden="true" /></div>
+            <div className="hod-exc-info-body">
+              <div className="hod-exc-info-label">Exception Date</div>
+              <div className="hod-exc-info-value">{formatDate(exc.exceptionDate)}</div>
             </div>
-          )}
-
-          {renderExceptionDetails(exc)}
-
-          {type === "rejected" && exc.rejectionReason && (
-            <div className="mt-2 p-2 rounded" style={{ background: "#fef2f2" }}>
-              <div className="d-flex align-items-start gap-2">
-                <FaTimes size={14} className="mt-1" style={{ color: "#ef4444" }} />
-                <div>
-                  <small className="text-muted d-block" style={{ fontSize: "0.7rem" }}>
-                    Rejection Reason
-                  </small>
-                  <p className="mb-0 small" style={{ color: "#ef4444" }}>
-                    {exc.rejectionReason}
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {type === "withdrawn" && exc.withdrawalReason && (
-            <div className="mt-2 p-2 rounded" style={{ background: "#f8fafc" }}>
-              <div className="d-flex align-items-start gap-2">
-                <FaUndo size={14} className="mt-1" style={{ color: "#64748b" }} />
-                <div>
-                  <small className="text-muted d-block" style={{ fontSize: "0.7rem" }}>
-                    Withdrawal Reason
-                  </small>
-                  <p className="mb-0 small" style={{ color: "#64748b" }}>
-                    {exc.withdrawalReason}
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="mt-2">
-            <small className="text-muted" style={{ fontSize: "0.7rem" }}>
-              {statusLabel} At:{" "}
-              <span className="fw-medium text-dark">{formatDateTime(actionAt)}</span>
-            </small>
           </div>
+          <div className="hod-exc-info">
+            <div className="hod-exc-info-icon"><FaUser aria-hidden="true" /></div>
+            <div className="hod-exc-info-body">
+              <div className="hod-exc-info-label">{actionLabel}</div>
+              <div className="hod-exc-info-value">{actionBy?.name || "N/A"}</div>
+            </div>
+          </div>
+        </div>
+
+        {exc.reason && (
+          <div className="hod-exc-reason-block">
+            <div className="hod-exc-reason-head">
+              <FaInfoCircle aria-hidden="true" />
+              <span>Reason</span>
+            </div>
+            <p className="hod-exc-reason-text">{exc.reason}</p>
+          </div>
+        )}
+
+        {renderExceptionDetails(exc)}
+
+        {type === "rejected" && exc.rejectionReason && (
+          <div className="hod-exc-reason-block hod-exc-reason-block--danger">
+            <div className="hod-exc-reason-head">
+              <FaTimes aria-hidden="true" />
+              <span>Rejection Reason</span>
+            </div>
+            <p className="hod-exc-reason-text">{exc.rejectionReason}</p>
+          </div>
+        )}
+
+        {type === "withdrawn" && exc.withdrawalReason && (
+          <div className="hod-exc-reason-block hod-exc-reason-block--neutral">
+            <div className="hod-exc-reason-head">
+              <FaUndo aria-hidden="true" />
+              <span>Withdrawal Reason</span>
+            </div>
+            <p className="hod-exc-reason-text">{exc.withdrawalReason}</p>
+          </div>
+        )}
+
+        <div className="hod-exc-footer">
+          <div className="hod-exc-timestamp">
+            <FaCalendarAlt aria-hidden="true" />
+            <span>{statusLabel} At: <strong>{formatDateTime(actionAt)}</strong></span>
+          </div>
+          {exc.type === "CANCELLED" &&
+            exc.status === "APPROVED" &&
+            exc.slot_id &&
+            !exc.reassignedExceptionId && (
+              <div className="hod-exc-actions">
+                <button
+                  type="button"
+                  onClick={() => openAssignSubstituteModal(exc)}
+                  disabled={actionLoading}
+                  className="hod-exc-btn"
+                  style={{
+                    background: "#eff6ff",
+                    color: "#1d4ed8",
+                    border: "1px solid #bfdbfe",
+                  }}
+                >
+                  <FaUserPlus aria-hidden="true" />
+                  <span>Assign Substitute</span>
+                </button>
+              </div>
+            )}
         </div>
       </MotionDiv>
     );
@@ -755,451 +878,597 @@ export default function HodExceptionApprovals() {
       className="container-fluid p-0"
       style={{
         minHeight: "100vh",
+        paddingTop: "0.5rem",
         background: "linear-gradient(135deg, #f0f4f8 0%, #e8edf2 100%)",
       }}
     >
-      <MotionDiv
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="position-relative overflow-hidden"
-        style={{
-          background:
-            "linear-gradient(135deg, var(--sidebar-bg-gradient-start, #0f3a4a) 0%, var(--sidebar-bg-gradient-end, #0c2d3a) 100%)",
-          borderBottom: "1px solid rgba(255, 255, 255, 0.1)",
-          boxShadow: "0 4px 20px rgba(0, 0, 0, 0.15)",
-        }}
-      >
-        <div className="p-4 text-white position-relative">
-          <div className="d-flex align-items-center gap-3">
-            <MotionDiv
-              animate={{ scale: [1, 1.05, 1] }}
-              transition={{ duration: 2.5, repeat: Infinity, ease: "easeInOut" }}
-              className="d-flex align-items-center justify-content-center"
+       {/* Breadcrumb - ABOVE Exception Approvals Banner */}
+            <div
               style={{
-                width: "56px",
-                height: "56px",
-                background:
-                  "linear-gradient(135deg, var(--sidebar-accent, #3db5e6) 0%, var(--sidebar-accent-light, #4fc3f7) 100%)",
-                borderRadius: "12px",
-                fontSize: "1.5rem",
-                boxShadow: "0 4px 12px rgba(61, 181, 230, 0.3)",
+                width: "auto",
+                margin: "0 24px",
+                paddingTop: 0,
+                height: "auto",
               }}
             >
-              <FaExclamationTriangle />
-            </MotionDiv>
-            <div>
-              <h3 className="fw-bold mb-1" style={{ letterSpacing: "0.5px" }}>
-                Exception Approvals
-              </h3>
-              <p className="mb-0 opacity-75" style={{ fontSize: "0.875rem" }}>
-                Review and manage teacher exception requests
-              </p>
+              <div style={{ width: "100%" }}>
+                <Breadcrumb
+                  items={[
+                    { label: "Dashboard", path: "/hod/dashboard" },
+                    { label: "Approvals" },
+                  ]}
+                />
+              </div>
+            </div>
+
+        {/* ================= PAGE HEADER ================= */}
+        <div className="page-header-compo">
+        <PageHeader
+          icon={FaExclamationTriangle}
+          title="Approvals"
+          subtitle="Teacher requests waiting for your decision"
+        />
+
+        <style>{`
+          .page-header-compo {
+            margin: 0 24px 24px 24px;
+            margin-bottom: -1.5rem;
+          }
+          .hod-kpi-row {
+            display: grid;
+            grid-template-columns: minmax(0, 320px);
+            gap: 1rem;
+            padding: 1rem 1.25rem 0.25rem;
+          }
+          .hod-kpi-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            padding: 1rem 1.25rem;
+          }
+          .hod-kpi-label {
+            font-size: 0.84rem;
+            color: #64748b;
+            font-weight: 500;
+            margin-bottom: 0.35rem;
+          }
+          .hod-kpi-value {
+            font-size: 1.65rem;
+            font-weight: 800;
+            color: #0f172a;
+            line-height: 1.1;
+          }
+          .hod-toolbar-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: flex-end;
+            gap: 0.85rem;
+            padding: 0.85rem 1.25rem 1rem;
+          }
+          .hod-split-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.95fr);
+            gap: 1rem;
+            align-items: start;
+          }
+          .hod-table-card, .hod-review-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            overflow: hidden;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+          }
+          .hod-review-card {
+            padding: 1.15rem 1.25rem;
+            position: sticky;
+            top: 84px;
+          }
+          .hod-table-row-active {
+            background-color: #eff6ff !important;
+          }
+          @media (max-width: 991px) {
+            .hod-kpi-row { grid-template-columns: 1fr; }
+            .hod-split-grid { grid-template-columns: 1fr; }
+            .hod-review-card { position: static; }
+          }
+        `}</style>
+        </div>
+
+      <div className="hod-exc-page">
+        <div className="hod-exc-shell">
+          {/* Top KPI Card */}
+          <div className="hod-kpi-row">
+            <div className="hod-kpi-card">
+              <div className="hod-kpi-label">Waiting for you</div>
+              <div className="hod-kpi-value">{pendingTotal}</div>
             </div>
           </div>
-        </div>
-      </MotionDiv>
 
-      <div className="p-4">
-        <div className="card shadow-sm border-0" style={{ borderRadius: "12px", background: "white" }}>
-          <div className="card-body p-0">
-            <ul className="nav nav-tabs border-0 px-4 pt-3 mb-0" style={{ gap: "4px" }}>
-              <li className="nav-item">
-                <button
-                  onClick={() => setActiveTab("pending")}
-                  className="border-0 fw-semibold position-relative"
-                  style={{
-                    borderRadius: "8px 8px 0 0",
-                    color: activeTab === "pending" ? "#0f172a" : "#475569",
-                    background: activeTab === "pending" ? "#eff6ff" : "transparent",
-                    borderBottom:
-                      activeTab === "pending"
-                        ? "2px solid #0ea5e9"
-                        : "2px solid transparent",
-                    opacity: 1,
-                    marginBottom: 0,
-                    padding: "0.5rem 1rem",
-                  }}
-                >
-                  <FaClock className="me-2" style={{ color: activeTab === "pending" ? "#0ea5e9" : "#64748b" }} />
-                  Pending Approvals
-                  {pendingRequests.length > 0 && (
-                    <span
-                      className="badge ms-2 fw-bold"
-                      style={{
-                        background: "linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)",
-                        color: "#78350f",
-                        borderRadius: "20px",
-                        padding: "0.25rem 0.5rem",
-                        fontSize: "0.7rem",
-                      }}
-                    >
-                      {pendingRequests.length}
-                    </span>
-                  )}
-                </button>
-              </li>
-              <li className="nav-item">
-                <button
-                  onClick={() => setActiveTab("history")}
-                  className="border-0 fw-semibold position-relative"
-                  style={{
-                    borderRadius: "8px 8px 0 0",
-                    color: activeTab === "history" ? "#0f172a" : "#475569",
-                    background: activeTab === "history" ? "#eff6ff" : "transparent",
-                    borderBottom:
-                      activeTab === "history"
-                        ? "2px solid #0ea5e9"
-                        : "2px solid transparent",
-                    opacity: 1,
-                    marginBottom: 0,
-                    padding: "0.5rem 1rem",
-                  }}
-                >
-                  <FaExclamationTriangle className="me-2" style={{ color: activeTab === "history" ? "#0ea5e9" : "#64748b" }} />
-                  Approval History
-                </button>
-              </li>
-            </ul>
-
-            {/* Search and Filter Bar */}
-            <div className="px-4 py-3 border-bottom" style={{ background: "white", borderBottom: "1px solid #e2e8f0" }}>
-              <div className="d-flex flex-wrap gap-3 align-items-end">
-                <div className="flex-grow-1 flex-shrink-0" style={{ minWidth: "200px", maxWidth: "250px" }}>
-                  <label className="form-label fw-medium text-muted small mb-1">
-                    <FaSearch className="me-1" size={12} />
-                    Teacher Name
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control form-control-sm"
-                    placeholder="Search teacher..."
-                    value={searchTeacher}
-                    onChange={(e) => setSearchTeacher(e.target.value)}
-                    style={{
-                      background: "#f8fafc",
-                      border: "1px solid #e2e8f0",
-                      borderRadius: "8px",
-                      padding: "0.5rem 0.75rem",
-                    }}
-                  />
-                </div>
-
-                <div className="flex-grow-1 flex-shrink-0" style={{ minWidth: "200px", maxWidth: "250px" }}>
-                  <label className="form-label fw-medium text-muted small mb-1">
-                    <FaSearch className="me-1" size={12} />
-                    Subject Name
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control form-control-sm"
-                    placeholder="Search subject..."
-                    value={searchSubject}
-                    onChange={(e) => setSearchSubject(e.target.value)}
-                    style={{
-                      background: "#f8fafc",
-                      border: "1px solid #e2e8f0",
-                      borderRadius: "8px",
-                      padding: "0.5rem 0.75rem",
-                    }}
-                  />
-                </div>
-
-                <div className="flex-grow-1 flex-shrink-0" style={{ minWidth: "200px", maxWidth: "250px" }}>
-                  <label className="form-label fw-medium text-muted small mb-1">
-                    <FaSearch className="me-1" size={12} />
-                    Exception Type
-                  </label>
-                  <CustomSelect
-                    value={searchType}
-                    onChange={(e) => setSearchType(e.target.value)}
-                    options={TYPE_OPTIONS}
-                    placeholder="All Types"
-                    aria-label="Search by exception type"
-                  />
-                </div>
-
-                <div className="flex-shrink-0" style={{ minWidth: "180px" }}>
-                  <label className="form-label fw-medium text-muted small mb-1">
-                    Status
-                  </label>
-                  <CustomSelect
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                    options={STATUS_OPTIONS}
-                    placeholder="All Status"
-                    aria-label="Filter by status"
-                  />
-                </div>
-
-                {(searchTeacher || searchSubject || searchType || statusFilter || typeFilter) && (
-                  <MotionButton
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={handleClearFilters}
-                    className="btn btn-sm fw-medium px-3 py-2 border-0"
-                    style={{
-                      background: "#f1f5f9",
-                      border: "1px solid #e2e8f0",
-                      color: "#64748b",
-                      borderRadius: "8px",
-                      height: "38px",
-                    }}
-                  >
-                    Clear Filters
-                  </MotionButton>
-                )}
-              </div>
-
-              <div className="mt-2 text-muted small">
-                Showing records
-                {totalPages > 1 && ` (Page ${currentPage} of ${totalPages})`}
-              </div>
+          {/* Unified Tabs + Search + Type Filter Bar */}
+          <div className="hod-toolbar-row">
+            <div className="d-flex gap-2" role="tablist" aria-label="Exception approvals tabs">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "pending"}
+                onClick={() => {
+                  setActiveTab("pending");
+                  setCurrentPage(1);
+                  setSelectedExceptionId(null);
+                  setInlineRejectReason("");
+                }}
+                className="btn fw-semibold px-3 py-2"
+                style={{
+                  borderRadius: "10px",
+                  ...(activeTab === "pending"
+                    ? { background: "#2563eb", borderColor: "#2563eb", color: "#fff" }
+                    : { background: "#fff", border: "1px solid #cbd5e1", color: "#334155" }),
+                }}
+              >
+                Pending ({pendingTotal})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "history"}
+                onClick={() => {
+                  setActiveTab("history");
+                  setCurrentPage(1);
+                  setSelectedExceptionId(null);
+                  setInlineRejectReason("");
+                }}
+                className="btn fw-semibold px-3 py-2"
+                style={{
+                  borderRadius: "10px",
+                  ...(activeTab === "history"
+                    ? { background: "#2563eb", borderColor: "#2563eb", color: "#fff" }
+                    : { background: "#fff", border: "1px solid #cbd5e1", color: "#334155" }),
+                }}
+              >
+                History
+              </button>
             </div>
 
-            <div className="p-4">
-              <AnimatePresence mode="wait">
-                {activeTab === "pending" && (
-                  <MotionDiv
-                    key="pending"
-                    initial={{ opacity: 0, x: -20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: 20 }}
-                  >
-                    {loading ? (
-                      <div className="text-center py-5">
-                        <Loading size="md" text="Loading pending requests..." />
-                      </div>
-                    ) : pendingRequests.length === 0 ? (
-                      <MotionDiv
-                        initial={{ opacity: 0, scale: 0.95 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        className="text-center py-5"
-                      >
-                        <div
-                          className="d-flex align-items-center justify-content-center mx-auto mb-3"
-                          style={{
-                            width: "80px",
-                            height: "80px",
-                            background: "linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%)",
-                            borderRadius: "50%",
-                          }}
-                        >
-                          <FaCheck size={36} style={{ color: "#94a3b8" }} />
-                        </div>
-                        <h5 className="fw-bold text-dark mb-2">All Caught Up!</h5>
-                        <p className="text-muted">
-                          No pending exception requests at the moment.
-                        </p>
-                      </MotionDiv>
-                    ) : (
-                      pendingRequests.map((exc, index) => renderPendingCard(exc, index))
-                    )}
-                  </MotionDiv>
-                )}
-
-                {activeTab === "history" && (
-                  <MotionDiv
-                    key="history"
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20 }}
-                  >
-                    {loading ? (
-                      <div className="text-center py-5">
-                        <Loading size="md" text="Loading history..." />
-                      </div>
-                    ) : history.approved.length === 0 && history.rejected.length === 0 && history.withdrawn.length === 0 ? (
-                      <MotionDiv
-                        initial={{ opacity: 0, scale: 0.95 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        className="text-center py-5"
-                      >
-                        <div
-                          className="d-flex align-items-center justify-content-center mx-auto mb-3"
-                          style={{
-                            width: "80px",
-                            height: "80px",
-                            background: "linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%)",
-                            borderRadius: "50%",
-                          }}
-                        >
-                          <FaExclamationTriangle size={36} style={{ color: "#94a3b8" }} />
-                        </div>
-                        <h5 className="fw-bold text-dark mb-2">No History Yet</h5>
-                        <p className="text-muted">
-                          Approved, rejected, and withdrawn exceptions will appear here.
-                        </p>
-                      </MotionDiv>
-                    ) : (
-                      <>
-                        {history.approved.length > 0 && (
-                          <>
-                            <h6
-                              className="fw-bold text-uppercase mb-3"
-                              style={{
-                                fontSize: "0.75rem",
-                                letterSpacing: "0.5px",
-                                color: "#059669",
-                              }}
-                            >
-                              <FaCheck className="me-1" /> Approved Requests (
-                              {history.approved.length})
-                            </h6>
-                            {history.approved.map((exc, index) =>
-                              renderHistoryCard(exc, index, "approved"),
-                            )}
-                          </>
-                        )}
-                        {history.rejected.length > 0 && (
-                          <>
-                            <h6
-                              className="fw-bold text-uppercase mb-3 mt-4"
-                              style={{
-                                fontSize: "0.75rem",
-                                letterSpacing: "0.5px",
-                                color: "#dc2626",
-                              }}
-                            >
-                              <FaTimes className="me-1" /> Rejected Requests (
-                              {history.rejected.length})
-                            </h6>
-                            {history.rejected.map((exc, index) =>
-                              renderHistoryCard(exc, index, "rejected"),
-                            )}
-                          </>
-                        )}
-                        {history.withdrawn.length > 0 && (
-                          <>
-                            <h6
-                              className="fw-bold text-uppercase mb-3 mt-4"
-                              style={{
-                                fontSize: "0.75rem",
-                                letterSpacing: "0.5px",
-                                color: "#475569",
-                              }}
-                            >
-                              <FaUndo className="me-1" /> Withdrawn Requests (
-                              {history.withdrawn.length})
-                            </h6>
-                            {history.withdrawn.map((exc, index) =>
-                              renderHistoryCard(exc, index, "withdrawn"),
-                            )}
-                          </>
-                        )}
-                      </>
-                    )}
-                  </MotionDiv>
-                )}
-              </AnimatePresence>
+            <div className="hod-exc-field" style={{ flex: "1 1 260px" }}>
+              <label className="hod-exc-label">
+                <FaSearch aria-hidden="true" />
+                Search teacher or subject
+              </label>
+              <input
+                type="text"
+                className="hod-exc-input"
+                placeholder="Search teacher or subject..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
             </div>
+
+            <div className="hod-exc-field" style={{ minWidth: "185px" }}>
+              <label className="hod-exc-label">Type</label>
+              <CustomSelect
+                value={searchType}
+                onChange={(e) => setSearchType(e.target.value)}
+                options={TYPE_OPTIONS}
+                placeholder="All types"
+                aria-label="Search by exception type"
+              />
+            </div>
+
+            {activeTab === "history" && (
+              <div className="hod-exc-field" style={{ minWidth: "165px" }}>
+                <label className="hod-exc-label">Status</label>
+                <CustomSelect
+                  value={statusFilter}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  options={STATUS_OPTIONS}
+                  placeholder="All Status"
+                  aria-label="Filter by status"
+                />
+              </div>
+            )}
+
+            {(searchQuery ||
+              searchType ||
+              (activeTab === "history" && statusFilter) ||
+              typeFilter) && (
+              <MotionButton
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={handleClearFilters}
+                className="hod-exc-clear-btn"
+                type="button"
+              >
+                Clear
+              </MotionButton>
+            )}
+          </div>
+
+          <div className="hod-exc-content">
+            {error && (
+              <div
+                className="alert alert-danger d-flex align-items-center justify-content-between gap-3 mb-3"
+                role="alert"
+                style={{ borderRadius: "12px" }}
+              >
+                <div className="d-flex align-items-center gap-2">
+                  <FaExclamationTriangle aria-hidden="true" />
+                  <span>{error.message || "Failed to load exception requests."}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={activeTab === "pending" ? fetchPending : fetchHistory}
+                  className="btn btn-sm btn-outline-danger fw-semibold"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {(() => {
+              const historyList = [
+                ...history.approved,
+                ...history.rejected,
+                ...history.withdrawn,
+              ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+              const currentList = activeTab === "pending" ? pendingRequests : historyList;
+              const selectedException =
+                currentList.find((e) => e._id === selectedExceptionId) ||
+                currentList[0] ||
+                null;
+
+              if (loading) {
+                return (
+                  <div className="hod-exc-loading">
+                    <Loading
+                      size="md"
+                      text={
+                        activeTab === "pending"
+                          ? "Loading pending requests..."
+                          : "Loading history..."
+                      }
+                    />
+                  </div>
+                );
+              }
+
+              if (currentList.length === 0) {
+                return (
+                  <div className="hod-exc-empty">
+                    <div className="hod-exc-empty-card">
+                      <div
+                        className={
+                          activeTab === "pending"
+                            ? "hod-exc-empty-icon"
+                            : "hod-exc-empty-history-icon"
+                        }
+                        aria-hidden="true"
+                      >
+                        {activeTab === "pending" ? <FaCheck /> : <FaExclamationTriangle />}
+                      </div>
+                      <h5 className="hod-exc-empty-title">
+                        {activeTab === "pending" ? "You're All Caught Up!" : "No History Yet"}
+                      </h5>
+                      <p className="hod-exc-empty-text">
+                        {activeTab === "pending"
+                          ? "No pending exception requests at the moment."
+                          : "Approved, rejected, and withdrawn exceptions will appear here."}
+                      </p>
+                    </div>
+                  </div>
+                );
+              }
+
+              const subjectOrScope = (exc) =>
+                exc.slot_id?.subject_id?.name ||
+                exc.extraSlot?.subject_id?.name ||
+                (!exc.slot_id && ["HOLIDAY", "EXAM", "SPECIAL_EVENT"].includes(exc.type)
+                  ? "All classes"
+                  : exc.timetable_id?.name || "");
+
+              return (
+                <>
+                  <div className="hod-split-grid">
+                    {/* Left: Requests Table */}
+                    <div>
+                      <div className="hod-table-card">
+                        <div className="table-responsive">
+                          <table className="table table-hover align-middle mb-0">
+                            <thead style={{ background: "#f8fafc" }}>
+                              <tr>
+                                <th className="py-3 px-3 text-muted small fw-bold">Teacher</th>
+                                <th className="py-3 px-3 text-muted small fw-bold">Request</th>
+                                <th className="py-3 px-3 text-muted small fw-bold">Class date</th>
+                                {activeTab === "history" && (
+                                  <th className="py-3 px-3 text-muted small fw-bold">Status</th>
+                                )}
+                                <th className="py-3 px-3 text-end text-muted small fw-bold"></th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {currentList.map((exc) => {
+                                const isSelected = selectedException?._id === exc._id;
+                                const shortType = SHORT_TYPE_LABELS[exc.type] || exc.type;
+                                const subj = subjectOrScope(exc);
+                                const statusColor =
+                                  STATUS_COLORS[exc.status] || STATUS_COLORS.PENDING;
+                                return (
+                                  <tr
+                                    key={exc._id}
+                                    onClick={() => selectExceptionForReview(exc._id)}
+                                    className={isSelected ? "hod-table-row-active" : ""}
+                                    style={{ cursor: "pointer" }}
+                                  >
+                                    <td className="py-3 px-3 text-dark fw-medium">
+                                      {exc.createdBy?.name || "Unknown Teacher"}
+                                    </td>
+                                    <td className="py-3 px-3 text-dark">
+                                      {[shortType, subj].filter(Boolean).join(" · ")}
+                                    </td>
+                                    <td className="py-3 px-3 text-nowrap text-dark">
+                                      {formatShortDate(exc.exceptionDate)}
+                                    </td>
+                                    {activeTab === "history" && (
+                                      <td className="py-3 px-3 text-nowrap">
+                                        <span
+                                          className="badge"
+                                          style={{
+                                            backgroundColor: statusColor.bg,
+                                            color: statusColor.text,
+                                            border: `1px solid ${statusColor.border}`,
+                                          }}
+                                        >
+                                          {exc.status}
+                                        </span>
+                                      </td>
+                                    )}
+                                    <td className="py-3 px-3 text-end text-nowrap">
+                                      <div className="d-inline-flex gap-2">
+                                        {activeTab === "history" &&
+                                          exc.type === "CANCELLED" &&
+                                          exc.status === "APPROVED" &&
+                                          exc.slot_id &&
+                                          !exc.reassignedExceptionId && (
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                openAssignSubstituteModal(exc);
+                                              }}
+                                              disabled={actionLoading}
+                                              className="btn btn-sm btn-outline-primary fw-semibold px-2"
+                                              style={{ borderRadius: "8px" }}
+                                            >
+                                              <FaUserPlus className="me-1" />
+                                              Assign Substitute
+                                            </button>
+                                          )}
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            selectExceptionForReview(exc._id);
+                                          }}
+                                          className="btn btn-sm btn-light border fw-semibold px-3"
+                                          style={{ borderRadius: "8px" }}
+                                        >
+                                          {activeTab === "pending" ? "Review" : "View"}
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                      <Pagination
+                        page={currentPage}
+                        totalPages={totalPages}
+                        setPage={setCurrentPage}
+                      />
+                    </div>
+
+                    {/* Right: Review / Decision Panel */}
+                    {selectedException && (
+                      <div className="hod-review-card" ref={reviewPanelRef}>
+                        <div className="mb-3">
+                          {selectedException.status === "PENDING" ? (
+                            <div
+                              className="px-3 py-1 rounded-pill small fw-semibold d-inline-flex align-items-center gap-2"
+                              style={{
+                                background: "#fef3c7",
+                                color: "#92400e",
+                                width: "100%",
+                              }}
+                            >
+                              <span>•</span>
+                              <span>Needs your decision</span>
+                            </div>
+                          ) : (
+                            <div
+                              className="px-3 py-1 rounded-pill small fw-semibold d-inline-flex align-items-center gap-2"
+                              style={{
+                                background: (STATUS_COLORS[selectedException.status] || STATUS_COLORS.PENDING).bg,
+                                color: (STATUS_COLORS[selectedException.status] || STATUS_COLORS.PENDING).text,
+                                width: "100%",
+                              }}
+                            >
+                              <span>{selectedException.status}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <h5 className="fw-bold text-dark mb-1">
+                          {[
+                            EXCEPTION_TYPES[selectedException.type] || selectedException.type,
+                            subjectOrScope(selectedException),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </h5>
+
+                        <div className="small text-muted mb-1">
+                          {formatLongDayDate(selectedException.exceptionDate)}
+                          {(selectedException.slot_id?.startTime ||
+                            selectedException.extraSlot?.startTime) &&
+                            ` · ${
+                              selectedException.slot_id?.startTime ||
+                              selectedException.extraSlot?.startTime
+                            }–${
+                              selectedException.slot_id?.endTime ||
+                              selectedException.extraSlot?.endTime
+                            }`}
+                        </div>
+                        <div className="small text-dark fw-medium mb-3">
+                          {selectedException.createdBy?.name || "Unknown Teacher"}
+                          {selectedException.timetable_id?.name
+                            ? ` · ${selectedException.timetable_id.name}`
+                            : ""}
+                        </div>
+
+                        {selectedException.reason && (
+                          <div
+                            className="p-2 px-3 rounded mb-3 small text-dark"
+                            style={{
+                              background: "#f8fafc",
+                              border: "1px solid #e2e8f0",
+                              fontStyle: "italic",
+                            }}
+                          >
+                            &ldquo;{selectedException.reason}&rdquo;
+                          </div>
+                        )}
+
+                        {renderExceptionDetails(selectedException, {
+                          showActionBy: selectedException.status !== "PENDING",
+                        })}
+
+                        {selectedException.status === "PENDING" &&
+                          selectedException.type === "CANCELLED" && (
+                            <div
+                              className="p-2 px-3 rounded small mb-3 mt-2"
+                              style={{
+                                background: "#eff6ff",
+                                border: "1px solid #bfdbfe",
+                                color: "#1e40af",
+                              }}
+                            >
+                              If approved, this class is cancelled. You can then assign a substitute.
+                            </div>
+                          )}
+
+                        {selectedException.status === "PENDING" &&
+                          selectedException.type === "HOLIDAY" &&
+                          !selectedException.slot_id && (
+                            <div
+                              className="p-2 px-3 rounded small mb-3 mt-2"
+                              style={{
+                                background: "#fef3c7",
+                                border: "1px solid #fde68a",
+                                color: "#92400e",
+                              }}
+                            >
+                              Full-Day Holiday: affects ALL teachers &amp; classes in this timetable and blocks attendance.
+                            </div>
+                          )}
+
+                        {selectedException.status === "REJECTED" &&
+                          selectedException.rejectionReason && (
+                            <div className="alert alert-danger py-2 px-3 small mt-2">
+                              <strong>Rejection Reason:</strong>{" "}
+                              {selectedException.rejectionReason}
+                            </div>
+                          )}
+
+                        {selectedException.status === "WITHDRAWN" &&
+                          selectedException.withdrawalReason && (
+                            <div className="alert alert-secondary py-2 px-3 small mt-2">
+                              <strong>Withdrawal Reason:</strong>{" "}
+                              {selectedException.withdrawalReason}
+                            </div>
+                          )}
+
+                        {selectedException.status === "PENDING" ? (
+                          <div className="mt-3">
+                            <label className="form-label small fw-semibold text-muted mb-1">
+                              Rejection reason (only to reject)
+                            </label>
+                            <textarea
+                              ref={inlineRejectRef}
+                              className="form-control mb-3"
+                              rows="2"
+                              placeholder="Enter reason if rejecting..."
+                              value={inlineRejectReason}
+                              onChange={(e) => setInlineRejectReason(e.target.value)}
+                              style={{
+                                borderRadius: "10px",
+                                border: "1px solid #cbd5e1",
+                              }}
+                            />
+                            <div className="d-flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openApproveModal(selectedException._id)}
+                                disabled={actionLoading}
+                                className="btn fw-bold text-white px-4"
+                                style={{
+                                  background: "#2563eb",
+                                  borderRadius: "10px",
+                                }}
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleReject(
+                                    selectedException._id,
+                                    inlineRejectReason,
+                                  )
+                                }
+                                disabled={actionLoading}
+                                className="btn btn-light border fw-semibold px-3"
+                                style={{ borderRadius: "10px" }}
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          selectedException.type === "CANCELLED" &&
+                          selectedException.status === "APPROVED" &&
+                          selectedException.slot_id &&
+                          !selectedException.reassignedExceptionId && (
+                            <div className="mt-3">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openAssignSubstituteModal(selectedException)
+                                }
+                                disabled={actionLoading}
+                                className="btn btn-outline-primary fw-semibold px-3"
+                                style={{ borderRadius: "10px" }}
+                              >
+                                <FaUserPlus className="me-1" />
+                                Assign Substitute
+                              </button>
+                            </div>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       </div>
-
-      <AnimatePresence>
-        {rejectModal.isOpen && (
-          <MotionDiv
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="modal show d-block"
-            tabIndex="-1"
-            style={{ background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)" }}
-          >
-            <MotionDiv
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              className="modal-dialog modal-dialog-centered"
-              style={{ maxWidth: "500px" }}
-            >
-              <div
-                className="modal-content border-0 shadow-lg"
-                style={{ borderRadius: "16px", overflow: "hidden" }}
-              >
-                <div
-                  className="modal-header border-0 text-white p-3"
-                  style={{
-                    background:
-                      "linear-gradient(135deg, var(--sidebar-bg-gradient-start, #0f3a4a) 0%, var(--sidebar-bg-gradient-end, #0c2d3a) 100%)",
-                  }}
-                >
-                  <h5 className="modal-title fw-bold mb-0">Reject Exception Request</h5>
-                  <button
-                    type="button"
-                    className="btn-close btn-close-white opacity-75"
-                    onClick={() =>
-                      setRejectModal({ isOpen: false, exceptionId: null, reason: "" })
-                    }
-                    style={{ filter: "brightness(0) invert(1)" }}
-                  />
-                </div>
-                <div className="modal-body p-4" style={{ background: "#f8fafc" }}>
-                  <div className="alert alert-warning border-0 mb-3" style={{ background: "#fffbeb", borderRadius: "10px", color: "#92400e" }}>
-                    <FaInfoCircle className="me-2" />
-                    Please provide a reason for rejecting this exception request.
-                  </div>
-                  <div className="mb-3">
-                    <label className="form-label fw-bold text-dark mb-2">
-                      Rejection Reason <span className="text-danger">*</span>
-                    </label>
-                    <textarea
-                      className="form-control border-0"
-                      rows="4"
-                      value={rejectModal.reason}
-                      onChange={(e) =>
-                        setRejectModal({ ...rejectModal, reason: e.target.value })
-                      }
-                      placeholder="Enter the reason for rejection..."
-                      style={{
-                        background: "white",
-                        borderRadius: "10px",
-                        padding: "1rem",
-                        boxShadow: "0 1px 3px rgba(0, 0, 0, 0.05)",
-                        border: "1px solid #e2e8f0",
-                      }}
-                    />
-                  </div>
-                </div>
-                <div
-                  className="modal-footer border-0 d-flex gap-2 p-3"
-                  style={{ background: "white" }}
-                >
-                  <button
-                    onClick={() =>
-                      setRejectModal({ isOpen: false, exceptionId: null, reason: "" })
-                    }
-                    className="btn px-4 py-2 fw-medium"
-                    style={{
-                      background: "#f1f5f9",
-                      border: "1px solid #e2e8f0",
-                      color: "#64748b",
-                      borderRadius: "8px",
-                    }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={handleReject}
-                    disabled={actionLoading || !rejectModal.reason.trim()}
-                    className="btn px-4 py-2 fw-bold text-white"
-                    style={{
-                      background:
-                        "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)",
-                      borderRadius: "8px",
-                      boxShadow: "0 2px 8px rgba(239, 68, 68, 0.3)",
-                      opacity:
-                        actionLoading || !rejectModal.reason.trim() ? 0.7 : 1,
-                    }}
-                  >
-                    <FaTimes className="me-1" />
-                    {actionLoading ? "Rejecting..." : "Confirm Reject"}
-                  </button>
-                </div>
-              </div>
-            </MotionDiv>
-          </MotionDiv>
-        )}
-      </AnimatePresence>
 
       {/* Approve Confirmation Modal */}
       <AnimatePresence>
@@ -1256,33 +1525,57 @@ export default function HodExceptionApprovals() {
                       (e) => e._id === approveModal.exceptionId,
                     );
                     if (!exc) return null;
+                    const isFullDayHoliday = exc.type === "HOLIDAY" && !exc.slot_id;
                     return (
-                      <div className="small text-muted">
-                        <div className="mb-2">
-                          <strong>Date:</strong>{" "}
-                          {exc.exceptionDate
-                            ? new Date(exc.exceptionDate).toLocaleDateString(
-                                "en-US",
-                                {
-                                  weekday: "long",
-                                  month: "short",
-                                  day: "numeric",
-                                },
-                              )
-                            : "N/A"}
+                      <>
+                        {isFullDayHoliday && (
+                          <div
+                            className="alert alert-warning border-0 mb-3"
+                            style={{
+                              background: "#fef3c7",
+                              borderRadius: "10px",
+                              color: "#92400e",
+                              fontWeight: 500,
+                            }}
+                          >
+                            <FaExclamationTriangle className="me-2" />
+                            Full-Day Holiday Warning: Approving this will mark the entire day as a Holiday for ALL teachers and classes in{" "}
+                            <strong>{exc.timetable_id?.name || "this timetable"}</strong> and block attendance.
+                          </div>
+                        )}
+                        <div className="small text-muted">
+                          <div className="mb-2">
+                            <strong>Date:</strong>{" "}
+                            {exc.exceptionDate
+                              ? new Date(exc.exceptionDate).toLocaleDateString(
+                                  "en-US",
+                                  {
+                                    weekday: "long",
+                                    month: "short",
+                                    day: "numeric",
+                                  },
+                                )
+                              : "N/A"}
+                          </div>
+                          <div className="mb-2">
+                            <strong>Type:</strong>{" "}
+                            {EXCEPTION_TYPES[exc.type] || exc.type}
+                          </div>
+                          <div className="mb-2">
+                            <strong>Scope:</strong>{" "}
+                            {exc.slot_id
+                              ? `${exc.slot_id.day || ""} ${exc.slot_id.startTime || ""}-${exc.slot_id.endTime || ""} (${exc.slot_id.subject_id?.name || "Class Slot"})`
+                              : "Full-Day (All Classes & Teachers)"}
+                          </div>
+                          <div className="mb-2">
+                            <strong>Teacher:</strong>{" "}
+                            {exc.createdBy?.name || "Unknown"}
+                          </div>
+                          <div className="mb-2">
+                            <strong>Reason:</strong> {exc.reason}
+                          </div>
                         </div>
-                        <div className="mb-2">
-                          <strong>Type:</strong>{" "}
-                          {EXCEPTION_TYPES[exc.type] || exc.type}
-                        </div>
-                        <div className="mb-2">
-                          <strong>Teacher:</strong>{" "}
-                          {exc.createdBy?.name || "Unknown"}
-                        </div>
-                        <div className="mb-2">
-                          <strong>Reason:</strong> {exc.reason}
-                        </div>
-                      </div>
+                      </>
                     );
                   })()}
                 </div>
@@ -1319,6 +1612,146 @@ export default function HodExceptionApprovals() {
                   >
                     <FaCheck className="me-1" />
                     {actionLoading ? "Approving..." : "Confirm Approve"}
+                  </button>
+                </div>
+              </div>
+            </MotionDiv>
+          </MotionDiv>
+        )}
+      </AnimatePresence>
+
+      {/* Assign Substitute Modal */}
+      <AnimatePresence>
+        {assignModal.isOpen && (
+          <MotionDiv
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="modal show d-block"
+            tabIndex="-1"
+            style={{ background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)" }}
+          >
+            <MotionDiv
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              className="modal-dialog modal-dialog-centered"
+              style={{ maxWidth: "520px" }}
+            >
+              <div
+                className="modal-content border-0 shadow-lg"
+                style={{ borderRadius: "16px", overflow: "hidden" }}
+              >
+                <div
+                  className="modal-header border-0 text-white p-3"
+                  style={{
+                    background: "linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)",
+                  }}
+                >
+                  <h5 className="modal-title fw-bold mb-0">
+                    Assign Substitute Teacher
+                  </h5>
+                  <button
+                    type="button"
+                    className="btn-close btn-close-white opacity-75"
+                    onClick={() =>
+                      setAssignModal({
+                        isOpen: false,
+                        exception: null,
+                        substituteTeacher: "",
+                        reason: "",
+                      })
+                    }
+                    style={{ filter: "brightness(0) invert(1)" }}
+                  />
+                </div>
+                <div className="modal-body p-4" style={{ background: "#f8fafc" }}>
+                  <div className="small text-muted mb-3">
+                    <div>
+                      <strong>Date:</strong>{" "}
+                      {formatDate(assignModal.exception?.exceptionDate)}
+                    </div>
+                    <div>
+                      <strong>Class:</strong>{" "}
+                      {assignModal.exception?.slot_id?.subject_id?.name || "N/A"}{" "}
+                      {assignModal.exception?.slot_id?.startTime
+                        ? `(${assignModal.exception.slot_id.startTime} - ${assignModal.exception.slot_id.endTime})`
+                        : ""}
+                    </div>
+                  </div>
+                  <div className="mb-3">
+                    <label className="form-label fw-bold text-dark mb-2">
+                      Substitute Teacher <span className="text-danger">*</span>
+                    </label>
+                    <SearchableSelect
+                      value={assignModal.substituteTeacher}
+                      onChange={(e) =>
+                        setAssignModal((prev) => ({
+                          ...prev,
+                          substituteTeacher: e.target.value,
+                        }))
+                      }
+                      fetchOptions={fetchTeachersForSearch}
+                      placeholder="Search teacher by name..."
+                      aria-label="Select substitute teacher"
+                    />
+                  </div>
+                  <div>
+                    <label className="form-label fw-bold text-dark mb-2">
+                      Note (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder="Optional note for substitute assignment..."
+                      value={assignModal.reason}
+                      onChange={(e) =>
+                        setAssignModal((prev) => ({
+                          ...prev,
+                          reason: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+                <div
+                  className="modal-footer border-0 d-flex gap-2 p-3"
+                  style={{ background: "white" }}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAssignModal({
+                        isOpen: false,
+                        exception: null,
+                        substituteTeacher: "",
+                        reason: "",
+                      })
+                    }
+                    disabled={actionLoading}
+                    className="btn px-4 py-2 fw-medium"
+                    style={{
+                      background: "#f1f5f9",
+                      border: "1px solid #e2e8f0",
+                      color: "#64748b",
+                      borderRadius: "8px",
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAssignSubstitute}
+                    disabled={actionLoading || !assignModal.substituteTeacher}
+                    className="btn px-4 py-2 fw-bold text-white"
+                    style={{
+                      background: "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
+                      borderRadius: "8px",
+                      opacity:
+                        actionLoading || !assignModal.substituteTeacher ? 0.7 : 1,
+                    }}
+                  >
+                    <FaUserPlus className="me-1" />
+                    {actionLoading ? "Assigning..." : "Confirm Substitute"}
                   </button>
                 </div>
               </div>

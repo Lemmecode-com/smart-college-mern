@@ -1,10 +1,71 @@
 import { createContext, useEffect, useState, useRef, useCallback } from "react";
-import api from "../api/axios";
+import api, { onTokenRefreshed, resetAuthInvalidationGuard } from "../api/axios";
 import { logger } from "../utils/logger";
 import { listenForAuthInvalidation, broadcastAuthInvalidation } from "../utils/authSync";
+import { clearStudentDashboardCache } from "../utils/studentDashboardCache";
 
 const ACCESS_TOKEN_EXPIRY_MS = 2 * 60 * 60 * 1000;
 const TOKEN_EXPIRY_BUFFER_MS = 30 * 1000;
+
+const PUBLIC_EXACT_ROUTES = new Set([
+  "/",
+  "/login",
+  "/forgot-password",
+  "/verify-otp",
+  "/register",
+  "/registration-payment/success",
+  "/registration-payment/cancel",
+]);
+const PUBLIC_PREFIX_ROUTES = ["/register/", "/reupload-document/", "/enquiry/", "/embed/enquiry/"];
+
+/**
+ * Determine whether a pathname belongs to a standalone public route that should
+ * not trigger /auth/me session restoration or redirect to /login on 401.
+ */
+export function isPublicRoutePath(pathname) {
+  if (!pathname || typeof pathname !== "string") return false;
+  return (
+    PUBLIC_EXACT_ROUTES.has(pathname) ||
+    PUBLIC_PREFIX_ROUTES.some((prefix) => pathname.startsWith(prefix))
+  );
+}
+
+/**
+ * Safely wipe sessionStorage and app-specific localStorage caches on logout/invalidation
+ * to prevent cross-user data leakage on shared devices.
+ */
+const clearClientStorageCaches = () => {
+  clearStudentDashboardCache();
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.clear();
+  } catch {
+    // ignore
+  }
+  try {
+    const keysToRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (
+        key &&
+        (key.startsWith("activeSessions_") ||
+          key.includes("_activeSessions_") ||
+          key.startsWith("attendanceSessions_") ||
+          key.includes("_attendanceSessions_") ||
+          key.startsWith("todaySlots_") ||
+          key.includes("_todaySlots_") ||
+          key === "subjectListFilters" ||
+          key.startsWith("college_logo_") ||
+          key.includes("_college_logo_"))
+      ) {
+        keysToRemove.push(key);
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // ignore
+  }
+};
 
 export const AuthContext = createContext(null);
 
@@ -13,15 +74,15 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
   const [sessionInvalidReason, setSessionInvalidReason] = useState(null);
   const [authError, setAuthError] = useState(null);
+  const [sessionExpiryRedirectInProgress, setSessionExpiryRedirectInProgress] = useState(false);
   const userRef = useRef(user);
   userRef.current = user;
 
   // Guard to prevent concurrent or duplicate session invalidation
   const isInvalidatingRef = useRef(false);
+  const performSessionInvalidationCallCountRef = useRef(0);
 
-  let performSessionInvalidationCallCount = 0;
-
-  // Timer for proactive token expiry detection
+  // Timer for proactive token refresh / expiry detection
   const tokenExpiryTimerRef = useRef(null);
 
    const clearTokenExpiryTimer = useCallback(() => {
@@ -31,57 +92,75 @@ export const AuthProvider = ({ children }) => {
      }
    }, []);
 
-   const performSessionInvalidation = useCallback(async (reason = "TOKEN_EXPIRED", currentPathname = null) => {
-       if (isInvalidatingRef.current) {
-         console.log(
-           `[performSessionInvalidation] BLOCKED by guard | CallCount=${performSessionInvalidationCallCount}`
-         );
-         return;
-       }
-       isInvalidatingRef.current = true;
-       performSessionInvalidationCallCount++;
+const performSessionInvalidation = useCallback(async (reason = "TOKEN_EXPIRED", currentPathname = null) => {
+        if (isInvalidatingRef.current) {
+          console.log(
+            `[performSessionInvalidation] BLOCKED by guard | CallCount=${performSessionInvalidationCallCountRef.current}`
+          );
+          return;
+        }
+        isInvalidatingRef.current = true;
+        performSessionInvalidationCallCountRef.current += 1;
 
-       const now = new Date().toISOString();
-       console.log(
-         `[performSessionInvalidation] Time=${now} | URL=/auth/logout | CallCount=${performSessionInvalidationCallCount} | Guard=${isInvalidatingRef.current} | Reason=${reason}`
-       );
+        // Mark that a session-expiry hard navigation is about to happen.
+        // ProtectedRoute uses this state to suppress its own <Navigate>
+        // while the hard redirect is in flight, preventing double navigation.
+        setSessionExpiryRedirectInProgress(true);
 
-       clearTokenExpiryTimer();
-       setSessionInvalidReason(reason);
+        const now = new Date().toISOString();
+        console.log(
+          `[performSessionInvalidation] Time=${now} | URL=/auth/logout | CallCount=${performSessionInvalidationCallCountRef.current} | Guard=${isInvalidatingRef.current} | Reason=${reason}`
+        );
 
-       try {
-         await api.post("/auth/logout");
-       } catch (error) {
-         const errorCode = error?.response?.data?.code || error?.response?.status || "UNKNOWN";
-         console.log(
-           `[performSessionInvalidation] Time=${now} | URL=/auth/logout | ErrorCode=${errorCode} | CallCount=${performSessionInvalidationCallCount} | Reason=${reason}`
-         );
-         logger.error("Logout error:", error);
+        clearTokenExpiryTimer();
+        setSessionInvalidReason(reason);
+
+        try {
+          await api.post("/auth/logout");
+        } catch (error) {
+          const errorCode = error?.response?.data?.code || error?.response?.status || "UNKNOWN";
+          console.log(
+            `[performSessionInvalidation] Time=${now} | URL=/auth/logout | ErrorCode=${errorCode} | CallCount=${performSessionInvalidationCallCountRef.current} | Reason=${reason}`
+          );
+          logger.error("Logout error:", error);
        } finally {
-         setUser(null);
-         sessionStorage.clear();
-         const publicRoutes = ["/", "/login", "/forgot-password", "/verify-otp", "/register"];
-         const onPublicRoute = currentPathname && publicRoutes.some(route =>
-           currentPathname === route || currentPathname.startsWith("/register/")
-         );
-         if (!onPublicRoute) {
-           window.location.href = `/login?session=expired&reason=${encodeURIComponent(reason)}`;
-         }
-       }
-     }, [clearTokenExpiryTimer]);
+            resetAuthInvalidationGuard();
+            setUser(null);
+            clearClientStorageCaches();
+            const activePathname =
+              currentPathname ??
+              (typeof window !== "undefined" ? window.location.pathname : null);
+            const onPublicRoute = isPublicRoutePath(activePathname);
+            if (!onPublicRoute) {
+              window.location.href = `/login?session=expired&reason=${encodeURIComponent(reason)}`;
+            }
+        }
+      }, [clearTokenExpiryTimer]);
 
-   const scheduleTokenExpiryCheck = useCallback(() => {
+   const scheduleTokenExpiryCheck = useCallback((expiresAtMs = null) => {
      clearTokenExpiryTimer();
-     const expiryTime = ACCESS_TOKEN_EXPIRY_MS - TOKEN_EXPIRY_BUFFER_MS;
-     tokenExpiryTimerRef.current = setTimeout(() => {
-       if (userRef.current) {
-         performSessionInvalidation("TOKEN_EXPIRED");
+     const remainingMs =
+       typeof expiresAtMs === "number" && Number.isFinite(expiresAtMs)
+         ? Math.max(0, expiresAtMs - Date.now())
+         : ACCESS_TOKEN_EXPIRY_MS;
+     const delayMs = Math.max(0, remainingMs - TOKEN_EXPIRY_BUFFER_MS);
+     tokenExpiryTimerRef.current = setTimeout(async () => {
+       if (!userRef.current) return;
+       try {
+         await api.post("/auth/refresh", null, {
+           _skipAuthBroadcast: true,
+           _skipAuthRefresh: true,
+         });
+         scheduleTokenExpiryCheck();
+       } catch (err) {
+         const errCode = err?.response?.data?.code || "TOKEN_EXPIRED";
+         performSessionInvalidation(errCode);
        }
-     }, expiryTime);
+     }, delayMs);
     }, [clearTokenExpiryTimer, performSessionInvalidation]);
 
    useEffect(() => {
-      const unsubscribe = listenForAuthInvalidation((data) => {
+      const unsubscribeInvalidation = listenForAuthInvalidation((data) => {
         const now = new Date().toISOString();
         console.log(
           `[listenForAuthInvalidation] Time=${now} | ReceivedBroadcast | Type=${data.type} | Reason=${data.reason} | userRef.current=${!!userRef.current}`
@@ -92,14 +171,25 @@ export const AuthProvider = ({ children }) => {
         }
       });
 
+      const unsubscribeRefresh = onTokenRefreshed(() => {
+        if (userRef.current) {
+          scheduleTokenExpiryCheck();
+        }
+      });
+
       return () => {
-        unsubscribe();
+        unsubscribeInvalidation();
+        unsubscribeRefresh();
         clearTokenExpiryTimer();
       };
-    }, [performSessionInvalidation, clearTokenExpiryTimer]);
+    }, [performSessionInvalidation, clearTokenExpiryTimer, scheduleTokenExpiryCheck]);
 
   /* ========== LOGIN ========== */
   const login = async (credentials) => {
+      // Clear any stale session-expiry guard so a fresh login session
+      // can handle subsequent authentication failures normally.
+      resetAuthInvalidationGuard();
+      clearStudentDashboardCache();
       try {
         // Note: With httpOnly cookies, the token will be stored in the cookie automatically
         const res = await api.post("/auth/login", credentials);
@@ -113,8 +203,10 @@ export const AuthProvider = ({ children }) => {
         };
 
 // Fetch complete user data immediately after login
+        let tokenExpiresAt = null;
         try {
           const profileRes = await api.get("/auth/me");
+          tokenExpiresAt = profileRes.data?.tokenExpiresAt || null;
           // Store complete user data from backend
           setUser({
             id: profileRes.data.id,
@@ -123,6 +215,7 @@ export const AuthProvider = ({ children }) => {
             college_id: profileRes.data.college_id || null,
             email: profileRes.data.email || null,
             name: profileRes.data.name || null,
+            permissions: profileRes.data.permissions || [],
           });
         } catch (profileError) {
           // Fallback to basic info if profile fetch fails
@@ -134,13 +227,15 @@ export const AuthProvider = ({ children }) => {
             college_id: userInfo.college_id || null,
             email: null,
             name: null,
+            permissions: [],
           });
         }
 
         // Return success and user data for first-login handling
         setSessionInvalidReason(null);
         setAuthError(null);
-        scheduleTokenExpiryCheck();
+        setSessionExpiryRedirectInProgress(false);
+        scheduleTokenExpiryCheck(tokenExpiresAt);
         return {
           success: true,
           user: userInfo
@@ -162,7 +257,21 @@ export const AuthProvider = ({ children }) => {
         errorData.error?.code ||
         null,
       user,
-      lockedUntil: errorData.error?.data?.lockedUntil,
+      lockedUntil:
+        errorData.data?.lockedUntil ||
+        errorData.error?.data?.lockedUntil ||
+        errorData.details?.lockedUntil ||
+        errorData.lockedUntil,
+      attemptsRemaining:
+        errorData.data?.attemptsRemaining ??
+        errorData.details?.attemptsRemaining ??
+        errorData.error?.data?.attemptsRemaining ??
+        errorData.attemptsRemaining,
+      retryAfter:
+        errorData.retryAfter ??
+        errorData.data?.retryAfter ??
+        errorData.details?.retryAfter ??
+        errorData.error?.data?.retryAfter,
     };
   }
   };
@@ -171,40 +280,25 @@ export const AuthProvider = ({ children }) => {
   const logout = async () => {
     clearTokenExpiryTimer();
     setAuthError(null);
+    clearStudentDashboardCache();
     try {
       await api.post("/auth/logout");
     } catch (error) {
       logger.error("Logout error:", error);
     } finally {
       setUser(null);
+      clearClientStorageCaches();
     }
   };
 
-  const logoutDueToSessionInvalidation = async () => {
+const logoutDueToSessionInvalidation = async () => {
+    // Consolidated into performSessionInvalidation().
+    // This function is retained only for backward compatibility with
+    // any external callers. It delegates to the single session-expiry
+    // handler to avoid duplicate navigation logic.
     if (isInvalidatingRef.current) return;
-    isInvalidatingRef.current = true;
-
-    clearTokenExpiryTimer();
-    setSessionInvalidReason("SESSION_INVALIDATED");
-    setAuthError(null);
-
-    try {
-      await api.post("/auth/logout");
-    } catch (error) {
-      logger.error("Logout error:", error);
-    } finally {
-      setUser(null);
-      sessionStorage.clear();
-      broadcastAuthInvalidation("SESSION_INVALIDATED");
-      const publicRoutes = ["/", "/login", "/forgot-password", "/verify-otp", "/register"];
-      const currentPath = window.location.pathname;
-      const onPublicRoute = publicRoutes.some(route =>
-        currentPath === route || currentPath.startsWith("/register/")
-      );
-      if (!onPublicRoute) {
-        window.location.href = "/login?session=expired&reason=SESSION_INVALIDATED";
-      }
-    }
+    const currentPath = typeof window !== "undefined" ? window.location.pathname : null;
+    await performSessionInvalidation("SESSION_INVALIDATED", currentPath);
    };
 
     const checkAuthStatus = useCallback(async (isCancelled) => {
@@ -219,9 +313,11 @@ export const AuthProvider = ({ children }) => {
             college_id: res.data.college_id || null,
             email: res.data.email || null,
             name: res.data.name || null,
+            permissions: res.data.permissions || [],
           });
           setAuthError(null);
-          scheduleTokenExpiryCheck();
+          setSessionExpiryRedirectInProgress(false);
+          scheduleTokenExpiryCheck(res.data?.tokenExpiresAt || null);
         }
       } catch (error) {
         if (!isCancelled || !isCancelled()) {
@@ -268,7 +364,20 @@ export const AuthProvider = ({ children }) => {
                 currentPath === "/login" &&
                 window.location.search.includes("session=expired");
               if (!alreadyOnLoginExpired) {
-                performSessionInvalidation(errorCode, currentPath);
+                // The Axios response interceptor already broadcasts auth
+                // invalidation for this same 401. When userRef.current is
+                // truthy (user already authenticated), the AuthContext
+                // listener will call performSessionInvalidation(). Calling
+                // it again from here would create a second independent
+                // session-expiry entry point for the same event.
+                //
+                // When userRef.current is null (initial auth restore on
+                // app mount), the listener skips the call because no user
+                // is loaded yet. In that case we must trigger the
+                // session-expiry workflow ourselves.
+                if (!userRef.current) {
+                  performSessionInvalidation(errorCode, currentPath);
+                }
               }
             }
           }
@@ -290,16 +399,12 @@ export const AuthProvider = ({ children }) => {
       let isCancelled = false;
 
       const run = async () => {
-        if (typeof window !== "undefined") {
-          const publicRoutes = ["/", "/login", "/forgot-password", "/verify-otp", "/register"];
-          const isPublicRoute = publicRoutes.some((route) =>
-            window.location.pathname === route || window.location.pathname.startsWith("/register/")
-          );
-
-           if (isPublicRoute) {
-             setLoading(false);
-             return;
-           }
+        if (
+          typeof window !== "undefined" &&
+          isPublicRoutePath(window.location.pathname)
+        ) {
+          setLoading(false);
+          return;
         }
 
         await checkAuthStatus(() => isCancelled);
@@ -324,11 +429,13 @@ export const AuthProvider = ({ children }) => {
         loading,
         sessionInvalidReason,
         authError,
+        sessionExpiryRedirectInProgress,
         clearSessionInvalidReason,
         retryAuthCheck,
         login,
         logout,
         logoutDueToSessionInvalidation,
+        hasPermission: (resource, action) => (user?.permissions || []).some((p) => p.resource === resource && p.action === action),
         isAuthenticated: Boolean(user),
       }}
     >

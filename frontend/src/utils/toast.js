@@ -16,7 +16,7 @@ const TOAST_IDS = {
  * @param {object} options - Additional toast options
  */
 export const showSuccess = (message, options = {}) => {
-  toast.dismiss();
+  toast.dismiss?.();
   toast.success(message, {
     toastId: TOAST_IDS.GLOBAL,
     position: "top-right",
@@ -35,7 +35,7 @@ export const showSuccess = (message, options = {}) => {
  * @param {object} options - Additional toast options
  */
 export const showError = (message, options = {}) => {
-  toast.dismiss();
+  toast.dismiss?.();
   toast.error(message, {
     toastId: TOAST_IDS.GLOBAL,
     position: "top-right",
@@ -54,7 +54,7 @@ export const showError = (message, options = {}) => {
  * @param {object} options - Additional toast options
  */
 export const showInfo = (message, options = {}) => {
-  toast.dismiss();
+  toast.dismiss?.();
   toast.info(message, {
     toastId: TOAST_IDS.GLOBAL,
     position: "top-right",
@@ -73,7 +73,7 @@ export const showInfo = (message, options = {}) => {
  * @param {object} options - Additional toast options
  */
 export const showWarning = (message, options = {}) => {
-  toast.dismiss();
+  toast.dismiss?.();
   toast.warning(message, {
     toastId: TOAST_IDS.GLOBAL,
     position: "top-right",
@@ -90,7 +90,7 @@ export const showWarning = (message, options = {}) => {
  * Dismiss all toasts
  */
 export const dismissAll = () => {
-  toast.dismiss();
+  toast.dismiss?.();
 };
 
 /**
