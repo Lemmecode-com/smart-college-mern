@@ -1095,14 +1095,28 @@ exports.updateExam = async (req, res, next) => {
         exam.subjects,
       );
 
-      // Guard against removing subjects whose exam is ongoing/ended, that have
-      // recorded marks/backlog attempts, or when the exam timetable is published.
+      // Guard against adding or removing subjects once timetable is published,
+      // or removing subjects whose exam is ongoing/ended or that have recorded marks.
+      const prevSubjectSet = new Set(
+        (exam.subjects || []).map((es) => String(es.subject?._id || es.subject)),
+      );
       const nextSubjectSet = new Set(
         examSubjects.map((es) => String(es.subject)),
       );
+      const addedSubjectIds = examSubjects
+        .map((es) => String(es.subject))
+        .filter((idStr) => !prevSubjectSet.has(idStr));
       const removedSubjectIds = (exam.subjects || [])
         .map((es) => String(es.subject?._id || es.subject))
         .filter((idStr) => !nextSubjectSet.has(idStr));
+
+      if (addedSubjectIds.length > 0 && schedule?.status === "PUBLISHED") {
+        throw new AppError(
+          "Cannot add subjects after the exam timetable has been published",
+          409,
+          "TIMETABLE_ALREADY_PUBLISHED",
+        );
+      }
 
       if (removedSubjectIds.length > 0) {
         for (const removedId of removedSubjectIds) {

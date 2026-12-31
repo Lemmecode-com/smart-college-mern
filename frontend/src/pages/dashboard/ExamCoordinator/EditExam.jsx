@@ -913,6 +913,10 @@ export default function EditExam() {
     setRowValidationErrors((prev) => clearRowAndOverlapErrors(prev, subjectKey));
   };
   const toggleSubject = (subjectId) => {
+    if (isSchedulePublished) {
+      toast.warning("Exam Timetable is already published. Subjects cannot be added or removed.");
+      return;
+    }
     const exists = formData.subjects.includes(subjectId);
     if (exists) {
       const lock = getSubjectRemovalLock(subjectId);
@@ -1508,7 +1512,7 @@ Academic Year <span className="required-asterisk">*</span>
                                     type="checkbox"
                                     checked={isSelected}
                                     onChange={() => toggleSubject(subject._id)}
-                                    disabled={loading || removalLock.locked}
+                                    disabled={loading || isSchedulePublished || removalLock.locked}
                                     onClick={(e) => e.stopPropagation()}
                                   />
                                   <div className="subject-item-icon">
@@ -1611,7 +1615,7 @@ Academic Year <span className="required-asterisk">*</span>
                                       type="checkbox"
                                       checked={isSelected}
                                       onChange={() => toggleSubject(subject._id)}
-                                      disabled={loading || removalLock.locked}
+                                      disabled={loading || isSchedulePublished || removalLock.locked}
                                       onClick={(e) => e.stopPropagation()}
                                     />
                                     <div
@@ -1706,6 +1710,8 @@ Academic Year <span className="required-asterisk">*</span>
                       rows={scheduleRows}
                       readOnly={isSchedulePublished}
                       onRowChange={handleRowChange}
+                      onRemoveRow={isSchedulePublished ? undefined : toggleSubject}
+                      getRowLock={getSubjectRemovalLock}
                       validationErrors={rowValidationErrors}
                       statusAnnouncement=""
                     />

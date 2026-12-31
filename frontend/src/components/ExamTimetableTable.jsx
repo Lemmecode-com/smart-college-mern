@@ -5,6 +5,8 @@ import {
   FaExclamationTriangle,
   FaTimesCircle,
   FaSearch,
+  FaTrash,
+  FaLock,
 } from "react-icons/fa";
 import {
   conflictingSubjectKeys,
@@ -86,9 +88,12 @@ function ExamTimetableTable({
   rows,
   readOnly,
   onRowChange,
+  onRemoveRow,
+  getRowLock,
   validationErrors,
   statusAnnouncement,
 }) {
+  const showRemoveAction = !readOnly && typeof onRemoveRow === "function";
   const [searchTerm, setSearchTerm] = useState("");
   const subjectTypePill = (type) => {
     const label = formatConfiguredSubjectType(type);
@@ -264,6 +269,7 @@ function ExamTimetableTable({
               <th scope="col">Session</th>
               <th scope="col">Room</th>
               <th scope="col">Status</th>
+              {showRemoveAction && <th scope="col">Action</th>}
             </tr>
           </thead>
           <tbody>
@@ -273,6 +279,8 @@ function ExamTimetableTable({
                 row={row}
                 readOnly={readOnly}
                 onRowChange={onRowChange}
+                onRemoveRow={showRemoveAction ? onRemoveRow : undefined}
+                rowLock={showRemoveAction ? getRowLock?.(row.subject) : undefined}
                 validationErrors={validationErrors}
                 isConflict={conflictKeys.has(String(row.subject))}
                 statusPill={statusPill}
@@ -290,6 +298,8 @@ function ExamTimetableTable({
             row={row}
             readOnly={readOnly}
             onRowChange={onRowChange}
+            onRemoveRow={showRemoveAction ? onRemoveRow : undefined}
+            rowLock={showRemoveAction ? getRowLock?.(row.subject) : undefined}
             validationErrors={validationErrors}
             isConflict={conflictKeys.has(String(row.subject))}
             statusPill={statusPill}
@@ -305,6 +315,8 @@ function ScheduleRow({
   row,
   readOnly,
   onRowChange,
+  onRemoveRow,
+  rowLock,
   validationErrors,
   isConflict,
   statusPill,
@@ -455,6 +467,26 @@ function ScheduleRow({
         />
       </td>
       <td>{statusPill(row)}</td>
+      {onRemoveRow && (
+        <td>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-danger"
+            onClick={() => onRemoveRow(row.subject)}
+            disabled={Boolean(rowLock?.locked)}
+            title={
+              rowLock?.locked
+                ? rowLock.reason || "Subject is locked"
+                : `Remove ${row.subjectName || "subject"}`
+            }
+            aria-label={`Remove ${row.subjectName || "subject"}`}
+            style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
+          >
+            {rowLock?.locked ? <FaLock aria-hidden="true" /> : <FaTrash aria-hidden="true" />}
+            <span>{rowLock?.locked ? "Locked" : "Remove"}</span>
+          </button>
+        </td>
+      )}
     </tr>
   );
 }
@@ -463,6 +495,8 @@ function ScheduleCard({
   row,
   readOnly,
   onRowChange,
+  onRemoveRow,
+  rowLock,
   validationErrors,
   isConflict,
   statusPill,
@@ -620,6 +654,25 @@ function ScheduleCard({
             />
           </div>
         </div>
+        {onRemoveRow && (
+          <div style={{ marginTop: "0.65rem", display: "flex", justifyContent: "flex-end" }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-danger"
+              onClick={() => onRemoveRow(row.subject)}
+              disabled={Boolean(rowLock?.locked)}
+              title={
+                rowLock?.locked
+                  ? rowLock.reason || "Subject is locked"
+                  : `Remove ${row.subjectName || "subject"}`
+              }
+              style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
+            >
+              {rowLock?.locked ? <FaLock aria-hidden="true" /> : <FaTrash aria-hidden="true" />}
+              <span>{rowLock?.locked ? "Locked" : "Remove Subject"}</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
